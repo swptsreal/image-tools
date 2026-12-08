@@ -1,3 +1,40 @@
+const CLIENT_KEY = "it_client_id";
+const BYPASS_KEY = "it_bypass_key";
+const CLIENT_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
+/** ID ẩn danh của trình duyệt, chỉ dùng để tách lịch sử. Không phải bảo mật. */
+export function clientId(): string {
+  let id = localStorage.getItem(CLIENT_KEY);
+  if (!id || !CLIENT_ID_RE.test(id)) {
+    id = crypto.randomUUID();
+    localStorage.setItem(CLIENT_KEY, id);
+  }
+  return id;
+}
+
+/** Tuỳ chọn: đặt localStorage.setItem("it_bypass_key", "...") để bỏ qua giới hạn khi test. */
+function bypassKey(): string | null {
+  return localStorage.getItem(BYPASS_KEY);
+}
+
+export interface Usage {
+  used: number;
+  limit: number;
+  remaining: number | null;
+  resetAt: number;
+}
+
+export interface AppState {
+  public: boolean;
+  config: {
+    fileTtlHours: number;
+    maxUploadMb: number;
+    avifMaxDim: number;
+    dailyLimit: number;
+  };
+  usage: Usage;
+}
+
 export interface ApiJob {
   id: string;
   tool: string;
@@ -18,34 +55,26 @@ export interface ApiJob {
   fileName: string;
 }
 
-export interface Me {
-  email: string;
-  isAdmin: boolean;
-  config: {
-    fileTtlHours: number;
-    maxUploadMb: number;
-    avifMaxDim: number;
-    watermarkMode: string;
-    devBypassAuth: boolean;
-  };
-  quota: {
-    altText: { used: number; limit: number; remaining: number | null };
-  };
-}
-
 export class ApiError extends Error {
   constructor(
     public code: string,
     message: string,
     public status: number,
+    public payload?: unknown,
   ) {
     super(message);
     this.name = "ApiError";
   }
 }
 
-async function request<T>(input: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(input, { credentials: "include", ...init });
+async function request<T>(input: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set("x-client-id", clientId());
+
+  const bypass = bypassKey();
+  if (bypass) headers.set("x-bypass-key", bypass);
+
+  const res = await fetch(input, { ...init, headers });
   const text = await res.text();
 
   let data: unknown = null;
@@ -61,28 +90,31 @@ async function request<T>(input: string, init?: RequestInit): Promise<T> {
     const body = (data ?? {}) as { error?: unknown; message?: unknown };
     const code = typeof body.error === "string" ? body.error : `HTTP_${res.status}`;
     const message = typeof body.message === "string" ? body.message : `Lỗi ${res.status}`;
-    throw new ApiError(code, message, res.status);
+    throw new ApiError(code, message, res.status, data);
   }
 
   return data as T;
 }
 
 export const api = {
-  me(): Promise<Me> {
-    return request<Me>("/api/me");
+  state(): Promise<AppState> {
+    return request<AppState>("/api/state");
   },
 
   listJobs(limit = 30): Promise<ApiJob[]> {
     return request<{ jobs: ApiJob[] }>(`/api/jobs?limit=${limit}`).then((d) => d.jobs);
   },
 
-  async createJob(file: File, tool: string, params: Record<string, unknown>): Promise<ApiJob> {
+  async createJob(
+    file: File,
+    tool: string,
+    params: Record<string, unknown>,
+  ): Promise<{ job: ApiJob; usage: Usage }> {
     const fd = new FormData();
     fd.append("file", file);
     fd.append("tool", tool);
     fd.append("params", JSON.stringify(params));
-    const data = await request<{ job: ApiJob }>("/api/jobs", { method: "POST", body: fd });
-    return data.job;
+    return request<{ job: ApiJob; usage: Usage }>("/api/jobs", { method: "POST", body: fd });
   },
 
   async deleteJob(id: string): Promise<void> {
@@ -90,8 +122,10 @@ export const api = {
   },
 
   async fetchBytes(url: string): Promise<Uint8Array> {
-    const res = await fetch(url, { credentials: "include" });
-    if (!res.ok) throw new ApiError("DOWNLOAD_FAILED", `Không tải được file (${res.status}).`, res.status);
+    const res = await fetch(url, { headers: { "x-client-id": clientId() } });
+    if (!res.ok) {
+      throw new ApiError("DOWNLOAD_FAILED", `Không tải được file (${res.status}).`, res.status);
+    }
     return new Uint8Array(await res.arrayBuffer());
   },
 };
@@ -112,4 +146,8 @@ export function formatBytes(bytes: number | null | undefined): string {
 export function savedPercent(before: number | null, after: number | null): number | null {
   if (!before || !after || before <= 0) return null;
   return Math.round((1 - after / before) * 100);
+}
+
+export function hoursUntil(epochMs: number): number {
+  return Math.max(0, Math.ceil((epochMs - Date.now()) / 3_600_000));
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, formatBytes, savedPercent, type ApiJob } from "../api";
 import { toolLabel } from "../tools";
 
-export default function History({ isAdmin }: { isAdmin: boolean }) {
+export default function History() {
   const [jobs, setJobs] = useState<ApiJob[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -39,11 +39,15 @@ export default function History({ isAdmin }: { isAdmin: boolean }) {
       <div className="page-head">
         <h1>Lịch sử</h1>
         <p>
-          Kết quả được giữ trong 24 giờ rồi tự xoá. {isAdmin && "Bạn đang xem lịch sử của toàn bộ thành viên."}
+          Chỉ hiển thị trên trình duyệt này. Kết quả được giữ 24 giờ rồi tự xoá khỏi máy chủ.
         </p>
       </div>
 
-      {error && <div className="notice error" style={{ marginBottom: 12 }}>{error}</div>}
+      {error && (
+        <div className="notice error" style={{ marginBottom: 12 }}>
+          {error}
+        </div>
+      )}
 
       <div className="card">
         {jobs === null && <div className="empty">Đang tải…</div>}
@@ -67,7 +71,10 @@ export default function History({ isAdmin }: { isAdmin: boolean }) {
                     {formatBytes(job.inBytes)} → {formatBytes(job.outBytes)}
                   </span>
                   {saved !== null && (
-                    <span className={`delta ${saved > 0 ? "good" : "bad"}`} style={{ minWidth: 52, textAlign: "right" }}>
+                    <span
+                      className={`delta ${saved > 0 ? "good" : "bad"}`}
+                      style={{ minWidth: 52, textAlign: "right" }}
+                    >
                       {saved > 0 ? `-${saved}%` : `+${Math.abs(saved)}%`}
                     </span>
                   )}

@@ -2,6 +2,7 @@
     "$schema": "node_modules/wrangler/config-schema.json",
     "name": "image-tools",
     "main": "src/index.ts",
+    "workers_dev": false,
     "compatibility_date": "2025-01-01",
     "assets": {
         "directory": "./web/dist",
@@ -31,15 +32,11 @@
         },
     ],
     "vars": {
-        "ALLOWED_DOMAIN": "sonpt.dev",
-        "ADMIN_EMAIL": "admin@sonpt.dev,pts.28032001@gmail.com",
+        "DAILY_LIMIT": "20",
         "FILE_TTL_HOURS": "24",
         "MAX_UPLOAD_MB": "25",
         "MAX_PIXELS": "40000000",
         "AVIF_MAX_DIM": "1200",
-        "QUOTA_ALT_TEXT_PER_DAY": "20",
-        "CAPTION_MODEL": "@cf/unum/uform-gen2-qwen-500m",
-        "WATERMARK_MODE": "server",
     },
     "triggers": {
         "crons": ["17 3 * * *"],

@@ -40,7 +40,7 @@ export async function transformImage(
   try {
     const transformed = await env.IMAGES.input(input)
       .transform(opts)
-      .output({ format: spec.format, quality: spec.quality });
+      .output({ format: mimeOf(spec.format), quality: spec.quality });
 
     const res = transformed.response();
     if (!res.ok) {

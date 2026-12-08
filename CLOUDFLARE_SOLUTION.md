@@ -165,6 +165,11 @@
 
 ## 5. Xác thực: Cloudflare Access thay toàn bộ code auth
 
+> ⛔ **Mục này KHÔNG còn áp dụng.** Dự án đã chuyển sang **public 100%, không đăng nhập**.
+> Access application đã bị xoá; `auth.ts` và các secret `TEAM_DOMAIN`/`ACCESS_AUD` đã bỏ.
+> Nội dung dưới đây giữ lại làm tham chiếu nếu sau này cần bật lại chế độ riêng tư.
+> Trạng thái hiện tại: xem `README.md` và §17.
+
 Đây là điểm tiết kiệm lớn nhất về công sức.
 
 **Cách hoạt động:**
@@ -653,25 +658,38 @@ Với yêu cầu hiện tại — *nhóm nhỏ, chưa public, cần FE+BE chạy
 
 ---
 
-## 17. Trạng thái triển khai (M1)
+## 17. Trạng thái triển khai
 
-Đã dựng xong khung chạy được, kiểm chứng bằng `wrangler dev` + D1/R2 local:
+**Đã chạy production tại `https://image-tools.sonpt.dev` — public, không đăng nhập.**
 
 | Hạng mục | Trạng thái |
 | --- | --- |
-| Worker (Hono) + static assets | ✅ |
-| Access JWT verification (`jose`) + dev bypass | ✅ |
-| D1: 2 bảng `jobs`, `quota` + migration | ✅ |
+| Worker (Hono) + static assets + custom domain | ✅ |
+| Xác thực | ⛔ Đã bỏ — public 100% (Access app đã xoá) |
+| D1: `jobs`, `daily_counter` (migration 0002) | ✅ |
 | R2: `in/<id>`, `out/<id>` + API tải file | ✅ |
-| 5 tool: nén, convert, resize, crop, xoá nền | ✅ |
+| 5 tool: nén, convert, resize, crop, xoá nền | ✅ đã test thật |
+| Giới hạn mềm 20 lượt/ngày toàn server | ✅ (429 khi chạm trần, hoàn lượt khi lỗi) |
+| Lịch sử tách theo `clientId` trong localStorage | ✅ |
 | Magic bytes + đọc kích thước + chặn pixel quá lớn | ✅ |
 | Giới hạn AVIF 1200px (tự hạ + cảnh báo) | ✅ |
 | SPA React (5 trang tool, lịch sử, before/after) | ✅ |
 | ZIP ở trình duyệt (fflate, level 0) | ✅ |
-| Typecheck + build + `deploy --dry-run` | ✅ (bundle 32KB gzip) |
+| `workers.dev` | ⛔ Đã tắt (chỉ dùng domain riêng) |
 
-Đã test bằng HTTP thật: `/health`, `/api/me`, 3 loại job, chặn file không phải ảnh (415), tải file kèm header đúng, SPA deep-link, API 404.
+**Kết quả smoke test trên domain thật:**
 
-**Còn lại (M2):** watermark, alt-text + quota, ảnh thẻ DPI 300, Access policy production.
+```
+compress   7872 B → 2909 B (-63%)
+resize     64×64  → 32×32
+remove-bg  → PNG alpha (colorType 6) khi nền trong suốt
+remove-bg  → PNG RGB   khi nền trắng (đã flatten)
+limit      20/20 → 429 DAILY_LIMIT_REACHED
+```
+
+**Bug đã phát hiện và sửa khi test thật:** Images binding `output()` cần **MIME type**
+(`image/png`), không phải đuôi file (`png`) — trước đó trả `9432 invalid output format`.
+
+**Còn lại (M2):** watermark, alt-text bằng Workers AI, ảnh thẻ DPI 300, nâng giới hạn.
 
 *Hướng dẫn chạy và deploy: `README.md`.*

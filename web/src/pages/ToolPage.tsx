@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { api, formatBytes, savedPercent, type ApiJob } from "../api";
+import { ApiError, api, formatBytes, savedPercent, type ApiJob } from "../api";
 import { PRESETS, defaultParams, type Control, type ToolDef } from "../tools";
+import { useAppState } from "../state";
+import { useFiles } from "../files";
 import BeforeAfter from "../components/BeforeAfter";
 
 interface Item {
@@ -10,6 +12,17 @@ interface Item {
 }
 
 export default function ToolPage({ tool }: { tool: ToolDef }) {
+  const { state, applyUsage } = useAppState();
+  const {
+    pending,
+    addFiles,
+    removePending,
+    clearPending,
+    detachPending,
+    restorePending,
+    release,
+  } = useFiles();
+
   const [params, setParams] = useState<Record<string, unknown>>(() => defaultParams(tool));
   const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
@@ -18,61 +31,92 @@ export default function ToolPage({ tool }: { tool: ToolDef }) {
   const [over, setOver] = useState(false);
   const [zipping, setZipping] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const urlsRef = useRef<string[]>([]);
+
+  // Kết quả là riêng của từng tool; danh sách chờ thì dùng chung.
+  const itemsRef = useRef<Item[]>([]);
+  function replaceItems(next: Item[]) {
+    itemsRef.current = next;
+    setItems(next);
+  }
 
   const splitView = tool.id === "resize" || tool.id === "crop";
+  const exhausted = state.usage.remaining === 0;
+  const limit = state.usage.remaining;
 
-  // Đổi tool: dọn state và thu hồi object URL cũ.
   useEffect(() => {
     setParams(defaultParams(tool));
-    setItems([]);
+    itemsRef.current.forEach((item) => release(item.beforeUrl));
+    replaceItems([]);
     setError(null);
-    urlsRef.current.forEach((u) => URL.revokeObjectURL(u));
-    urlsRef.current = [];
-  }, [tool]);
+  }, [tool, release]);
 
-  // Thu hồi object URL khi rời trang.
   useEffect(() => {
     return () => {
-      urlsRef.current.forEach((u) => URL.revokeObjectURL(u));
-      urlsRef.current = [];
+      itemsRef.current.forEach((item) => release(item.beforeUrl));
+      itemsRef.current = [];
     };
-  }, []);
+  }, [release]);
 
   function setParam(name: string, value: unknown) {
     setParams((prev) => ({ ...prev, [name]: value }));
   }
 
-  async function handleFiles(input: FileList | File[] | null) {
-    if (!input) return;
-    const files = Array.from(input);
-    if (files.length === 0) return;
+  /** Bước 1: thêm vào danh sách chờ, chưa xử lý. */
+  function onPickFiles(input: FileList | File[] | null) {
+    setError(null);
+    addFiles(input);
+  }
+
+  /** Bước 2: chỉ chạy khi bấm "Xử lý". */
+  async function processPending() {
+    if (busy) return;
+
+    const queue = detachPending();
+    if (queue.length === 0) return;
+
+    const base = itemsRef.current;
+    const fresh: Item[] = [];
 
     setError(null);
     setBusy(true);
+
+    let index = 0;
     try {
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i]!;
-        setProgress(`Đang xử lý ${i + 1}/${files.length} — ${file.name}`);
-        const job = await api.createJob(file, tool.id, params);
-        const beforeUrl = URL.createObjectURL(file);
-        urlsRef.current.push(beforeUrl);
-        setItems((prev) => [{ job, name: file.name, beforeUrl }, ...prev]);
+      while (index < queue.length) {
+        const item = queue[index]!;
+        setProgress(`Đang xử lý ${index + 1}/${queue.length} — ${item.file.name}`);
+
+        const { job, usage } = await api.createJob(item.file, tool.id, params);
+        applyUsage(usage);
+
+        fresh.unshift({ job, name: item.file.name, beforeUrl: item.url });
+        replaceItems([...fresh, ...base]);
+        index++;
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Xử lý thất bại.");
+      restorePending(queue.slice(index));
+
+      if (err instanceof ApiError && err.code === "DAILY_LIMIT_REACHED") {
+        setError(err.message);
+        try {
+          applyUsage((await api.state()).usage);
+        } catch {
+          /* bỏ qua */
+        }
+      } else {
+        setError(err instanceof Error ? err.message : "Xử lý thất bại.");
+      }
     } finally {
       setBusy(false);
       setProgress(null);
     }
   }
 
-  // Dán ảnh từ clipboard (Ctrl/Cmd + V).
   useEffect(() => {
     function onPaste(event: ClipboardEvent) {
       if (busy) return;
       const files = Array.from(event.clipboardData?.files ?? []);
-      if (files.length > 0) void handleFiles(files);
+      if (files.length > 0) onPickFiles(files);
     }
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
@@ -94,6 +138,12 @@ export default function ToolPage({ tool }: { tool: ToolDef }) {
     } finally {
       setZipping(false);
     }
+  }
+
+  function removeItem(id: string) {
+    const target = itemsRef.current.find((item) => item.job.id === id);
+    if (target) release(target.beforeUrl);
+    replaceItems(itemsRef.current.filter((item) => item.job.id !== id));
   }
 
   function renderControl(control: Control) {
@@ -132,7 +182,9 @@ export default function ToolPage({ tool }: { tool: ToolDef }) {
             step={control.step ?? 1}
             placeholder={control.placeholder}
             value={current === 0 ? "" : current}
-            onChange={(e) => setParam(control.name, e.target.value === "" ? 0 : Number(e.target.value))}
+            onChange={(e) =>
+              setParam(control.name, e.target.value === "" ? 0 : Number(e.target.value))
+            }
           />
           {control.suffix && <span className="hint">{control.suffix}</span>}
         </div>
@@ -170,7 +222,11 @@ export default function ToolPage({ tool }: { tool: ToolDef }) {
           />
           <span>
             {control.label}
-            {control.hint && <span className="hint" style={{ display: "block" }}>{control.hint}</span>}
+            {control.hint && (
+              <span className="hint" style={{ display: "block" }}>
+                {control.hint}
+              </span>
+            )}
           </span>
         </label>
       </div>
@@ -185,6 +241,12 @@ export default function ToolPage({ tool }: { tool: ToolDef }) {
         </h1>
         <p>{tool.blurb}</p>
       </div>
+
+      {exhausted && (
+        <div className="notice warn" style={{ marginBottom: 14 }}>
+          Đã dùng hết {state.usage.limit} lượt miễn phí hôm nay. Lượt được đặt lại lúc 00:00 UTC.
+        </div>
+      )}
 
       <div className="split">
         <div className="card">
@@ -201,7 +263,11 @@ export default function ToolPage({ tool }: { tool: ToolDef }) {
                     type="button"
                     className="btn btn-sm btn-ghost"
                     onClick={() =>
-                      setParams((prev) => ({ ...prev, width: preset.width, height: preset.height }))
+                      setParams((prev) => ({
+                        ...prev,
+                        width: preset.width,
+                        height: preset.height,
+                      }))
                     }
                   >
                     {preset.label}
@@ -232,7 +298,7 @@ export default function ToolPage({ tool }: { tool: ToolDef }) {
             onDrop={(e) => {
               e.preventDefault();
               setOver(false);
-              if (!busy) void handleFiles(e.dataTransfer.files);
+              if (!busy) onPickFiles(e.dataTransfer.files);
             }}
           >
             <input
@@ -242,15 +308,89 @@ export default function ToolPage({ tool }: { tool: ToolDef }) {
               multiple
               className="sr-only"
               onChange={(e) => {
-                void handleFiles(e.target.files);
+                onPickFiles(e.target.files);
                 e.target.value = "";
               }}
             />
             <div className="dropzone-title">
               {busy ? "Đang xử lý…" : "Kéo ảnh vào đây, hoặc bấm để chọn"}
             </div>
-            <div className="dropzone-sub">Hỗ trợ dán từ clipboard (Ctrl/Cmd + V) · nhiều ảnh cùng lúc</div>
+            <div className="dropzone-sub">
+              Ảnh vào danh sách chờ dùng chung — giữ nguyên khi đổi công cụ
+            </div>
           </div>
+
+          {pending.length > 0 && (
+            <div className="pending">
+              <div className="pending-head">
+                <span>
+                  {pending.length} ảnh chờ xử lý ·{" "}
+                  {formatBytes(pending.reduce((sum, item) => sum + item.file.size, 0))}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={clearPending}
+                  disabled={busy}
+                >
+                  Bỏ tất cả
+                </button>
+              </div>
+
+              {pending.map((item) => (
+                <div className="pending-item" key={item.key}>
+                  <img className="thumb" src={item.url} alt="" />
+                  <div className="grow" style={{ minWidth: 0 }}>
+                    <div className="pending-name" title={item.file.name}>
+                      {item.file.name}
+                    </div>
+                    <div className="pending-meta">
+                      {formatBytes(item.file.size)} · {item.file.type || "không rõ định dạng"}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => removePending(item.key)}
+                    disabled={busy}
+                    aria-label={`Bỏ ${item.file.name}`}
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+
+              <div className="action-bar">
+                <div className="grow">
+                  <div style={{ fontSize: 13, fontWeight: 550 }}>
+                    Áp dụng cấu hình cho {pending.length} ảnh
+                  </div>
+                  <div className="pending-meta">
+                    {limit === null
+                      ? "Không giới hạn lượt"
+                      : `Còn ${limit} lượt hôm nay${
+                          pending.length > limit ? ` — sẽ xử lý ${limit} ảnh đầu` : ""
+                        }`}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={processPending}
+                  disabled={busy || exhausted}
+                >
+                  {busy ? (
+                    <>
+                      <span className="spin" aria-hidden="true" />
+                      Đang xử lý…
+                    </>
+                  ) : (
+                    `Xử lý ${pending.length} ảnh`
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
 
           {progress && (
             <div className="notice" style={{ marginTop: 12 }}>
@@ -267,14 +407,7 @@ export default function ToolPage({ tool }: { tool: ToolDef }) {
 
           {items.length > 0 && (
             <div style={{ marginTop: 16 }}>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 10,
-                  marginBottom: 10,
-                }}
-              >
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
                 <span className="muted" style={{ fontSize: 12.5 }}>
                   {items.length} kết quả
                 </span>
@@ -300,10 +433,6 @@ export default function ToolPage({ tool }: { tool: ToolDef }) {
       </div>
     </>
   );
-
-  function removeItem(id: string) {
-    setItems((prev) => prev.filter((item) => item.job.id !== id));
-  }
 }
 
 function ResultCard({

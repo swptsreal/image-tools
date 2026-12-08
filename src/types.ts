@@ -4,27 +4,21 @@ export interface Env {
   ASSETS: Fetcher;
   IMAGES?: ImagesLike;
   AI?: Ai;
-  ALLOWED_DOMAIN: string;
-  ADMIN_EMAIL: string;
+
+  /** 0 = không giới hạn. Mặc định 20 lượt/ngày cho toàn server. */
+  DAILY_LIMIT: string;
+  /** Nếu đặt, header `x-bypass-key` khớp sẽ bỏ qua giới hạn (dùng khi test). */
+  QUOTA_BYPASS_KEY?: string;
+
   FILE_TTL_HOURS: string;
   MAX_UPLOAD_MB: string;
   MAX_PIXELS: string;
   AVIF_MAX_DIM: string;
-  QUOTA_ALT_TEXT_PER_DAY: string;
-  CAPTION_MODEL: string;
-  WATERMARK_MODE: string;
-  TEAM_DOMAIN?: string;
-  ACCESS_AUD?: string;
-  DEV_BYPASS_AUTH?: string;
-  DEV_USER_EMAIL?: string;
+
+  /** Chỉ dùng khi phát triển local. */
   DEV_PASSTHROUGH?: string;
 }
 
-/**
- * Khai báo tối thiểu cho Images binding, để không phụ thuộc vào tên type
- * cụ thể trong @cloudflare/workers-types (có thể đổi giữa các phiên bản).
- * API thật: IMAGES.input(bytes).transform(opts).output({ format }).response()
- */
 export interface ImageOutput {
   response(): Response;
 }
@@ -36,9 +30,4 @@ export interface ImageTransform extends ImageOutput {
 
 export interface ImagesLike {
   input(image: ArrayBuffer | ReadableStream | ArrayBufferView): ImageTransform;
-}
-
-export interface AuthUser {
-  email: string;
-  isAdmin: boolean;
 }

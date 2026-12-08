@@ -1,27 +1,14 @@
 import { Hono } from "hono";
-import type { AuthUser, Env } from "./types";
-import { authenticate } from "./auth";
+import type { Env } from "./types";
 import { cfg } from "./config";
+import { resolveClientId } from "./client";
 import { detectFormat, mimeOf, readDimensions } from "./format";
 import { applyAvifLimit, buildSpec, isToolId, ToolError } from "./tools";
 import { transformImage } from "./images";
 import { deleteJobRow, getJob, insertJob, listJobs, purgeExpired, type JobRow } from "./db";
-import { consumeQuota, getQuota } from "./quota";
+import { consume, readUsage, refund } from "./limit";
 
-type Variables = { user: AuthUser };
-
-const app = new Hono<{ Bindings: Env; Variables: Variables }>();
-
-// ---------------------------------------------------------------- auth guard
-
-app.use("/api/*", async (c, next) => {
-  const user = await authenticate(c.req.raw, c.env);
-  if (!user) {
-    return c.json({ error: "UNAUTHORIZED", message: "Cần đăng nhập qua Cloudflare Access." }, 401);
-  }
-  c.set("user", user);
-  await next();
-});
+const app = new Hono<{ Bindings: Env }>();
 
 // -------------------------------------------------------------------- health
 
@@ -34,35 +21,30 @@ app.get("/health", async (c) => {
     result.db = "down";
   }
   result.images = c.env.IMAGES ? "bound" : "missing";
-  result.r2 = "ok";
   const healthy = result.db === "ok";
   return c.json({ status: healthy ? "ok" : "degraded", ...result }, healthy ? 200 : 503);
 });
 
-// ------------------------------------------------------------------------ me
+// --------------------------------------------------------------------- state
 
-app.get("/api/me", async (c) => {
-  const user = c.get("user");
+app.get("/api/state", async (c) => {
   const cf = cfg(c.env);
-  const altText = await getQuota(c.env.DB, user.email, "alt-text", cf.quotaAltTextPerDay);
+  const usage = await readUsage(c.env.DB, cf.dailyLimit);
   return c.json({
-    email: user.email,
-    isAdmin: user.isAdmin,
+    public: true,
     config: {
       fileTtlHours: cf.fileTtlHours,
       maxUploadMb: cf.maxUploadMb,
       avifMaxDim: cf.avifMaxDim,
-      watermarkMode: cf.watermarkMode,
-      devBypassAuth: cf.devBypassAuth,
+      dailyLimit: cf.dailyLimit,
     },
-    quota: { altText },
+    usage,
   });
 });
 
-// --------------------------------------------------------------------- jobs
+// ---------------------------------------------------------------------- jobs
 
 app.post("/api/jobs", async (c) => {
-  const user = c.get("user");
   const cf = cfg(c.env);
 
   const declared = Number(c.req.header("content-length") ?? "0");
@@ -85,6 +67,7 @@ app.post("/api/jobs", async (c) => {
     return c.json({ error: "NO_FILE", message: "Thiếu file." }, 400);
   }
   const file = fileEntry as File;
+
   if (file.size === 0) {
     return c.json({ error: "EMPTY_FILE", message: "File rỗng." }, 422);
   }
@@ -103,10 +86,7 @@ app.post("/api/jobs", async (c) => {
 
   const dims = readDimensions(buffer, format);
   if (dims && dims.width * dims.height > cf.maxPixels) {
-    return c.json(
-      { error: "TOO_MANY_PIXELS", message: "Ảnh vượt giới hạn số điểm ảnh." },
-      422,
-    );
+    return c.json({ error: "TOO_MANY_PIXELS", message: "Ảnh vượt giới hạn số điểm ảnh." }, 422);
   }
 
   let params: Record<string, unknown> = {};
@@ -123,6 +103,25 @@ app.post("/api/jobs", async (c) => {
     }
   }
 
+  // Chỉ tính lượt khi file đã hợp lệ.
+  const bypassKey = cf.bypassKey;
+  const bypass = bypassKey.length > 0 && c.req.header("x-bypass-key") === bypassKey;
+
+  if (!bypass) {
+    const gate = await consume(c.env.DB, cf.dailyLimit);
+    if (!gate.ok) {
+      return c.json(
+        {
+          error: "DAILY_LIMIT_REACHED",
+          message: `Đã dùng hết ${gate.usage.limit} lượt hôm nay. Lượt sẽ được đặt lại lúc 00:00 UTC.`,
+          usage: gate.usage,
+        },
+        429,
+      );
+    }
+  }
+
+  const clientId = await resolveClientId(c.req.raw);
   const id = crypto.randomUUID();
   const now = Date.now();
   const expiresAt = now + cf.fileTtlHours * 3_600_000;
@@ -134,9 +133,7 @@ app.post("/api/jobs", async (c) => {
     const output = await transformImage(c.env, buffer, spec, cf.devPassthrough);
 
     await Promise.all([
-      c.env.BUCKET.put(`in/${id}`, buffer, {
-        httpMetadata: { contentType: mimeOf(format) },
-      }),
+      c.env.BUCKET.put(`in/${id}`, buffer, { httpMetadata: { contentType: mimeOf(format) } }),
       c.env.BUCKET.put(`out/${id}`, output.body, {
         httpMetadata: { contentType: output.contentType },
       }),
@@ -144,7 +141,7 @@ app.post("/api/jobs", async (c) => {
 
     const row: JobRow = {
       id,
-      user_email: user.email,
+      client_id: clientId,
       tool: toolRaw,
       params: JSON.stringify(params),
       status: "done",
@@ -162,8 +159,11 @@ app.post("/api/jobs", async (c) => {
     };
     await insertJob(c.env.DB, row);
 
-    return c.json({ job: publicJob(row, warnings) }, 201);
+    const usage = await readUsage(c.env.DB, cf.dailyLimit);
+    return c.json({ job: publicJob(row, warnings), usage }, 201);
   } catch (err) {
+    if (!bypass) await refund(c.env.DB);
+
     if (err instanceof ToolError) {
       return c.json({ error: err.code, message: err.message }, err.status as 400);
     }
@@ -173,12 +173,11 @@ app.post("/api/jobs", async (c) => {
 });
 
 app.get("/api/jobs", async (c) => {
-  const user = c.get("user");
+  const clientId = await resolveClientId(c.req.raw);
   const limit = Number(c.req.query("limit") ?? "30");
   const offset = Number(c.req.query("offset") ?? "0");
   const rows = await listJobs(c.env.DB, {
-    email: user.email,
-    isAdmin: user.isAdmin,
+    clientId,
     limit: Number.isFinite(limit) ? limit : 30,
     offset: Number.isFinite(offset) ? offset : 0,
   });
@@ -186,38 +185,26 @@ app.get("/api/jobs", async (c) => {
 });
 
 app.get("/api/jobs/:id", async (c) => {
-  const user = c.get("user");
   const row = await getJob(c.env.DB, c.req.param("id"));
   if (!row) return c.json({ error: "NOT_FOUND" }, 404);
-  if (!user.isAdmin && row.user_email !== user.email) {
-    return c.json({ error: "FORBIDDEN" }, 403);
-  }
   return c.json({ job: publicJob(row, []) });
 });
 
 app.delete("/api/jobs/:id", async (c) => {
-  const user = c.get("user");
   const row = await getJob(c.env.DB, c.req.param("id"));
   if (!row) return c.json({ error: "NOT_FOUND" }, 404);
-  if (!user.isAdmin && row.user_email !== user.email) {
-    return c.json({ error: "FORBIDDEN" }, 403);
-  }
 
-  const keys = [row.input_key, row.output_key].filter((k): k is string => Boolean(k));
+  const keys = [row.input_key, row.output_key].filter((key): key is string => Boolean(key));
   if (keys.length > 0) await c.env.BUCKET.delete(keys);
   await deleteJobRow(c.env.DB, row.id);
   return c.json({ ok: true });
 });
 
-// -------------------------------------------------------------------- files
+// --------------------------------------------------------------------- files
 
 app.get("/api/files/:id", async (c) => {
-  const user = c.get("user");
   const row = await getJob(c.env.DB, c.req.param("id"));
   if (!row) return c.json({ error: "NOT_FOUND" }, 404);
-  if (!user.isAdmin && row.user_email !== user.email) {
-    return c.json({ error: "FORBIDDEN" }, 403);
-  }
 
   const variant = c.req.query("variant") === "in" ? "in" : "out";
   const key = variant === "in" ? row.input_key : row.output_key;
@@ -281,7 +268,9 @@ function publicJob(row: JobRow, warnings: string[]) {
 function safeJson(value: string): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(value);
-    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
+    return typeof parsed === "object" && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : {};
   } catch {
     return {};
   }

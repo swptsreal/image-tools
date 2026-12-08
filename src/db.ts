@@ -1,6 +1,6 @@
 export interface JobRow {
   id: string;
-  user_email: string;
+  client_id: string;
   tool: string;
   params: string;
   status: "done" | "failed";
@@ -17,17 +17,15 @@ export interface JobRow {
   expires_at: number | null;
 }
 
-const COLUMNS = `id, user_email, tool, params, status, input_key, output_key, in_bytes,
+const COLUMNS = `id, client_id, tool, params, status, input_key, output_key, in_bytes,
   out_bytes, out_format, width, height, error, created_at, finished_at, expires_at`;
 
 export async function insertJob(db: D1Database, job: JobRow): Promise<void> {
   await db
-    .prepare(
-      `INSERT INTO jobs (${COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    )
+    .prepare(`INSERT INTO jobs (${COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(
       job.id,
-      job.user_email,
+      job.client_id,
       job.tool,
       job.params,
       job.status,
@@ -52,36 +50,29 @@ export async function getJob(db: D1Database, id: string): Promise<JobRow | null>
 
 export async function listJobs(
   db: D1Database,
-  opts: { email: string; isAdmin: boolean; limit: number; offset: number },
+  opts: { clientId: string; limit: number; offset: number },
 ): Promise<JobRow[]> {
   const limit = Math.min(Math.max(opts.limit, 1), 100);
   const offset = Math.max(opts.offset, 0);
-  if (opts.isAdmin) {
-    const res = await db
-      .prepare(`SELECT ${COLUMNS} FROM jobs ORDER BY created_at DESC LIMIT ? OFFSET ?`)
-      .bind(limit, offset)
-      .all<JobRow>();
-    return res.results ?? [];
-  }
-  const res = await db
+  const result = await db
     .prepare(
-      `SELECT ${COLUMNS} FROM jobs WHERE user_email = ? ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+      `SELECT ${COLUMNS} FROM jobs WHERE client_id = ?
+        ORDER BY created_at DESC LIMIT ? OFFSET ?`,
     )
-    .bind(opts.email, limit, offset)
+    .bind(opts.clientId, limit, offset)
     .all<JobRow>();
-  return res.results ?? [];
+  return result.results ?? [];
 }
 
 export async function deleteJobRow(db: D1Database, id: string): Promise<void> {
   await db.prepare(`DELETE FROM jobs WHERE id = ?`).bind(id).run();
 }
 
-/** Xoá metadata của job đã hết hạn (file do R2 lifecycle lo). */
+/** Xoá metadata cũ (file do R2 lifecycle lo). */
 export async function purgeExpired(db: D1Database, now: number, keepMs: number): Promise<number> {
-  const cutoff = now - keepMs;
-  const res = await db
+  const result = await db
     .prepare(`DELETE FROM jobs WHERE created_at < ?`)
-    .bind(cutoff)
+    .bind(now - keepMs)
     .run();
-  return res.meta?.changes ?? 0;
+  return result.meta?.changes ?? 0;
 }

@@ -1,71 +1,70 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import { api, type Me } from "./api";
+import { api, type AppState } from "./api";
+import { StateContext } from "./state";
+import { FilesProvider } from "./files";
 import { TOOLS } from "./tools";
 import Layout from "./components/Layout";
 import Home from "./pages/Home";
 import ToolPage from "./pages/ToolPage";
 import History from "./pages/History";
 
-type State =
-  | { kind: "loading" }
-  | { kind: "error"; message: string }
-  | { kind: "ready"; me: Me };
-
 export default function App() {
-  const [state, setState] = useState<State>({ kind: "loading" });
+  const [state, setState] = useState<AppState | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let alive = true;
+  const load = useCallback(() => {
     api
-      .me()
-      .then((me) => {
-        if (alive) setState({ kind: "ready", me });
+      .state()
+      .then((next) => {
+        setState(next);
+        setError(null);
       })
       .catch((err: unknown) => {
-        if (!alive) return;
-        const message = err instanceof Error ? err.message : "Không xác định";
-        setState({ kind: "error", message });
+        setError(err instanceof Error ? err.message : "Không tải được cấu hình.");
       });
-    return () => {
-      alive = false;
-    };
   }, []);
 
-  if (state.kind === "loading") {
-    return <div className="empty">Đang kiểm tra phiên đăng nhập…</div>;
-  }
+  useEffect(() => {
+    load();
+  }, [load]);
 
-  if (state.kind === "error") {
+  if (error) {
     return (
-      <div className="content" style={{ maxWidth: 620, margin: "60px auto" }}>
+      <div className="content" style={{ maxWidth: 560, margin: "60px auto" }}>
         <div className="card">
-          <h1 style={{ fontSize: 19, marginBottom: 10 }}>Chưa đăng nhập</h1>
-          <p className="muted" style={{ marginTop: 0 }}>
-            Trang này được bảo vệ bởi Cloudflare Access. Hãy mở lại đường dẫn gốc để đăng nhập
-            bằng email được cấp quyền.
-          </p>
-          <div className="notice error" style={{ marginTop: 14 }}>
-            {state.message}
+          <h1 style={{ fontSize: 19, marginBottom: 10 }}>Không kết nối được máy chủ</h1>
+          <div className="notice error" style={{ marginTop: 8 }}>
+            {error}
           </div>
-          <a className="btn btn-primary" href="/" style={{ marginTop: 16 }}>
+          <button type="button" className="btn btn-primary" style={{ marginTop: 16 }} onClick={load}>
             Thử lại
-          </a>
+          </button>
         </div>
       </div>
     );
   }
 
+  if (!state) return <div className="empty">Đang tải…</div>;
+
+  const applyUsage = (usage: AppState["usage"]) => {
+    setState((prev) => (prev ? { ...prev, usage } : prev));
+  };
+
   return (
-    <Routes>
-      <Route element={<Layout me={state.me} />}>
-        <Route index element={<Home />} />
-        {TOOLS.map((tool) => (
-          <Route key={tool.id} path={tool.path} element={<ToolPage tool={tool} />} />
-        ))}
-        <Route path="/history" element={<History isAdmin={state.me.isAdmin} />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Route>
-    </Routes>
+    <StateContext.Provider value={{ state, refresh: load, applyUsage }}>
+      <FilesProvider>
+        <Routes>
+          <Route element={<Layout />}>
+            <Route index element={<Home />} />
+            {TOOLS.map((tool) => (
+              <Route key={tool.id} path={tool.path} element={<ToolPage tool={tool} />} />
+            ))}
+            <Route path="/history" element={<History />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
+      </FilesProvider>
+    </StateContext.Provider>
   );
 }
