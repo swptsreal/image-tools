@@ -1,0 +1,13 @@
+# Copy sang .dev.vars để chạy local (file này KHÔNG commit).
+# Access JWT verification:
+TEAM_DOMAIN=yourteam.cloudflareaccess.com
+ACCESS_AUD=your-access-application-audience-tag
+
+# Chạy local không có Cloudflare Access: bỏ qua kiểm tra JWT.
+# TUYỆT ĐỐI không bật trên production.
+DEV_BYPASS_AUTH=1
+DEV_USER_EMAIL=admin@example.com
+
+# Images binding không chạy được hoàn toàn ở local.
+# Bật cờ này để trả nguyên ảnh (chỉ dùng khi phát triển UI).
+DEV_PASSTHROUGH=1

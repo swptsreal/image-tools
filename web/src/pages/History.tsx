@@ -1,0 +1,93 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, formatBytes, savedPercent, type ApiJob } from "../api";
+import { toolLabel } from "../tools";
+
+export default function History({ isAdmin }: { isAdmin: boolean }) {
+  const [jobs, setJobs] = useState<ApiJob[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    api
+      .listJobs(50)
+      .then(setJobs)
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : "Không tải được lịch sử.");
+        setJobs([]);
+      });
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function remove(id: string) {
+    if (!window.confirm("Xoá kết quả này khỏi lịch sử và lưu trữ?")) return;
+    setBusyId(id);
+    try {
+      await api.deleteJob(id);
+      setJobs((prev) => (prev ? prev.filter((job) => job.id !== id) : prev));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Xoá thất bại.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <>
+      <div className="page-head">
+        <h1>Lịch sử</h1>
+        <p>
+          Kết quả được giữ trong 24 giờ rồi tự xoá. {isAdmin && "Bạn đang xem lịch sử của toàn bộ thành viên."}
+        </p>
+      </div>
+
+      {error && <div className="notice error" style={{ marginBottom: 12 }}>{error}</div>}
+
+      <div className="card">
+        {jobs === null && <div className="empty">Đang tải…</div>}
+        {jobs !== null && jobs.length === 0 && <div className="empty">Chưa có kết quả nào.</div>}
+
+        {jobs !== null && jobs.length > 0 && (
+          <div className="list">
+            {jobs.map((job) => {
+              const saved = savedPercent(job.inBytes, job.outBytes);
+              return (
+                <div className="list-row" key={job.id}>
+                  <span className="badge">{toolLabel(job.tool)}</span>
+                  <span className="grow">
+                    <div className="mono">{new Date(job.createdAt).toLocaleString("vi-VN")}</div>
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      {job.width && job.height ? `${job.width}×${job.height} · ` : ""}
+                      {job.outFormat ?? ""}
+                    </div>
+                  </span>
+                  <span className="mono muted">
+                    {formatBytes(job.inBytes)} → {formatBytes(job.outBytes)}
+                  </span>
+                  {saved !== null && (
+                    <span className={`delta ${saved > 0 ? "good" : "bad"}`} style={{ minWidth: 52, textAlign: "right" }}>
+                      {saved > 0 ? `-${saved}%` : `+${Math.abs(saved)}%`}
+                    </span>
+                  )}
+                  <a className="btn btn-sm" href={job.downloadUrl}>
+                    Tải
+                  </a>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={() => remove(job.id)}
+                    disabled={busyId === job.id}
+                  >
+                    {busyId === job.id ? "…" : "Xoá"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
