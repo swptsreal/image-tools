@@ -18,7 +18,7 @@ const PADDING = 0.15;
 const MIN_TEXT_CONFIDENCE = 55;
 
 export default function BlurPanel() {
-  const image = useActiveImage();
+  const image = useActiveImage({ layerTarget: true });
   const [boxes, setBoxes] = useState<Box[] | null>(null);
   const [blurText, setBlurText] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -186,8 +186,9 @@ export default function BlurPanel() {
       toolbar={<ClientToolbar />}
       canvas={
         <EditorCanvas
-src={image.active?.url ?? null}
-          maskSrc={image.backgroundMaskUrl}
+src={image.targetImage?.url ?? image.active?.url ?? null}
+          maskSrc={image.targetImage ? undefined : image.backgroundMaskUrl}
+          showDocumentOverlay={!image.targetImage}
           alt={image.active?.file.name ?? ""}
           onDropFiles={image.addFiles}
           onPick={picker.open}

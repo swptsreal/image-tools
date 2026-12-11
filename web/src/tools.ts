@@ -56,8 +56,7 @@ export type ClientPageId =
   | "redact"
   | "canvas"
   | "crop"
-  | "compose"
-  | "pipeline";
+  | "compose";
 
 export interface ToolDef {
   id: string;
@@ -91,7 +90,6 @@ export const QUICK_TOOL_IDS = [
   "convert",
   "resize",
   "crop",
-  "rotate",
   "trim",
   "adjust",
 ];
@@ -213,41 +211,6 @@ export const TOOLS: ToolDef[] = [
     clientPage: "crop",
     controls: [],
     note: "Crop chạy hoàn toàn trên trình duyệt — 0 lượt, giữ đúng vùng đã kéo.",
-  },
-  {
-    id: "rotate",
-    path: "/rotate-image",
-    title: "Xoay & lật",
-    short: "Xoay/Lật",
-    blurb: "Xoay 90/180/270 độ và lật ngang hoặc dọc.",
-    accept: "image/*",
-    group: "basic",
-    controls: [
-      {
-        kind: "select",
-        name: "rotate",
-        label: "Xoay",
-        default: "0",
-        options: [
-          { value: "0", label: "Không xoay" },
-          { value: "90", label: "90° theo chiều kim đồng hồ" },
-          { value: "180", label: "180°" },
-          { value: "270", label: "270°" },
-        ],
-      },
-      {
-        kind: "select",
-        name: "flip",
-        label: "Lật",
-        default: "none",
-        options: [
-          { value: "none", label: "Không lật" },
-          { value: "h", label: "Ngang (trái ↔ phải)" },
-          { value: "v", label: "Dọc (trên ↕ dưới)" },
-          { value: "hv", label: "Cả hai" },
-        ],
-      },
-    ],
   },
   {
     id: "trim",
@@ -509,18 +472,6 @@ export const TOOLS: ToolDef[] = [
     controls: [],
     note: "Thử nghiệm: model MI-GAN chạy trong trình duyệt, cần tải ~27MB lần đầu.",
   },
-  {
-    id: "pipeline",
-    path: "/pipeline",
-    title: "Quy trình nhanh",
-    short: "Quy trình",
-    blurb: "Một chạm: ảnh thẻ, ảnh sản phẩm, social, story hoặc ảnh web nhẹ.",
-    accept: "image/*",
-    group: "special",
-    clientPage: "pipeline",
-    controls: [],
-    note: "Chạy hoàn toàn trong trình duyệt — không tốn lượt, không gửi ảnh lên máy chủ.",
-  },
 ];
 
 export const PRESETS: { label: string; width: number; height: number }[] = [
@@ -537,6 +488,8 @@ export function toolByPath(path: string): ToolDef | undefined {
     "/watermark": "edit",
     "/watermark-logo": "edit",
     "/compose": "edit",
+    "/rotate-image": "edit",
+    "/pipeline": "id-photo",
   };
   const id = alias[path] ?? path;
   return TOOLS.find((t) => t.id === id || t.path === path);

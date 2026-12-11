@@ -57,8 +57,19 @@ for (const name of tools) {
     dock: Boolean(document.querySelector(".layer-dock")),
     rows: document.querySelectorAll(".layer-dock .layer-row").length,
   }));
+  const film = await page.evaluate(() => {
+    const row = document.querySelector(".filmstrip .film-row");
+    if (!(row instanceof HTMLElement)) return null;
+    return {
+      scrollY: row.scrollHeight - row.clientHeight,
+      scrollX: row.scrollWidth - row.clientWidth,
+    };
+  });
   if (!dock.dock || dock.rows < 1) {
     failures.push(`${name}.layer-dock: ${JSON.stringify(dock)}`);
+  }
+  if (film && film.scrollY > 1) {
+    failures.push(`${name}.film-row scroll dọc: ${film.scrollY}px`);
   }
   for (const key of ["canvas", "inspector", "filmstrip"]) {
     if (now[key]?.w !== base[key]?.w || now[key]?.h !== base[key]?.h) {

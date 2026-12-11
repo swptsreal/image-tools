@@ -1,6 +1,6 @@
 # V2.0 — Trạng thái triển khai
 
-Cập nhật: bản deploy `8ceed530-164b-4a23-9e71-fb5d3e95f38b`.
+Cập nhật: bản local — **chưa deploy prod** (prod gần nhất `8ceed530-164b-4a23-9e71-fb5d3e95f38b`).
 
 ## Đã xong
 
@@ -32,7 +32,7 @@ Cập nhật: bản deploy `8ceed530-164b-4a23-9e71-fb5d3e95f38b`.
 - [x] **Không nháy khi đổi tool** — cache ảnh đã decode, vẽ trong layout effect.
 - [x] **Edit là tool mặc định** — chế độ Chọn/Vẽ tay/Di chuyển luôn ở bên phải toolbar ngang.
 - [x] **Layer list kiểu Photoshop** — eye, thumbnail, tên, lock, nhóm lớp, ghim cuối inspector.
-- [x] **Auto-save 5 giây** — lớp + nhóm tự lưu vào IndexedDB; `Ctrl+S` lưu ngay; bỏ nút Lưu.
+- [x] **Auto-save ~400ms** — lớp + nhóm tự lưu vào IndexedDB; `Ctrl+S` lưu ngay; bỏ nút Lưu.
 - [x] **Layer toàn cục** — background là layer, LayerDock dùng chung mọi tool, nhóm lớp.
 - [x] **Target Background / Tổng hợp** — chọn layer trong LayerDock; composite làm phẳng và ẩn layer nguồn.
 - [x] **V/H toàn cục, B chỉ Edit** — brush ẩn ở các tool khác.
@@ -55,21 +55,53 @@ Cập nhật: bản deploy `8ceed530-164b-4a23-9e71-fb5d3e95f38b`.
 - [x] Làm mờ: áp dụng vào ảnh hiện tại, không tự tải.
 - [x] Xoá vật thể: kết quả commit vào ảnh hiện tại, tải khi cần.
 
-- [x] **Xoay/lật toàn cục** — Background + mọi layer, giữ layer (rotation/mirror chuẩn hoá).
-- [x] **Target tool nhiều ảnh** — PDF/collage dùng bản phẳng gồm mask + layer.
-- [x] **Preset pipeline một chạm** — ảnh thẻ, sản phẩm, social, story, web nhẹ.
-- [x] **Nút xoay/lật trên thanh công cụ ngang** — dùng được ở mọi tool, kể cả Edit.
-- [x] **Bỏ trùng lặp trên header** — không còn bộ xoay/lật và target chip.
+## Đã xong C3
 
-## Chưa làm (v2.2)
+- [x] **Tool nhiều ảnh** — PDF/collage dùng bản phẳng gồm mask + layer.
+- [x] **Ảnh thẻ 2 tab** — `Cắt AI` (server) và `Cắt nhanh` (client) trong cùng inspector.
+- [x] **Cắt nhanh từ ảnh gốc** — đổi kích thước qua lại không cộng dồn ảnh đã sửa.
+- [x] **Layer ảnh từ filmstrip** — kéo vào canvas hoặc chuột phải chọn “Thêm vào layer”; mỗi layer di chuyển/resize/opacity riêng.
+- [x] **Tool server theo layer** — chọn layer ảnh rồi nén/convert/xoá nền… ghi kết quả vào đúng layer.
+- [x] **Right-click context menu P0** — layer/group/filmstrip/canvas; đổi tên inline.
+- [x] **P1 layer menu** — opacity nhanh, xuất layer PNG, kéo-thả sắp xếp layer.
+- [x] **P1 canvas menu** — dán clipboard, thêm từ khay, xuất layer.
+- [x] **P2 multi-select layer** — Ctrl/Cmd/Shift click, nhân bản/ẩn/khoá/xoá hàng loạt.
+- [x] **P2 nhóm layer** — nhóm nhiều layer, chuyển vào/ra nhóm, chọn nhóm và kéo cả nhóm.
+- [x] **P2 history context menu** — quay lại bước, xoá các bước sau.
+- [x] **P2 blend mode** — 8 chế độ hoà trộn, preview đúng trên nền.
+- [x] **P2 text outline** — viền chữ màu + độ dày.
+- [x] **P3 smart guides** — snap tâm canvas/layer, hiện đường guide.
+- [x] **P3 group opacity/blend** — áp cho layer con.
+- [x] **P3 duplicate document** — nhân bản tại bước history.
+- [x] **P3 tool client theo layer** — Nén KB + Chỉnh màu chạy đúng layer, preview toàn document.
+- [x] **P3 smart guides nâng cao** — snap cạnh + tâm canvas/layer.
+- [x] **P3 layer style ảnh** — bóng đổ + viền màu.
+- [x] **P3 group isolation** — offscreen canvas, opacity/blend đúng.
+- [x] **Per-layer client tools** — Crop/Nền&khung/Blur/Redact/Inpaint hiển thị riêng layer.
+- [x] **Free rotation + shape shadow** — slider góc, bóng đổ shape.
+- [x] **Align & distribute** — căn cạnh/tâm và phân bố ngang/dọc.
+- [x] **Flatten & export all** — gộp layer hiện, xuất tất cả layer ZIP.
+- [x] **Context menu nâng cao** — Shift+F10, long-press.
+- [x] **Snapping toggle** — Ctrl/Cmd+;.
+- [x] **Quick tool xoay/lật bên phải** — 4 nút xoay trái/phải, lật ngang/dọc.
+- [x] **Bỏ tool Xoay & lật bên trái** — tránh trùng lặp.
+
+## Chuyển sang v2.3
 
 - [ ] Straighten/perspective, histogram, QR, palette.
-- [ ] Xoay tự do theo góc bất kỳ + snapping cho layer.
-- [ ] Target layer đơn lẻ cho tool AI (ngoài Background / Tổng hợp).
+- [ ] Smart object / thay ảnh nguồn cho layer ảnh.
+- [ ] Clipping mask, layer mask vẽ tay.
+- [ ] Blob store + dedupe history.
+- [ ] Ruler, guide kéo tay.
+- [ ] Command palette, submenu context menu.
+- [ ] Skew layer, merge down riêng lẻ, color tag layer.
+
+Đề xuất chi tiết v2.2, gồm layer nâng cao và right-click context menu:
+[`docs/V2.2-PROPOSALS.md`](V2.2-PROPOSALS.md).
 
 ## Kiểm thử
 
-Đã pass trên bản deploy mới:
+Đã pass trên bản local (Vite) sau khi kiểm tra lại toàn bộ:
 
 ```
 check-crop        2/2  crop 1:1 + kéo tự do đúng pixel
@@ -78,17 +110,22 @@ check-target      3/3  Background giữ layer, Tổng hợp ẩn layer nguồn
 check-history     3/3  Ctrl+Z/redo layer + history panel + F5
 check-mask        3/3  mask xoá nền render, F5, bỏ mask, undo
 check-transform   3/3  thêm khung dịch layer đúng offset
-check-rotate      4/4  xoay/lật Background + layer, undo
+check-rotate      6/6  quick tool phải, bỏ tool trái, xoay/lật + undo
 check-multi       4/4  PDF/collage dùng layer + mask từng ảnh
-check-pipeline-preset 3/3  preset một chạm + history + web nhẹ
+check-idphoto      6/6  hai tab, cắt nhanh 3×4/4×6/web luôn từ ảnh gốc
+check-image-layer  9/9  ảnh khay, snap cạnh/tâm, blend, style, F5
+check-layer-tools  4/4  Nén KB + Crop xử lý layer, preview theo layer
+check-group        1/1  group opacity isolation
+check-context-menu 16/16 chuột phải, Shift+F10, multi-select, history
+check-groups       4/4  nhóm nhiều layer, chọn nhóm, kéo cả nhóm
 check-download    3/3  header tải ảnh/preview/ZIP toàn bộ
 check-switch-flicker PASS canvas không trống qua 10 tool
-check-layout      PASS canvas/inspector/filmstrip/layer dock cố định
+check-layout      PASS canvas/inspector/filmstrip cố định, film-row không scroll dọc
 check-shortcuts   9/9  help, V/H toàn cục, B chỉ Edit, save, undo, zoom
 check-v2          4/4  nén KB, chỉnh màu, che thông tin, nền & khung
 check-pipeline    PASS nén KB → chỉnh màu → undo/redo
 check-noflash     PASS 11 tool không nháy "Chưa có ảnh"
-check-unified     23 tool mở tại chỗ, rail không trùng quick
+check-unified     21 tool mở tại chỗ, rail không trùng quick
 smoke-client      5/5
 smoke-new         4/4
 inpaint-quality   PASS

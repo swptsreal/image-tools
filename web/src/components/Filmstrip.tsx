@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
-import { Redo2, Undo2, X } from "lucide-react";
+import { useState, type MouseEvent as ReactMouseEvent } from "react";
+import { Copy, Download, ImagePlus, PenTool, Redo2, Trash2, Undo2, X } from "lucide-react";
 import { useFiles } from "../files";
+import { useEditor } from "../editor-context";
+import ContextMenu from "./ContextMenu";
 
 export interface FilmItem {
   key: string;
@@ -18,6 +21,8 @@ interface Props {
   left?: ReactNode;
   actions?: ReactNode;
   footer?: ReactNode;
+  /** Thêm ảnh trong khay thành layer của document đang mở (chỉ Edit). */
+  onAddToLayer?: (key: string) => void;
 }
 
 export default function Filmstrip({
@@ -29,11 +34,41 @@ export default function Filmstrip({
   left,
   actions,
   footer,
+  onAddToLayer,
 }: Props) {
-  const { pending, undoPending, redoPending } = useFiles();
+  const { pending, undoPending, redoPending, setActiveKey } = useFiles();
+  const { openTool } = useEditor();
+  const [menu, setMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const current = pending.find((item) => item.key === activeId) ?? null;
   const canUndo = Boolean(current && current.cursor > 0);
   const canRedo = Boolean(current && current.cursor < current.history.length - 1);
+  const menuItem = menu ? pending.find((item) => item.key === menu.key) ?? null : null;
+
+  function openMenu(event: ReactMouseEvent, key: string) {
+    event.preventDefault();
+    event.stopPropagation();
+    setMenu({ x: event.clientX, y: event.clientY, key });
+  }
+
+  function downloadItem() {
+    if (!menuItem) return;
+    const link = document.createElement("a");
+    link.href = menuItem.url;
+    link.download = menuItem.file.name;
+    link.click();
+  }
+
+  async function copyItem() {
+    if (!menuItem) return;
+    try {
+      const blob = await fetch(menuItem.url).then((response) => response.blob());
+      await navigator.clipboard.write([
+        new ClipboardItem({ [blob.type || "image/png"]: blob }),
+      ]);
+    } catch {
+      /* clipboard không khả dụng */
+    }
+  }
 
   return (
     <div className="filmstrip">
@@ -88,6 +123,12 @@ export default function Filmstrip({
             className={`film-item${activeId === item.key ? " active" : ""}`}
             onClick={() => onSelect(item.key)}
             title={item.name}
+            draggable
+            onContextMenu={(event) => openMenu(event, item.key)}
+            onDragStart={(e) => {
+              e.dataTransfer.setData("application/x-film-key", item.key);
+              e.dataTransfer.effectAllowed = "copy";
+            }}
           >
             <img src={item.url} alt={item.name} />
             {item.done && <span className="film-dot" aria-hidden="true" />}
@@ -107,6 +148,56 @@ export default function Filmstrip({
       </div>
 
       {footer}
+
+      {menuItem && (
+        <ContextMenu
+          x={menu!.x}
+          y={menu!.y}
+          onClose={() => setMenu(null)}
+          items={[
+            {
+              id: "edit",
+              label: "Mở trong Edit",
+              icon: PenTool,
+              onSelect: () => {
+                setActiveKey(menuItem.key);
+                openTool("edit");
+              },
+            },
+            ...(onAddToLayer
+              ? [
+                  {
+                    id: "add-layer",
+                    label: "Thêm vào layer",
+                    icon: ImagePlus,
+                    onSelect: () => onAddToLayer(menuItem.key),
+                  },
+                ]
+              : []),
+            { kind: "separator" as const },
+            {
+              id: "download",
+              label: "Tải ảnh này",
+              icon: Download,
+              onSelect: downloadItem,
+            },
+            {
+              id: "copy",
+              label: "Copy ảnh",
+              icon: Copy,
+              onSelect: () => void copyItem(),
+            },
+            { kind: "separator" },
+            {
+              id: "remove",
+              label: "Xoá khỏi khay",
+              icon: Trash2,
+              danger: true,
+              onSelect: () => onRemove(menuItem.key),
+            },
+          ]}
+        />
+      )}
     </div>
   );
 }

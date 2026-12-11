@@ -1,9 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import EditorShell from "../components/EditorShell";
-import EditorCanvas from "../components/EditorCanvas";
-import Filmstrip from "../components/Filmstrip";
-import { ctx2d, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
-import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
+import { useEffect, useRef, useState } from 'react';
+import EditorShell from '../components/EditorShell';
+import EditorCanvas from '../components/EditorCanvas';
+import Filmstrip from '../components/Filmstrip';
+import { ctx2d, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
+import {
+  ClientToolbar,
+  toFilmItems,
+  useActiveImage,
+  useFilePicker,
+} from './common';
 
 interface CropRect {
   x: number;
@@ -12,19 +17,19 @@ interface CropRect {
   h: number;
 }
 
-type Corner = "nw" | "ne" | "sw" | "se";
-type DragMode = "move" | Corner;
+type Corner = 'nw' | 'ne' | 'sw' | 'se';
+type DragMode = 'move' | Corner;
 
 const FULL: CropRect = { x: 0, y: 0, w: 1, h: 1 };
 
 const ASPECTS: { id: string; label: string; ratio: number | null }[] = [
-  { id: "free", label: "Tự do", ratio: null },
-  { id: "1:1", label: "1:1", ratio: 1 },
-  { id: "4:3", label: "4:3", ratio: 4 / 3 },
-  { id: "3:4", label: "3:4", ratio: 3 / 4 },
-  { id: "16:9", label: "16:9", ratio: 16 / 9 },
-  { id: "9:16", label: "9:16", ratio: 9 / 16 },
-  { id: "4:5", label: "4:5", ratio: 4 / 5 },
+  { id: 'free', label: 'Tự do', ratio: null },
+  { id: '1:1', label: '1:1', ratio: 1 },
+  { id: '4:3', label: '4:3', ratio: 4 / 3 },
+  { id: '3:4', label: '3:4', ratio: 3 / 4 },
+  { id: '16:9', label: '16:9', ratio: 16 / 9 },
+  { id: '9:16', label: '9:16', ratio: 9 / 16 },
+  { id: '4:5', label: '4:5', ratio: 4 / 5 },
 ];
 
 function clamp(value: number, min: number, max: number): number {
@@ -32,9 +37,14 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 export default function CropPanel() {
-  const image = useActiveImage();
-  const [crop, setCrop] = useState<CropRect>({ x: 0.08, y: 0.08, w: 0.84, h: 0.84 });
-  const [aspect, setAspect] = useState("free");
+  const image = useActiveImage({ layerTarget: true });
+  const [crop, setCrop] = useState<CropRect>({
+    x: 0.08,
+    y: 0.08,
+    w: 0.84,
+    h: 0.84,
+  });
+  const [aspect, setAspect] = useState('free');
   const [grid, setGrid] = useState(true);
   const [drawMode, setDrawMode] = useState(true);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
@@ -61,7 +71,7 @@ export default function CropPanel() {
     setCrop({ x: 0.08, y: 0.08, w: 0.84, h: 0.84 });
     setApplied(false);
     setError(null);
-    setAspect("free");
+    setAspect('free');
   }, [image.activeId]);
 
   // Vẽ vùng tối, khung crop, grid và 4 handle.
@@ -78,16 +88,16 @@ export default function CropPanel() {
     const cw = crop.w * w;
     const ch = crop.h * h;
 
-    ctx.fillStyle = "rgba(6, 9, 14, 0.62)";
+    ctx.fillStyle = 'rgba(6, 9, 14, 0.62)';
     ctx.fillRect(0, 0, w, h);
     ctx.clearRect(x, y, cw, ch);
 
-    ctx.strokeStyle = "#f8fafc";
+    ctx.strokeStyle = '#f8fafc';
     ctx.lineWidth = Math.max(1, w / 900);
     ctx.strokeRect(x, y, cw, ch);
 
     if (grid) {
-      ctx.strokeStyle = "rgba(248, 250, 252, 0.45)";
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
       ctx.lineWidth = Math.max(1, w / 1600);
       for (let i = 1; i < 3; i++) {
         const gx = x + (cw * i) / 3;
@@ -110,20 +120,30 @@ export default function CropPanel() {
       [x, y + ch],
       [x + cw, y + ch],
     ];
-    ctx.fillStyle = "#ffffff";
-    ctx.strokeStyle = "#111827";
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#111827';
     ctx.lineWidth = Math.max(1, w / 1200);
     for (const [hx, hy] of corners) {
-      ctx.fillRect(hx - handleSize / 2, hy - handleSize / 2, handleSize, handleSize);
-      ctx.strokeRect(hx - handleSize / 2, hy - handleSize / 2, handleSize, handleSize);
+      ctx.fillRect(
+        hx - handleSize / 2,
+        hy - handleSize / 2,
+        handleSize,
+        handleSize
+      );
+      ctx.strokeRect(
+        hx - handleSize / 2,
+        hy - handleSize / 2,
+        handleSize,
+        handleSize
+      );
     }
 
-    ctx.fillStyle = "#f8fafc";
+    ctx.fillStyle = '#f8fafc';
     ctx.font = `600 ${Math.max(11, Math.round(w * 0.014))}px sans-serif`;
     ctx.fillText(
       `${Math.round(crop.w * size.w)}×${Math.round(crop.h * size.h)}`,
       x + 6,
-      Math.max(16, y - 8),
+      Math.max(16, y - 8)
     );
   }, [crop, grid, size]);
 
@@ -136,19 +156,37 @@ export default function CropPanel() {
     };
   }
 
-  function cornerAt(canvas: HTMLCanvasElement, event: React.PointerEvent<HTMLCanvasElement>) {
+  function cornerAt(
+    canvas: HTMLCanvasElement,
+    event: React.PointerEvent<HTMLCanvasElement>
+  ) {
     const rect = canvas.getBoundingClientRect();
     const px = ((event.clientX - rect.left) / rect.width) * canvas.width;
     const py = ((event.clientY - rect.top) / rect.height) * canvas.height;
     const threshold = Math.max(10, canvas.width * 0.018);
     const corners: { mode: Corner; x: number; y: number }[] = [
-      { mode: "nw", x: crop.x * canvas.width, y: crop.y * canvas.height },
-      { mode: "ne", x: (crop.x + crop.w) * canvas.width, y: crop.y * canvas.height },
-      { mode: "sw", x: crop.x * canvas.width, y: (crop.y + crop.h) * canvas.height },
-      { mode: "se", x: (crop.x + crop.w) * canvas.width, y: (crop.y + crop.h) * canvas.height },
+      { mode: 'nw', x: crop.x * canvas.width, y: crop.y * canvas.height },
+      {
+        mode: 'ne',
+        x: (crop.x + crop.w) * canvas.width,
+        y: crop.y * canvas.height,
+      },
+      {
+        mode: 'sw',
+        x: crop.x * canvas.width,
+        y: (crop.y + crop.h) * canvas.height,
+      },
+      {
+        mode: 'se',
+        x: (crop.x + crop.w) * canvas.width,
+        y: (crop.y + crop.h) * canvas.height,
+      },
     ];
     for (const corner of corners) {
-      if (Math.abs(px - corner.x) <= threshold && Math.abs(py - corner.y) <= threshold) {
+      if (
+        Math.abs(px - corner.x) <= threshold &&
+        Math.abs(py - corner.y) <= threshold
+      ) {
         return corner.mode;
       }
     }
@@ -180,11 +218,16 @@ export default function CropPanel() {
       return;
     }
     if (inside) {
-      drag.current = { mode: "move", startX: p.x, startY: p.y, crop };
+      drag.current = { mode: 'move', startX: p.x, startY: p.y, crop };
       return;
     }
 
-    drag.current = { mode: "se", startX: p.x, startY: p.y, crop: { x: p.x, y: p.y, w: 0.02, h: 0.02 } };
+    drag.current = {
+      mode: 'se',
+      startX: p.x,
+      startY: p.y,
+      crop: { x: p.x, y: p.y, w: 0.02, h: 0.02 },
+    };
     setCrop({ x: p.x, y: p.y, w: 0.02, h: 0.02 });
   }
 
@@ -194,16 +237,16 @@ export default function CropPanel() {
       if (drawMode) {
         const corner = cornerAt(event.currentTarget, event);
         event.currentTarget.style.cursor = corner
-          ? corner === "nw" || corner === "se"
-            ? "nwse-resize"
-            : "nesw-resize"
-          : "crosshair";
+          ? corner === 'nw' || corner === 'se'
+            ? 'nwse-resize'
+            : 'nesw-resize'
+          : 'crosshair';
       }
       return;
     }
 
     const p = point(event);
-    if (start.mode === "move") {
+    if (start.mode === 'move') {
       const dx = p.x - start.startX;
       const dy = p.y - start.startY;
       setCrop({
@@ -216,11 +259,11 @@ export default function CropPanel() {
     }
 
     const anchorX =
-      start.mode === "nw" || start.mode === "sw"
+      start.mode === 'nw' || start.mode === 'sw'
         ? start.crop.x + start.crop.w
         : start.crop.x;
     const anchorY =
-      start.mode === "nw" || start.mode === "ne"
+      start.mode === 'nw' || start.mode === 'ne'
         ? start.crop.y + start.crop.h
         : start.crop.y;
 
@@ -232,13 +275,19 @@ export default function CropPanel() {
     if (ratioN) {
       if (w / Math.max(h, 1e-6) > ratioN) h = w / ratioN;
       else w = h * ratioN;
-      const maxW = start.mode === "nw" || start.mode === "sw" ? anchorX : 1 - anchorX;
-      const maxH = start.mode === "nw" || start.mode === "ne" ? anchorY : 1 - anchorY;
-      const limit = Math.min(1, maxW / Math.max(w, 1e-6), maxH / Math.max(h, 1e-6));
+      const maxW =
+        start.mode === 'nw' || start.mode === 'sw' ? anchorX : 1 - anchorX;
+      const maxH =
+        start.mode === 'nw' || start.mode === 'ne' ? anchorY : 1 - anchorY;
+      const limit = Math.min(
+        1,
+        maxW / Math.max(w, 1e-6),
+        maxH / Math.max(h, 1e-6)
+      );
       w *= limit;
       h *= limit;
-      x = start.mode === "nw" || start.mode === "sw" ? anchorX - w : anchorX;
-      y = start.mode === "nw" || start.mode === "ne" ? anchorY - h : anchorY;
+      x = start.mode === 'nw' || start.mode === 'sw' ? anchorX - w : anchorX;
+      y = start.mode === 'nw' || start.mode === 'ne' ? anchorY - h : anchorY;
     } else {
       w = Math.min(w, 1 - x);
       h = Math.min(h, 1 - y);
@@ -278,7 +327,7 @@ export default function CropPanel() {
       const sh = Math.max(1, Math.round(crop.h * bitmap.height));
       const canvas = makeCanvas(
         Math.min(sw, bitmap.width - sx),
-        Math.min(sh, bitmap.height - sy),
+        Math.min(sh, bitmap.height - sy)
       );
       const ctx = ctx2d(canvas);
       ctx.drawImage(
@@ -290,30 +339,33 @@ export default function CropPanel() {
         0,
         0,
         canvas.width,
-        canvas.height,
+        canvas.height
       );
       bitmap.close();
 
       const sourceType = image.active.file.type;
       const type =
-        sourceType === "image/jpeg" || sourceType === "image/webp" ? sourceType : "image/png";
-      const ext = type === "image/jpeg" ? "jpg" : type === "image/webp" ? "webp" : "png";
+        sourceType === 'image/jpeg' || sourceType === 'image/webp'
+          ? sourceType
+          : 'image/png';
+      const ext =
+        type === 'image/jpeg' ? 'jpg' : type === 'image/webp' ? 'webp' : 'png';
       const blob = await toBlob(
         canvas,
         type,
-        type === "image/png" ? undefined : 0.93,
+        type === 'image/png' ? undefined : 0.93
       );
-      const base = image.active.file.name.replace(/\.[^.]+$/, "");
+      const base = image.active.file.name.replace(/\.[^.]+$/, '');
       const file = new File([blob], `${base}-crop.${ext}`, {
         type,
         lastModified: Date.now(),
       });
-      image.commitTarget(file, { dx: -sx, dy: -sy }, "Cắt ảnh");
+      image.commitTarget(file, { dx: -sx, dy: -sy }, 'Cắt ảnh');
       setApplied(true);
       setCrop(FULL);
-      setAspect("free");
+      setAspect('free');
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không cắt được ảnh.");
+      setError(err instanceof Error ? err.message : 'Không cắt được ảnh.');
     } finally {
       setBusy(false);
     }
@@ -324,15 +376,19 @@ export default function CropPanel() {
       toolbar={<ClientToolbar />}
       canvas={
         <EditorCanvas
-src={image.active?.url ?? null}
-          maskSrc={image.backgroundMaskUrl}
-          alt={image.active?.file.name ?? ""}
+          src={image.targetImage?.url ?? image.active?.url ?? null}
+          maskSrc={image.targetImage ? undefined : image.backgroundMaskUrl}
+          showDocumentOverlay={!image.targetImage}
+          alt={image.active?.file.name ?? ''}
           onDropFiles={image.addFiles}
           onPick={picker.open}
           onImageSize={(next) => {
             setSize(next);
             const canvas = overlayRef.current;
-            if (canvas && (canvas.width !== next.w || canvas.height !== next.h)) {
+            if (
+              canvas &&
+              (canvas.width !== next.w || canvas.height !== next.h)
+            ) {
               canvas.width = next.w;
               canvas.height = next.h;
             }
@@ -343,9 +399,9 @@ src={image.active?.url ?? null}
             ref={overlayRef}
             className="canvas-layer"
             style={{
-              pointerEvents: drawMode ? "auto" : "none",
-              touchAction: "none",
-              cursor: drawMode ? "crosshair" : "inherit",
+              pointerEvents: drawMode ? 'auto' : 'none',
+              touchAction: 'none',
+              cursor: drawMode ? 'crosshair' : 'inherit',
             }}
             onPointerDown={onDown}
             onPointerMove={onMove}
@@ -376,19 +432,19 @@ src={image.active?.url ?? null}
           <div className="inspector-head">
             <div className="inspector-title">Cắt ảnh</div>
             <div className="inspector-sub">
-              Kéo khung để chọn vùng, kéo góc để đổi kích thước. Crop chạy trên máy, 0 lượt.
+              Kéo khung để chọn vùng, kéo góc để đổi kích thước.
             </div>
           </div>
 
           <div className="inspector-body">
             <div className="field">
               <label>Tỉ lệ</label>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {ASPECTS.map((item) => (
                   <button
                     key={item.id}
                     type="button"
-                    className={`btn btn-sm${aspect === item.id ? " btn-primary" : " btn-ghost"}`}
+                    className={`btn btn-sm${aspect === item.id ? ' btn-primary' : ' btn-ghost'}`}
                     onClick={() => chooseAspect(item.id)}
                   >
                     {item.label}
@@ -414,7 +470,7 @@ src={image.active?.url ?? null}
               />
               <span>
                 Chế độ crop
-                <span className="hint" style={{ display: "block" }}>
+                <span className="hint" style={{ display: 'block' }}>
                   Tắt để kéo/pan ảnh, bật để chỉnh khung.
                 </span>
               </span>
@@ -422,13 +478,20 @@ src={image.active?.url ?? null}
 
             {size && (
               <div className="notice">
-                Vùng chọn: <b>{Math.round(crop.w * size.w)}×{Math.round(crop.h * size.h)}</b>
+                Vùng chọn:{' '}
+                <b>
+                  {Math.round(crop.w * size.w)}×{Math.round(crop.h * size.h)}
+                </b>
                 <div className="hint">
                   Ảnh gốc {size.w}×{size.h}
                 </div>
               </div>
             )}
-            {applied && <div className="notice">Đã cắt. Ảnh có thể đi tiếp tool khác.</div>}
+            {applied && (
+              <div className="notice">
+                Đã cắt. Ảnh có thể đi tiếp tool khác.
+              </div>
+            )}
             {error && <div className="notice error">{error}</div>}
           </div>
 
@@ -439,14 +502,14 @@ src={image.active?.url ?? null}
               onClick={() => void apply()}
               disabled={busy || !image.active || !size}
             >
-              {busy ? "Đang cắt…" : "Cắt ảnh"}
+              {busy ? 'Đang cắt…' : 'Cắt ảnh'}
             </button>
             <button
               type="button"
               className="btn btn-block"
               onClick={() => {
                 setCrop(FULL);
-                setAspect("free");
+                setAspect('free');
                 setApplied(false);
               }}
               disabled={busy}

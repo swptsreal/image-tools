@@ -141,8 +141,6 @@ export default function QuickToolbar({
             </>
           )}
 
-          {hasResult && showEdit && <span className="toolbar-sep" aria-hidden="true" />}
-
           {hasResult && (
             <button
               type="button"

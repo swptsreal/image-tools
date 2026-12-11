@@ -2,18 +2,27 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Download,
   Eye,
   EyeOff,
   Folder,
   FolderMinus,
   FolderPlus,
   Lock,
+  Pencil,
   Scissors,
   Trash2,
   Unlock,
 } from "lucide-react";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { zip } from "fflate";
 import { useFiles } from "../files";
 import { useEditor } from "../editor-context";
+import ContextMenu from "./ContextMenu";
+import { saveFile } from "../lib/download";
+import { downloadBlob } from "../lib/canvas";
+import { flattenDocument } from "../lib/render-layers";
+import { layerBounds } from "../lib/layers";
 import {
   isBackground,
   layerTypeLabel,
@@ -24,18 +33,345 @@ import {
 } from "../lib/layers";
 
 /** Layer panel dùng chung cho mọi tool. */
+const BLEND_MODES = [
+  { value: "normal", label: "Thường" },
+  { value: "multiply", label: "Multiply" },
+  { value: "screen", label: "Screen" },
+  { value: "overlay", label: "Overlay" },
+  { value: "darken", label: "Darken" },
+  { value: "lighten", label: "Lighten" },
+  { value: "soft-light", label: "Soft Light" },
+  { value: "hard-light", label: "Hard Light" },
+];
+
 export default function LayerDock() {
-  const { active, setLayers, setGroups, setActiveLayerId, setMask } = useFiles();
+  const { active, setLayers, setGroups, setActiveLayerId, setMask, replacePending } =
+    useFiles();
   const { toolId } = useEditor();
+
+  const layers = active?.layers ?? [];
+  const groups = active?.groups ?? [];
+  const selectedId = active?.activeLayerId ?? null;
+  const editMode = toolId === "edit";
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    layerId?: string;
+    groupId?: string;
+  } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const pressTimer = useRef<number | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>(
+    selectedId ? [selectedId] : [],
+  );
+
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (!selectedId) return [];
+      return prev.includes(selectedId) ? prev : [selectedId];
+    });
+  }, [selectedId]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "F10" || !event.shiftKey) return;
+      if (!active || !selectedId) return;
+      const layer = active.layers.find((item) => item.id === selectedId);
+      if (!layer || isBackground(layer)) return;
+      event.preventDefault();
+      const el = document.querySelector(`[data-layer-id="${CSS.escape(selectedId)}"]`);
+      const rect = el?.getBoundingClientRect();
+      setSelectedIds([selectedId]);
+      setMenu({
+        x: rect ? rect.left + 16 : 40,
+        y: rect ? rect.bottom : 120,
+        layerId: selectedId,
+      });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, selectedId]);
+
+  const selected = layers.find((layer) => layer.id === selectedId) ?? null;
+  const selectedGroup = groups.find((group) => group.id === selectedId) ?? null;
 
   if (!active) return null;
 
-  const layers = active.layers;
-  const groups = active.groups;
-  const selectedId = active.activeLayerId;
-  const editMode = toolId === "edit";
+  function startRename(id: string, current: string) {
+    setRenaming(id);
+    setRenameValue(current);
+  }
 
-  const selected = layers.find((layer) => layer.id === selectedId) ?? null;
+  function commitRename(id: string) {
+    if (renaming !== id) return;
+    const value = renameValue.trim();
+    if (value) {
+      if (groups.some((group) => group.id === id)) updateGroup(id, { name: value });
+      else updateOverlay(id, { name: value });
+    }
+    setRenaming(null);
+  }
+
+  function openLayerMenu(event: ReactMouseEvent, layer: Layer) {
+    if (isBackground(layer)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setActiveLayerId(active!.key, layer.id);
+    if (!selectedIds.includes(layer.id)) setSelectedIds([layer.id]);
+    setMenu({ x: event.clientX, y: event.clientY, layerId: layer.id });
+  }
+
+  function startLongPress(event: React.PointerEvent, layer: Layer) {
+    if (event.button !== 0 || isBackground(layer)) return;
+    if (pressTimer.current) window.clearTimeout(pressTimer.current);
+    const { clientX, clientY } = event;
+    pressTimer.current = window.setTimeout(() => {
+      setActiveLayerId(active!.key, layer.id);
+      setSelectedIds([layer.id]);
+      setMenu({ x: clientX, y: clientY, layerId: layer.id });
+      pressTimer.current = null;
+    }, 500);
+  }
+
+  function clearLongPress() {
+    if (pressTimer.current) {
+      window.clearTimeout(pressTimer.current);
+      pressTimer.current = null;
+    }
+  }
+
+  function openGroupMenu(event: ReactMouseEvent, group: LayerGroup) {
+    event.preventDefault();
+    event.stopPropagation();
+    setActiveLayerId(active!.key, group.id);
+    setMenu({ x: event.clientX, y: event.clientY, groupId: group.id });
+  }
+
+  function selectRow(event: ReactMouseEvent, id: string) {
+    const multi = event.metaKey || event.ctrlKey;
+    const range = event.shiftKey;
+    if (range && selectedId) {
+      const ordered = layers
+        .filter((layer): layer is OverlayLayer => !isBackground(layer))
+        .map((layer) => layer.id)
+        .reverse();
+      const from = ordered.indexOf(selectedId);
+      const to = ordered.indexOf(id);
+      if (from >= 0 && to >= 0) {
+        const ids = ordered.slice(Math.min(from, to), Math.max(from, to) + 1);
+        setSelectedIds(ids);
+        setActiveLayerId(active!.key, id);
+        return;
+      }
+    }
+    if (multi) {
+      setSelectedIds((prev) => {
+        if (prev.includes(id)) {
+          const next = prev.filter((value) => value !== id);
+          if (selectedId === id) {
+            setActiveLayerId(active!.key, next[next.length - 1] ?? null);
+          }
+          return next;
+        }
+        setActiveLayerId(active!.key, id);
+        return [...prev, id];
+      });
+      return;
+    }
+    setSelectedIds([id]);
+    setActiveLayerId(active!.key, id);
+  }
+
+  function bulkDuplicate(ids: string[]) {
+    const overlays = layers.filter(
+      (layer): layer is OverlayLayer => !isBackground(layer),
+    );
+    const copies = overlays
+      .filter((layer) => ids.includes(layer.id))
+      .map((layer) => ({
+        ...layer,
+        id: crypto.randomUUID(),
+        x: Number(layer.x ?? 0) + 12,
+        y: Number(layer.y ?? 0) + 12,
+        name: layer.name ? `${String(layer.name)} copy` : layer.name,
+      }));
+    setLayers(active!.key, [...overlays, ...copies]);
+    setSelectedIds(copies.map((layer) => layer.id));
+    setActiveLayerId(active!.key, copies[copies.length - 1]?.id ?? null);
+  }
+
+  function bulkPatch(ids: string[], patch: Partial<OverlayLayer>) {
+    setLayers(
+      active!.key,
+      layers
+        .filter((layer): layer is OverlayLayer => !isBackground(layer))
+        .map((layer) => (ids.includes(layer.id) ? { ...layer, ...patch } : layer)),
+    );
+  }
+
+  function bulkRemove(ids: string[]) {
+    setLayers(
+      active!.key,
+      layers.filter(
+        (layer): layer is OverlayLayer =>
+          !isBackground(layer) && !ids.includes(layer.id),
+      ),
+    );
+    setSelectedIds([]);
+    setActiveLayerId(active!.key, null);
+  }
+
+  function groupLayers(ids: string[]) {
+    const valid = ids.filter((id) =>
+      layers.some((layer) => layer.id === id && !isBackground(layer)),
+    );
+    if (valid.length === 0) {
+      addGroup();
+      return;
+    }
+    const id = crypto.randomUUID();
+    const group: LayerGroup = {
+      id,
+      name: `Nhóm ${groups.length + 1}`,
+      collapsed: false,
+      hidden: false,
+      locked: false,
+    };
+    setGroups(active!.key, [...groups, group]);
+    setLayers(
+      active!.key,
+      layers
+        .filter((layer): layer is OverlayLayer => !isBackground(layer))
+        .map((layer) => (valid.includes(layer.id) ? { ...layer, groupId: id } : layer)),
+    );
+    setSelectedIds([]);
+    setActiveLayerId(active!.key, id);
+  }
+
+  function moveLayersToGroup(ids: string[], groupId: string | null) {
+    setLayers(
+      active!.key,
+      layers
+        .filter((layer): layer is OverlayLayer => !isBackground(layer))
+        .map((layer) => (ids.includes(layer.id) ? { ...layer, groupId } : layer)),
+    );
+    setSelectedIds(ids);
+  }
+
+  function alignSelected(ids: string[], mode: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom") {
+    const overlays = layers.filter(
+      (layer): layer is OverlayLayer => !isBackground(layer),
+    );
+    const boxes = overlays
+      .filter((layer) => ids.includes(layer.id))
+      .map((layer) => ({ layer, box: layerBounds(layer) }));
+    if (boxes.length < 2) return;
+    const minX = Math.min(...boxes.map((item) => item.box.x));
+    const maxX = Math.max(...boxes.map((item) => item.box.x + item.box.w));
+    const minY = Math.min(...boxes.map((item) => item.box.y));
+    const maxY = Math.max(...boxes.map((item) => item.box.y + item.box.h));
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+    setLayers(
+      active!.key,
+      overlays.map((layer) => {
+        if (!ids.includes(layer.id)) return layer;
+        const box = layerBounds(layer);
+        if (mode === "left") return { ...layer, x: minX };
+        if (mode === "right") return { ...layer, x: maxX - box.w };
+        if (mode === "hcenter") return { ...layer, x: centerX - box.w / 2 };
+        if (mode === "top") return { ...layer, y: minY };
+        if (mode === "bottom") return { ...layer, y: maxY - box.h };
+        return { ...layer, y: centerY - box.h / 2 };
+      }),
+    );
+  }
+
+  function distributeSelected(ids: string[], axis: "x" | "y") {
+    const overlays = layers.filter(
+      (layer): layer is OverlayLayer => !isBackground(layer),
+    );
+    const boxes = overlays
+      .filter((layer) => ids.includes(layer.id))
+      .map((layer) => ({ layer, box: layerBounds(layer) }))
+      .sort((a, b) =>
+        axis === "x"
+          ? a.box.x + a.box.w / 2 - (b.box.x + b.box.w / 2)
+          : a.box.y + a.box.h / 2 - (b.box.y + b.box.h / 2),
+      );
+    if (boxes.length < 3) return;
+    const first = boxes[0]!;
+    const last = boxes[boxes.length - 1]!;
+    const start =
+      axis === "x" ? first.box.x + first.box.w / 2 : first.box.y + first.box.h / 2;
+    const end = axis === "x" ? last.box.x + last.box.w / 2 : last.box.y + last.box.h / 2;
+    const step = (end - start) / (boxes.length - 1);
+    const positions = new Map(
+      boxes.map((item, index) => [
+        item.layer.id,
+        start + step * index - (axis === "x" ? item.box.w / 2 : item.box.h / 2),
+      ]),
+    );
+    setLayers(
+      active!.key,
+      overlays.map((layer) =>
+        positions.has(layer.id)
+          ? { ...layer, [axis === "x" ? "x" : "y"]: positions.get(layer.id)! }
+          : layer,
+      ),
+    );
+  }
+
+  async function flattenAll() {
+    if (!active) return;
+    const file = await flattenDocument(active);
+    replacePending(active.key, file, true, "Gộp tất cả layer");
+    setActiveLayerId(active.key, null);
+  }
+
+  async function exportAllLayers() {
+    if (!active) return;
+    const { exportLayerFile } = await import("../lib/export-layer");
+    const files: Record<string, Uint8Array> = {};
+    let index = 1;
+    for (const layer of layers) {
+      const file = await exportLayerFile(active, layer);
+      const safe = file.name.replace(/[^\w.-]+/g, "-");
+      files[`${String(index).padStart(2, "0")}-${safe}`] = new Uint8Array(
+        await file.arrayBuffer(),
+      );
+      index++;
+    }
+    const zipped = await new Promise<Uint8Array>((resolve, reject) => {
+      zip(files, { level: 0 }, (err, data) => (err ? reject(err) : resolve(data)));
+    });
+    downloadBlob(
+      new Blob([zipped.slice().buffer as ArrayBuffer], { type: "application/zip" }),
+      `${active.file.name.replace(/\.[^.]+$/, "")}-layers.zip`,
+    );
+  }
+
+  function moveBefore(dragId: string, targetId: string) {    if (dragId === targetId) return;
+    const overlays = layers.filter(
+      (layer): layer is OverlayLayer => !isBackground(layer),
+    );
+    const ordered = [...overlays].reverse();
+    const from = ordered.findIndex((layer) => layer.id === dragId);
+    const to = ordered.findIndex((layer) => layer.id === targetId);
+    if (from < 0 || to < 0) return;
+    const next = [...ordered];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item!);
+    setLayers(active!.key, next.reverse());
+  }
+
+  async function exportLayer(layer: Layer) {
+    const { exportLayerFile } = await import("../lib/export-layer");
+    const file = await exportLayerFile(active!, layer);
+    saveFile(file);
+  }
 
   function updateOverlay(id: string, patch: Partial<OverlayLayer>) {
     setLayers(
@@ -120,20 +456,7 @@ export default function LayerDock() {
   }
 
   function groupSelected() {
-    if (!selected || isBackground(selected)) {
-      addGroup();
-      return;
-    }
-    const id = crypto.randomUUID();
-    const group: LayerGroup = {
-      id,
-      name: `Nhóm ${groups.length + 1}`,
-      collapsed: false,
-      hidden: false,
-      locked: false,
-    };
-    setGroups(active!.key, [...groups, group]);
-    updateOverlay(selected.id, { groupId: id });
+    groupLayers(selectedIds);
   }
 
   function ungroup() {
@@ -153,6 +476,10 @@ export default function LayerDock() {
     }
     if (!selected) return;
     if (isBackground(selected)) return;
+    if (selectedIds.length > 1) {
+      moveLayersToGroup(selectedIds, null);
+      return;
+    }
     const groupId = selected.groupId;
     const overlays = layers.filter(
       (layer): layer is OverlayLayer => !isBackground(layer),
@@ -187,6 +514,18 @@ export default function LayerDock() {
   const ungrouped = ordered.filter(
     (layer) => !layer.groupId || !groups.some((group) => group.id === layer.groupId),
   );
+  const menuLayer = menu?.layerId
+    ? layers.find((layer) => layer.id === menu.layerId) ?? null
+    : null;
+  const menuGroup = menu?.groupId
+    ? groups.find((group) => group.id === menu.groupId) ?? null
+    : null;
+  const menuIds =
+    menuLayer && selectedIds.includes(menuLayer.id)
+      ? selectedIds
+      : menuLayer
+        ? [menuLayer.id]
+        : [];
 
   return (
     <div className="layers-panel layer-dock">
@@ -203,6 +542,18 @@ export default function LayerDock() {
               <div
                 className={`layer-group-head${selectedId === group.id ? " selected" : ""}`}
                 onClick={() => setActiveLayerId(active.key, group.id)}
+                onContextMenu={(e) => openGroupMenu(e, group)}
+                onDragOver={(e) => {
+                  if (!draggingId) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (draggingId) moveLayersToGroup([draggingId], group.id);
+                  setDraggingId(null);
+                }}
               >
                 <button
                   type="button"
@@ -227,7 +578,22 @@ export default function LayerDock() {
                   {group.collapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
                 </button>
                 <Folder size={13} />
-                <span className="layer-name">{group.name}</span>
+                {renaming === group.id ? (
+                  <input
+                    className="layer-rename"
+                    value={renameValue}
+                    autoFocus
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    onBlur={() => commitRename(group.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commitRename(group.id);
+                      if (e.key === "Escape") setRenaming(null);
+                    }}
+                  />
+                ) : (
+                  <span className="layer-name">{group.name}</span>
+                )}
                 <span className="layer-count">{children.length}</span>
                 <button
                   type="button"
@@ -259,6 +625,80 @@ export default function LayerDock() {
         })}
         {ungrouped.map((layer) => renderRow(layer, false))}
       </div>
+
+      {selected && !isBackground(selected) && (
+        <>
+          <div className="layer-opacity">
+            <span>Độ mờ</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={Number((selected as OverlayLayer).opacity ?? 1)}
+              onChange={(e) =>
+                updateOverlay(selected.id, { opacity: Number(e.target.value) })
+              }
+              aria-label="Độ mờ lớp"
+            />
+            <span>{Math.round(Number((selected as OverlayLayer).opacity ?? 1) * 100)}%</span>
+          </div>
+          <div className="layer-blend">
+            <span>Hoà trộn</span>
+            <select
+              className="select"
+              value={String((selected as OverlayLayer).blendMode ?? "normal")}
+              onChange={(e) =>
+                updateOverlay(selected.id, { blendMode: e.target.value })
+              }
+              aria-label="Chế độ hoà trộn"
+            >
+              {BLEND_MODES.map((mode) => (
+                <option key={mode.value} value={mode.value}>
+                  {mode.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </>
+      )}
+
+      {selectedGroup && (
+        <>
+          <div className="layer-opacity">
+            <span>Độ mờ</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={selectedGroup.opacity ?? 1}
+              onChange={(e) =>
+                updateGroup(selectedGroup.id, { opacity: Number(e.target.value) })
+              }
+              aria-label="Độ mờ nhóm"
+            />
+            <span>{Math.round((selectedGroup.opacity ?? 1) * 100)}%</span>
+          </div>
+          <div className="layer-blend">
+            <span>Hoà trộn</span>
+            <select
+              className="select"
+              value={selectedGroup.blendMode ?? "normal"}
+              onChange={(e) =>
+                updateGroup(selectedGroup.id, { blendMode: e.target.value })
+              }
+              aria-label="Chế độ hoà trộn nhóm"
+            >
+              {BLEND_MODES.map((mode) => (
+                <option key={mode.value} value={mode.value}>
+                  {mode.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </>
+      )}
 
       <div className="layers-actions">
         {editMode && (
@@ -326,6 +766,250 @@ export default function LayerDock() {
           <Trash2 size={14} />
         </button>
       </div>
+
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={
+            menuGroup
+              ? [
+                  {
+                    id: "rename",
+                    label: "Đổi tên nhóm",
+                    icon: Pencil,
+                    onSelect: () => startRename(menuGroup.id, menuGroup.name),
+                  },
+                  { kind: "separator" },
+                  {
+                    id: "hide",
+                    label: menuGroup.hidden ? "Hiện nhóm" : "Ẩn nhóm",
+                    icon: menuGroup.hidden ? Eye : EyeOff,
+                    onSelect: () => updateGroup(menuGroup.id, { hidden: !menuGroup.hidden }),
+                  },
+                  {
+                    id: "lock",
+                    label: menuGroup.locked ? "Mở khoá nhóm" : "Khoá nhóm",
+                    icon: menuGroup.locked ? Unlock : Lock,
+                    onSelect: () => updateGroup(menuGroup.id, { locked: !menuGroup.locked }),
+                  },
+                  { kind: "separator" },
+                  {
+                    id: "delete-group",
+                    label: "Xoá nhóm",
+                    icon: Trash2,
+                    danger: true,
+                    onSelect: () => deleteGroup(menuGroup.id),
+                  },
+                ]
+              : menuLayer
+                ? menuIds.length > 1
+                  ? [
+                      {
+                        id: "bulk-duplicate",
+                        label: `Nhân bản ${menuIds.length} lớp`,
+                        icon: Copy,
+                        onSelect: () => bulkDuplicate(menuIds),
+                      },
+                      {
+                        id: "bulk-group",
+                        label: `Nhóm ${menuIds.length} lớp`,
+                        icon: FolderPlus,
+                        onSelect: () => groupLayers(menuIds),
+                      },
+                      ...groups.map((group) => ({
+                        id: `bulk-move-${group.id}`,
+                        label: `Chuyển vào ${group.name}`,
+                        icon: Folder,
+                        onSelect: () => moveLayersToGroup(menuIds, group.id),
+                      })),
+                      ...(menuIds.some((id) =>
+                        layers.some((layer) => layer.id === id && layer.groupId),
+                      )
+                        ? [
+                            {
+                              id: "bulk-ungroup",
+                              label: "Ra khỏi nhóm",
+                              icon: FolderMinus,
+                              onSelect: () => moveLayersToGroup(menuIds, null),
+                            },
+                          ]
+                        : []),
+                      { kind: "separator" },
+                      {
+                        id: "bulk-hide",
+                        label: `Ẩn ${menuIds.length} lớp`,
+                        icon: EyeOff,
+                        onSelect: () => bulkPatch(menuIds, { hidden: true }),
+                      },
+                      {
+                        id: "bulk-lock",
+                        label: `Khoá ${menuIds.length} lớp`,
+                        icon: Lock,
+                        onSelect: () => bulkPatch(menuIds, { locked: true }),
+                      },
+                      { kind: "separator" },
+                      {
+                        id: "align-left",
+                        label: "Căn trái",
+                        onSelect: () => alignSelected(menuIds, "left"),
+                      },
+                      {
+                        id: "align-hcenter",
+                        label: "Căn giữa ngang",
+                        onSelect: () => alignSelected(menuIds, "hcenter"),
+                      },
+                      {
+                        id: "align-right",
+                        label: "Căn phải",
+                        onSelect: () => alignSelected(menuIds, "right"),
+                      },
+                      {
+                        id: "align-top",
+                        label: "Căn trên",
+                        onSelect: () => alignSelected(menuIds, "top"),
+                      },
+                      {
+                        id: "align-vcenter",
+                        label: "Căn giữa dọc",
+                        onSelect: () => alignSelected(menuIds, "vcenter"),
+                      },
+                      {
+                        id: "align-bottom",
+                        label: "Căn dưới",
+                        onSelect: () => alignSelected(menuIds, "bottom"),
+                      },
+                      {
+                        id: "distribute-x",
+                        label: "Phân bố ngang",
+                        onSelect: () => distributeSelected(menuIds, "x"),
+                      },
+                      {
+                        id: "distribute-y",
+                        label: "Phân bố dọc",
+                        onSelect: () => distributeSelected(menuIds, "y"),
+                      },
+                      { kind: "separator" },
+                      {
+                        id: "bulk-delete",
+                        label: `Xoá ${menuIds.length} lớp`,
+                        icon: Trash2,
+                        danger: true,
+                        onSelect: () => bulkRemove(menuIds),
+                      },
+                    ]
+                  : [
+                    {
+                      id: "rename",
+                      label: "Đổi tên lớp",
+                      icon: Pencil,
+                      onSelect: () => startRename(menuLayer.id, overlayName(menuLayer)),
+                    },
+                    {
+                      id: "duplicate",
+                      label: "Nhân bản lớp",
+                      icon: Copy,
+                      shortcut: "Ctrl/Cmd+J",
+                      onSelect: () => duplicate(menuLayer.id),
+                    },
+                    ...groups.map((group) => ({
+                      id: `move-${group.id}`,
+                      label: `Chuyển vào ${group.name}`,
+                      icon: Folder,
+                      onSelect: () => moveLayersToGroup([menuLayer.id], group.id),
+                    })),
+                    ...(menuLayer.groupId
+                      ? [
+                          {
+                            id: "move-out",
+                            label: "Ra khỏi nhóm",
+                            icon: FolderMinus,
+                            onSelect: () => moveLayersToGroup([menuLayer.id], null),
+                          },
+                        ]
+                      : []),
+                    { kind: "separator" },
+                    {
+                      id: "up",
+                      label: "Đưa lên",
+                      icon: ChevronUp,
+                      onSelect: () => move(menuLayer.id, 1),
+                    },
+                    {
+                      id: "down",
+                      label: "Đưa xuống",
+                      icon: ChevronDown,
+                      onSelect: () => move(menuLayer.id, -1),
+                    },
+                    { kind: "separator" },
+                    {
+                      id: "hide",
+                      label: menuLayer.hidden ? "Hiện lớp" : "Ẩn lớp",
+                      icon: menuLayer.hidden ? Eye : EyeOff,
+                      onSelect: () =>
+                        updateOverlay(menuLayer.id, { hidden: !menuLayer.hidden }),
+                    },
+                    {
+                      id: "lock",
+                      label: menuLayer.locked ? "Mở khoá lớp" : "Khoá lớp",
+                      icon: menuLayer.locked ? Unlock : Lock,
+                      onSelect: () =>
+                        updateOverlay(menuLayer.id, { locked: !menuLayer.locked }),
+                    },
+                    { kind: "separator" },
+                    {
+                      id: "opacity-100",
+                      label: "Độ mờ 100%",
+                      onSelect: () => updateOverlay(menuLayer.id, { opacity: 1 }),
+                    },
+                    {
+                      id: "opacity-75",
+                      label: "Độ mờ 75%",
+                      onSelect: () => updateOverlay(menuLayer.id, { opacity: 0.75 }),
+                    },
+                    {
+                      id: "opacity-50",
+                      label: "Độ mờ 50%",
+                      onSelect: () => updateOverlay(menuLayer.id, { opacity: 0.5 }),
+                    },
+                    {
+                      id: "opacity-25",
+                      label: "Độ mờ 25%",
+                      onSelect: () => updateOverlay(menuLayer.id, { opacity: 0.25 }),
+                    },
+                    { kind: "separator" },
+                    {
+                      id: "export",
+                      label: "Xuất layer PNG",
+                      icon: Download,
+                      onSelect: () => void exportLayer(menuLayer),
+                    },
+                    {
+                      id: "export-all",
+                      label: "Xuất tất cả layer (.zip)",
+                      icon: Download,
+                      onSelect: () => void exportAllLayers(),
+                    },
+                    {
+                      id: "flatten-all",
+                      label: "Gộp tất cả layer hiện",
+                      icon: Copy,
+                      onSelect: () => void flattenAll(),
+                    },
+                    { kind: "separator" },
+                    {
+                      id: "delete",
+                      label: "Xoá lớp",
+                      icon: Trash2,
+                      danger: true,
+                      onSelect: () => remove(menuLayer.id),
+                    },
+                  ]
+                : []
+          }
+        />
+      )}
     </div>
   );
 
@@ -335,10 +1019,34 @@ export default function LayerDock() {
     return (
       <div
         key={layer.id}
-        className={`layer-row${selectedId === layer.id ? " selected" : ""}${
+        data-layer-id={layer.id}
+        className={`layer-row${selectedIds.includes(layer.id) ? " selected" : ""}${
           child ? " child" : ""
         }`}
-        onClick={() => setActiveLayerId(active!.key, layer.id)}
+        onClick={(e) => selectRow(e, layer.id)}
+        onContextMenu={(e) => openLayerMenu(e, layer)}
+        onPointerDown={(e) => startLongPress(e, layer)}
+        onPointerUp={clearLongPress}
+        onPointerLeave={clearLongPress}
+        onPointerMove={clearLongPress}
+        draggable
+        onDragStart={(e) => {
+          setDraggingId(layer.id);
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", layer.id);
+        }}
+        onDragOver={(e) => {
+          if (!draggingId || draggingId === layer.id) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (draggingId) moveBefore(draggingId, layer.id);
+          setDraggingId(null);
+        }}
+        onDragEnd={() => setDraggingId(null)}
       >
         <button
           type="button"
@@ -360,6 +1068,9 @@ export default function LayerDock() {
           {overlay?.type === "logo" && (
             <img src={String(overlay.url ?? "")} alt="" />
           )}
+          {overlay?.type === "image" && (
+            <img src={String(overlay.url ?? "")} alt="" />
+          )}
           {overlay?.type === "shape" && (
             <span
               className="layer-swatch"
@@ -378,7 +1089,22 @@ export default function LayerDock() {
           )}
         </span>
 
-        <span className="layer-name">{name}</span>
+        {renaming === layer.id ? (
+          <input
+            className="layer-rename"
+            value={renameValue}
+            autoFocus
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => setRenameValue(e.target.value)}
+            onBlur={() => commitRename(layer.id)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commitRename(layer.id);
+              if (e.key === "Escape") setRenaming(null);
+            }}
+          />
+        ) : (
+          <span className="layer-name">{name}</span>
+        )}
         {isBackground(layer) && layer.maskUrl && (
           <button
             type="button"

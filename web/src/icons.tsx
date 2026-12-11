@@ -14,7 +14,6 @@ import {
   LayoutGrid,
   Minimize2,
   PenTool,
-  RotateCw,
   Scaling,
   ScanFace,
   ScanText,
@@ -23,7 +22,6 @@ import {
   Stamp,
   Tag,
   Type,
-  Wand2,
   ZoomIn,
 } from "lucide-react";
 
@@ -33,7 +31,6 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   convert: ArrowLeftRight,
   resize: Scaling,
   crop: Crop,
-  rotate: RotateCw,
   trim: Scissors,
   adjust: SlidersHorizontal,
   "remove-bg": Eraser,
@@ -52,7 +49,6 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   "grid-split": LayoutGrid,
   collage: Images,
   inpaint: Brush,
-  pipeline: Wand2,
 };
 
 export function ToolIcon({ id, size = 16 }: { id: string; size?: number }) {

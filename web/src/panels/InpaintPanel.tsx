@@ -62,7 +62,7 @@ async function loadOrt(): Promise<OrtLike> {
 }
 
 export default function InpaintPanel() {
-  const image = useActiveImage();
+  const image = useActiveImage({ layerTarget: true });
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [paintMode, setPaintMode] = useState(true);
   const [brush, setBrush] = useState(36);
@@ -337,8 +337,9 @@ export default function InpaintPanel() {
       toolbar={<ClientToolbar />}
       canvas={
         <EditorCanvas
-src={image.active?.url ?? null}
-          maskSrc={image.backgroundMaskUrl}
+src={image.targetImage?.url ?? image.active?.url ?? null}
+          maskSrc={image.targetImage ? undefined : image.backgroundMaskUrl}
+          showDocumentOverlay={!image.targetImage}
           alt={image.active?.file.name ?? ""}
           onDropFiles={image.addFiles}
           onPick={picker.open}

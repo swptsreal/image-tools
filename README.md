@@ -10,33 +10,39 @@ Giới hạn mềm **100 lượt/ngày cho toàn server** (đặt lại 00:00 UT
 
 ## Tính năng
 
-| Công cụ | Cơ chế |
-| --- | --- |
-| Nén ảnh | Cloudflare Images (`quality`, `format`) |
-| **Nén theo KB** | Binary search trên trình duyệt, preview dung lượng — 0đ |
-| Đổi định dạng | JPG / PNG / WebP / AVIF, hỗ trợ HEIC đầu vào |
-| Resize | `width`, `height`, `fit` (scale-down/contain/cover/pad) |
-| Crop | `fit=crop` + `gravity` (auto/face/center) |
-| Xoay & lật | `rotate` + `flip` |
-| Cắt viền trắng | `trim=mode:color` |
-| **Chỉnh màu & filter** | Slider + preset + auto-enhance chạy trên trình duyệt — 0đ |
-| Xoá nền | `segment=foreground` (BiRefNet) + nền màu |
-| **Tăng độ nét AI** | `fit.upscale=generate` (ESRGAN của Cloudflare) |
-| **Ảnh thẻ** | `segment` + `gravity=face` + `zoom` + `fit=cover`, kèm khổ in PDF |
-| **Ảnh sản phẩm** | `segment` + `background` + `fit=pad` theo chuẩn sàn |
-| **Edit** (mặc định) | Chữ, logo, hình, sticker, nét vẽ, mũi tên, template — kéo trực tiếp trên canvas, 0đ |
-| **Template nhanh** | Sale, Quote, Story, Sản phẩm, Minimal — thêm lớp chữ/hình có sẵn — 0đ |
-| **Che thông tin** | Hộp đen / mosaic / blur vẽ trực tiếp trên canvas — 0đ |
-| **Nền & khung** | Nền màu, lề, tỉ lệ, viền, bo góc, bóng đổ — 0đ |
-| **Ảnh → PDF** | Tạo **ở trình duyệt** bằng `pdf-lib` — không tốn lượt |
-| **Làm mờ khuôn mặt & chữ** | MediaPipe Face Detector + Tesseract OCR (trình duyệt) — 0đ |
-| **Trích chữ (OCR)** | Tesseract.js, hỗ trợ tiếng Việt — 0đ |
-| **Xuất ICO / BMP** | Tự đóng gói ở trình duyệt — 0đ |
-| **Tách lưới** | Canvas + ZIP ở trình duyệt — 0đ |
-| **Ghép ảnh** | Canvas ở trình duyệt — 0đ, áp mask + layer |
-| **Quy trình nhanh** | Preset một chạm: ảnh thẻ, sản phẩm, social, story, web nhẹ — 0đ |
-| **Xoá vật thể** | MI-GAN ONNX qua onnxruntime-web — 0đ (thử nghiệm) |
-| ZIP nhiều ảnh | Tạo **ở trình duyệt** bằng `fflate` |
+| Công cụ                    | Cơ chế                                                                                               |
+| -------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Nén ảnh                    | Cloudflare Images (`quality`, `format`)                                                              |
+| **Nén theo KB**            | Binary search trên trình duyệt, preview dung lượng — 0đ                                              |
+| Đổi định dạng              | JPG / PNG / WebP / AVIF, hỗ trợ HEIC đầu vào                                                         |
+| Resize                     | `width`, `height`, `fit` (scale-down/contain/cover/pad)                                              |
+| Crop                       | `fit=crop` + `gravity` (auto/face/center)                                                            |
+| Xoay & lật                 | `rotate` + `flip`                                                                                    |
+| Cắt viền trắng             | `trim=mode:color`                                                                                    |
+| **Chỉnh màu & filter**     | Slider + preset + auto-enhance chạy trên trình duyệt — 0đ                                            |
+| Xoá nền                    | `segment=foreground` (BiRefNet) + nền màu                                                            |
+| **Tăng độ nét AI**         | `fit.upscale=generate` (ESRGAN của Cloudflare)                                                       |
+| **Ảnh thẻ**                | 2 tab: `segment` + `gravity=face` + `zoom` (AI), và Cắt nhanh client-side từ ảnh gốc, kèm khổ in PDF |
+| **Ảnh sản phẩm**           | `segment` + `background` + `fit=pad` theo chuẩn sàn                                                  |
+| **Edit** (mặc định)        | Chữ, logo, hình, sticker, nét vẽ, mũi tên, template — kéo trực tiếp trên canvas, 0đ                  |
+| **Layer ảnh**              | Kéo ảnh từ filmstrip vào canvas; di chuyển, resize, độ mờ riêng từng layer — 0đ                      |
+| **Chuột phải**             | Context menu layer/group/filmstrip/canvas/history: multi-select, opacity, export layer, truncate history |
+| **Layer style**            | Blend mode 8 chế độ, text outline, bóng đổ/viền ảnh, bóng shape, xoay tự do |
+| **Smart guides**           | Snap cạnh + tâm canvas/layer, tắt bằng Ctrl/Cmd+; |
+| **Group isolation**        | Opacity/blend nhóm áp lên composite offscreen, không nhân từng layer |
+| **Nhóm layer**             | Chọn nhiều layer → nhóm; chuyển layer vào/ra nhóm bằng menu hoặc kéo-thả |
+| **Align & export**         | Căn/phân bố nhiều layer, gộp layer hiện, xuất tất cả layer ZIP |
+| **Template nhanh**         | Sale, Quote, Story, Sản phẩm, Minimal — thêm lớp chữ/hình có sẵn — 0đ                                |
+| **Che thông tin**          | Hộp đen / mosaic / blur vẽ trực tiếp trên canvas — 0đ                                                |
+| **Nền & khung**            | Nền màu, lề, tỉ lệ, viền, bo góc, bóng đổ — 0đ                                                       |
+| **Ảnh → PDF**              | Tạo **ở trình duyệt** bằng `pdf-lib` — không tốn lượt                                                |
+| **Làm mờ khuôn mặt & chữ** | MediaPipe Face Detector + Tesseract OCR (trình duyệt) — 0đ                                           |
+| **Trích chữ (OCR)**        | Tesseract.js, hỗ trợ tiếng Việt — 0đ                                                                 |
+| **Xuất ICO / BMP**         | Tự đóng gói ở trình duyệt — 0đ                                                                       |
+| **Tách lưới**              | Canvas + ZIP ở trình duyệt — 0đ                                                                      |
+| **Ghép ảnh**               | Canvas ở trình duyệt — 0đ, áp mask + layer                                                           |
+| **Xoá vật thể**            | MI-GAN ONNX qua onnxruntime-web — 0đ (thử nghiệm)                                                    |
+| ZIP nhiều ảnh              | Tạo **ở trình duyệt** bằng `fflate`                                                                  |
 
 Mặc định loại bỏ EXIF (kể cả GPS), trừ khi chọn "Giữ metadata".
 
@@ -79,10 +85,15 @@ chung một màn hình editor. Không tool nào có giao diện riêng hay route
   ghi đè ảnh; bấm chip `Mask` trong LayerDock để bỏ mask, `Ctrl+Z` để hoàn tác.
 - **Lịch sử xuyên tool:** snapshot document (ảnh, lớp, nhóm, layer chọn) lưu IndexedDB
   nên F5 vẫn giữ; tối đa 10 bước / 100MB.
-- **Xoay/lật toàn cục:** nút xoay trái/phải, lật ngang/dọc trên thanh công cụ ngang
-  áp dụng cho cả Background và mọi layer (chữ, logo, hình, sticker, brush) — 0đ.
-- **Quy trình nhanh:** chọn preset một chạm; ảnh được làm phẳng, đóng khung, nén và
-  ghi vào Background, có thể hoàn tác.
+- **Xoay/lật:** 4 quick tool xoay trái/phải, lật ngang/dọc ở bên phải thanh công cụ;
+  đã bỏ tool Xoay & lật bên trái để không trùng lặp.
+- **Layer ảnh từ filmstrip:** kéo ảnh từ filmstrip vào canvas, hoặc chuột phải
+  thumbnail chọn **Thêm vào layer**. Mỗi ảnh là một layer riêng, có thể di chuyển,
+  resize, đổi độ mờ, nhân bản (`Ctrl/Cmd+J`), ẩn/khoá/xoá.
+- **Xử lý theo layer:** chọn layer ảnh trong LayerDock rồi chạy tool server
+  (nén, convert, resize, xoá nền, upscale…) — kết quả ghi vào đúng layer đó.
+- **Ảnh thẻ 2 tab:** `Cắt AI` dùng Cloudflare Images; `Cắt nhanh` chạy trên máy và
+  luôn dựng lại từ ảnh gốc, nên đổi qua lại kích thước không bị cộng dồn.
 - **Tool nhiều ảnh:** PDF và Ghép ảnh dùng bản phẳng của từng document (gồm mask và
   layer đang hiện) thay vì file gốc.
 - **Tự lưu:** lớp, nhóm và ảnh gốc lưu vào IndexedDB; `Ctrl/Cmd+S` lưu ngay.
@@ -99,6 +110,7 @@ chung một màn hình editor. Không tool nào có giao diện riêng hay route
 
 Kế hoạch nâng cấp chi tiết: [`docs/PRD-editor-v2.md`](docs/PRD-editor-v2.md) ·
 [`docs/FEATURE-PROPOSALS-V2.md`](docs/FEATURE-PROPOSALS-V2.md) ·
+[`docs/V2.2-PROPOSALS.md`](docs/V2.2-PROPOSALS.md) ·
 [`docs/V2-STATUS.md`](docs/V2-STATUS.md).
 
 ---
@@ -136,16 +148,28 @@ node scripts/make-fixture.mjs
 
 npx wrangler d1 execute image-tools --local --file=./migrations/0001_init.sql
 npx wrangler d1 execute image-tools --local --file=./migrations/0002_public.sql
+npx wrangler d1 execute image-tools --local --file=./migrations/0003_limits.sql
 npm run build
 
 # terminal 1
 npx wrangler dev --port 8787
 
-# terminal 2 (tuỳ chọn, hot reload UI)
+# terminal 2 (hot reload UI)
 npm --prefix web run dev
 ```
 
-Mở http://127.0.0.1:8787
+- Chỉ chạy `wrangler dev`: mở **http://127.0.0.1:8787** (UI lấy từ `dist`, cần `npm run build`).
+- Chạy thêm Vite: mở **http://localhost:5173** để có hot reload UI; Vite tự proxy
+  `/api` và `/health` sang `127.0.0.1:8787`.
+
+Muốn đổi cổng Vite thì đặt sau dấu `--`, ví dụ:
+
+```bash
+npm --prefix web run dev -- --port 5174
+```
+
+Không viết `npm run dev -- --port 5174` từ thư mục `web`, vì npm có thể hiểu `5174`
+là thư mục root của Vite.
 
 `.dev.vars` có `DEV_PASSTHROUGH=1` để không gọi Images ở local (binding không
 chạy đầy đủ). Đặt `0` khi dùng `wrangler dev --remote` để test transform thật.
@@ -200,15 +224,15 @@ Dashboard → R2 → bucket → **Settings** → **Object lifecycle**:
 
 ## Cấu hình (`wrangler.jsonc` → `vars`)
 
-| Biến | Mặc định | Ý nghĩa |
-| --- | --- | --- |
-| `DAILY_LIMIT` | `100` | Số lượt/ngày cho **toàn server**. `0` = không giới hạn |
-| `MONTHLY_LIMIT` | `4500` | Chặn trước ngưỡng 5.000 transformation/tháng của Cloudflare Images |
-| `IP_DAILY_LIMIT` | `60` | Mỗi IP tối đa bao nhiêu lượt/ngày |
-| `FILE_TTL_HOURS` | `24` | Thời gian giữ kết quả |
-| `MAX_UPLOAD_MB` | `25` | Giới hạn mỗi ảnh |
-| `MAX_PIXELS` | `40000000` | Chống ảnh giải nén quá lớn |
-| `AVIF_MAX_DIM` | `1200` | Giới hạn cứng của Cloudflare Images |
+| Biến                 | Mặc định                                          | Ý nghĩa                                                                    |
+| -------------------- | ------------------------------------------------- | -------------------------------------------------------------------------- |
+| `DAILY_LIMIT`        | `100`                                             | Số lượt/ngày cho **toàn server**. `0` = không giới hạn                     |
+| `MONTHLY_LIMIT`      | `4500`                                            | Chặn trước ngưỡng 5.000 transformation/tháng của Cloudflare Images         |
+| `IP_DAILY_LIMIT`     | `60`                                              | Mỗi IP tối đa bao nhiêu lượt/ngày                                          |
+| `FILE_TTL_HOURS`     | `24`                                              | Thời gian giữ kết quả                                                      |
+| `MAX_UPLOAD_MB`      | `25`                                              | Giới hạn mỗi ảnh                                                           |
+| `MAX_PIXELS`         | `40000000`                                        | Chống ảnh giải nén quá lớn                                                 |
+| `AVIF_MAX_DIM`       | `1200`                                            | Giới hạn cứng của Cloudflare Images                                        |
 | `WATERMARK_FONT_URL` | `https://<domain>/fonts/BeVietnamPro-Regular.ttf` | Font cho watermark chữ. **Bắt buộc** — `.text()` của Images yêu cầu `font` |
 
 > Font được phục vụ từ chính domain (`web/public/fonts/`). Be Vietnam Pro hỗ trợ đầy đủ dấu tiếng Việt.
@@ -223,7 +247,7 @@ npx wrangler secret put QUOTA_BYPASS_KEY     # đặt một chuỗi bí mật
 Rồi trong trình duyệt (DevTools → Console):
 
 ```js
-localStorage.setItem("it_bypass_key", "<chuỗi đó>")
+localStorage.setItem("it_bypass_key", "<chuỗi đó>");
 ```
 
 Các request có key này không bị trừ lượt. **Xoá secret khi mở công khai thật.**
@@ -275,25 +299,30 @@ npx wrangler deploy --dry-run
 
 ```bash
 cd web
-node scripts/check-unified.mjs    # 23 tool mở tại chỗ trong /editor, rail không trùng quick
+node scripts/check-unified.mjs    # 21 tool mở tại chỗ trong /editor, rail không trùng quick
 node scripts/check-noflash.mjs    # không nháy "Chưa có ảnh" khi đổi tool
 node scripts/check-switch-flicker.mjs  # canvas không trống ở frame đầu khi đổi tool
-node scripts/check-layout.mjs     # canvas/inspector/filmstrip cố định khi đổi tool
+node scripts/check-layout.mjs     # canvas/inspector/filmstrip cố định, film-row không scroll dọc
 node scripts/check-shortcuts.mjs  # phím tắt: help, mode, save, undo, zoom
 node scripts/check-target.mjs     # Background vs Tổng hợp layer
 node scripts/check-history.mjs    # Ctrl+Z/redo layer + history panel + F5
 node scripts/check-mask.mjs       # mask xoá nền: render, F5, bỏ mask, undo
 node scripts/check-transform.mjs  # crop/thêm khung dịch toạ độ layer
-node scripts/check-rotate.mjs     # xoay/lật Background + layer, undo
+node scripts/check-rotate.mjs     # quick tool xoay/lật bên phải + layer, undo
 node scripts/check-multi.mjs      # PDF/collage dùng layer + mask từng ảnh
-node scripts/check-pipeline-preset.mjs  # preset một chạm + history
+node scripts/check-idphoto.mjs    # 2 tab ảnh thẻ, cắt nhanh luôn từ ảnh gốc
 node scripts/check-persist.mjs    # F5 giữ ảnh đang chỉnh + kết quả đã xử lý
 node scripts/check-pipeline.mjs   # nén KB → chỉnh màu → undo/redo, route không đổi
 node scripts/check-crop.mjs       # crop 1:1 + kéo tự do
 node scripts/check-compose.mjs    # chữ, logo, hình khối; áp dụng vào ảnh
+node scripts/check-image-layer.mjs # ảnh khay, snap, blend, style, opacity, F5
+node scripts/check-context-menu.mjs # chuột phải, Shift+F10, multi-select, history
+node scripts/check-groups.mjs    # nhóm nhiều layer, chọn nhóm, kéo cả nhóm
+node scripts/check-layer-tools.mjs # Nén KB + Crop xử lý layer, preview theo layer
+node scripts/check-group.mjs     # group opacity isolation
 node scripts/check-download.mjs   # download header + tải tất cả ZIP + preview
 node scripts/check-v2.mjs         # nén KB, chỉnh màu, che thông tin, nền & khung
-node scripts/check-editor.mjs     # xoay client + zoom
+node scripts/check-editor.mjs     # xoay client qua quick tool phải + zoom
 node scripts/smoke-client.mjs     # ICO, tách lưới, ghép ảnh, làm mờ mặt, OCR
 node scripts/smoke-new.mjs        # watermark logo, làm mờ chữ, inpaint giữ kích thước
 node scripts/check-inpaint-quality.mjs  # chất lượng vùng xoá
@@ -303,14 +332,14 @@ Cần Playwright: `npm i -D playwright && npx playwright install chromium`.
 
 ### Tài nguyên tải về trình duyệt
 
-| Tài nguyên | Kích thước | Nguồn |
-| --- | --- | --- |
-| `models/blaze_face_short_range.tflite` | 225 KB | MediaPipe (Apache-2.0), self-host |
-| `fonts/BeVietnamPro-Regular.ttf` | 133 KB | Be Vietnam Pro (OFL), self-host |
-| MediaPipe wasm | ~5 MB | jsDelivr, lazy |
-| Tesseract lang `vie` | ~10 MB | jsDelivr, lazy + cache |
-| MI-GAN ONNX | 27 MB | Hugging Face (MIT), lazy |
-| onnxruntime-web | ~2 MB | jsDelivr, lazy |
+| Tài nguyên                             | Kích thước | Nguồn                             |
+| -------------------------------------- | ---------- | --------------------------------- |
+| `models/blaze_face_short_range.tflite` | 225 KB     | MediaPipe (Apache-2.0), self-host |
+| `fonts/BeVietnamPro-Regular.ttf`       | 133 KB     | Be Vietnam Pro (OFL), self-host   |
+| MediaPipe wasm                         | ~5 MB      | jsDelivr, lazy                    |
+| Tesseract lang `vie`                   | ~10 MB     | jsDelivr, lazy + cache            |
+| MI-GAN ONNX                            | 27 MB      | Hugging Face (MIT), lazy          |
+| onnxruntime-web                        | ~2 MB      | jsDelivr, lazy                    |
 
 > Ba tài nguyên cuối tải từ CDN nên cần internet. Nếu cần chạy offline, phải tự host — riêng MI-GAN vượt giới hạn 25 MiB/asset của Workers nên không nhúng vào bundle được.
 
@@ -318,17 +347,17 @@ Cần Playwright: `npm i -D playwright && npx playwright install chromium`.
 
 ## Chưa làm
 
-| Tính năng | Vì sao |
-| --- | --- |
+| Tính năng               | Vì sao                                                                  |
+| ----------------------- | ----------------------------------------------------------------------- |
 | Alt-text / SEO metadata | Đã chốt bỏ: neuron chỉ đủ ~20 ảnh/ngày, chất lượng tiếng Việt chưa chắc |
-| Nén theo mục tiêu KB | Đã bỏ: tốn 5–7 transformation/ảnh |
+| Nén theo mục tiêu KB    | Đã bỏ: tốn 5–7 transformation/ảnh                                       |
 
 ## Trang phụ
 
-| Trang | Nội dung |
-| --- | --- |
-| `/privacy` | Tool nào chạy tại máy, tool nào gửi lên Cloudflare, thời gian lưu, quyền của người dùng |
-| `/licenses` | Giấy phép các thư viện, model và font (kèm `THIRD_PARTY_NOTICES.md`) |
+| Trang       | Nội dung                                                                                |
+| ----------- | --------------------------------------------------------------------------------------- |
+| `/privacy`  | Tool nào chạy tại máy, tool nào gửi lên Cloudflare, thời gian lưu, quyền của người dùng |
+| `/licenses` | Giấy phép các thư viện, model và font (kèm `THIRD_PARTY_NOTICES.md`)                    |
 
 ## Theo dõi lỗi
 

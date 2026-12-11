@@ -1,29 +1,40 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import EditorShell from "../components/EditorShell";
-import EditorCanvas from "../components/EditorCanvas";
-import Filmstrip from "../components/Filmstrip";
-import { ctx2d, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
-import { usePreview } from "../preview-context";
-import { ClientToolbar, NumberField, toFilmItems, useActiveImage, useFilePicker } from "./common";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import EditorShell from '../components/EditorShell';
+import EditorCanvas from '../components/EditorCanvas';
+import Filmstrip from '../components/Filmstrip';
+import { ctx2d, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
+import { usePreview } from '../preview-context';
+import {
+  ClientToolbar,
+  NumberField,
+  toFilmItems,
+  useActiveImage,
+  useFilePicker,
+} from './common';
 
 const PREVIEW_MAX = 1600;
 const ASPECTS = [
-  { value: "original", label: "Giữ tỉ lệ" },
-  { value: "1:1", label: "1:1" },
-  { value: "4:5", label: "4:5" },
-  { value: "9:16", label: "9:16" },
-  { value: "16:9", label: "16:9" },
+  { value: 'original', label: 'Giữ tỉ lệ' },
+  { value: '1:1', label: '1:1' },
+  { value: '4:5', label: '4:5' },
+  { value: '9:16', label: '9:16' },
+  { value: '16:9', label: '16:9' },
 ] as const;
 
-type Aspect = (typeof ASPECTS)[number]["value"];
+type Aspect = (typeof ASPECTS)[number]['value'];
 
 function ratioOf(aspect: Aspect): number | null {
-  if (aspect === "original") return null;
-  const [w, h] = aspect.split(":").map(Number);
+  if (aspect === 'original') return null;
+  const [w, h] = aspect.split(':').map(Number);
   return w! / h!;
 }
 
-function targetSize(width: number, height: number, aspect: Aspect, padding: number) {
+function targetSize(
+  width: number,
+  height: number,
+  aspect: Aspect,
+  padding: number
+) {
   const pad = Math.round((Math.max(width, height) * padding) / 100);
   const baseW = width + pad * 2;
   const baseH = height + pad * 2;
@@ -49,7 +60,7 @@ function drawComposition(
     radius: number;
     shadow: number;
     shadowOpacity: number;
-  },
+  }
 ) {
   if (!transparent) {
     ctx.fillStyle = background;
@@ -59,7 +70,9 @@ function drawComposition(
   const drawH = bitmap.height * scale;
   const x = Math.round((width - drawW) / 2);
   const y = Math.round((height - drawH) / 2);
-  const radius = frame ? Math.min(frame.radius * scale, drawW / 2, drawH / 2) : 0;
+  const radius = frame
+    ? Math.min(frame.radius * scale, drawW / 2, drawH / 2)
+    : 0;
 
   if (frame && frame.shadow > 0) {
     const layer = makeCanvas(width, height);
@@ -100,22 +113,24 @@ function drawComposition(
 }
 
 export default function CanvasPanel() {
-  const image = useActiveImage();
+  const image = useActiveImage({ layerTarget: true });
   const { setPreviewFile } = usePreview();
-  const [background, setBackground] = useState("#FFFFFF");
+  const [background, setBackground] = useState('#FFFFFF');
   const [transparent, setTransparent] = useState(false);
   const [padding, setPadding] = useState(4);
-  const [aspect, setAspect] = useState<Aspect>("original");
-  const [format, setFormat] = useState<"image/png" | "image/jpeg">("image/png");
+  const [aspect, setAspect] = useState<Aspect>('original');
+  const [format, setFormat] = useState<'image/png' | 'image/jpeg'>('image/png');
   const [borderWidth, setBorderWidth] = useState(0);
-  const [borderColor, setBorderColor] = useState("#FFFFFF");
+  const [borderColor, setBorderColor] = useState('#FFFFFF');
   const [radius, setRadius] = useState(0);
   const [shadow, setShadow] = useState(0);
   const [shadowOpacity, setShadowOpacity] = useState(0.35);
   const [busy, setBusy] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewBlob, setPreviewBlob] = useState<Blob | null>(null);
-  const [dimensions, setDimensions] = useState<{ w: number; h: number } | null>(null);
+  const [dimensions, setDimensions] = useState<{ w: number; h: number } | null>(
+    null
+  );
   const [error, setError] = useState<string | null>(null);
   const [applied, setApplied] = useState(false);
 
@@ -141,7 +156,7 @@ export default function CanvasPanel() {
     () => () => {
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     },
-    [],
+    []
   );
 
   useEffect(() => {
@@ -158,8 +173,16 @@ export default function CanvasPanel() {
           const source = await image.targetFile();
           if (!source) return;
           const bitmap = await loadBitmap(source);
-          const target = targetSize(bitmap.width, bitmap.height, aspect, padding);
-          const scale = Math.min(1, PREVIEW_MAX / Math.max(target.width, target.height));
+          const target = targetSize(
+            bitmap.width,
+            bitmap.height,
+            aspect,
+            padding
+          );
+          const scale = Math.min(
+            1,
+            PREVIEW_MAX / Math.max(target.width, target.height)
+          );
           const width = Math.max(1, Math.round(target.width * scale));
           const height = Math.max(1, Math.round(target.height * scale));
           const canvas = makeCanvas(width, height);
@@ -170,12 +193,12 @@ export default function CanvasPanel() {
             width,
             height,
             background,
-            transparent && format === "image/png",
+            transparent && format === 'image/png',
             width / target.width,
-            { borderWidth, borderColor, radius, shadow, shadowOpacity },
+            { borderWidth, borderColor, radius, shadow, shadowOpacity }
           );
           bitmap.close();
-          const blob = await toBlob(canvas, "image/png");
+          const blob = await toBlob(canvas, 'image/png');
           if (token.current !== current) return;
           if (urlRef.current) URL.revokeObjectURL(urlRef.current);
           const url = URL.createObjectURL(blob);
@@ -186,7 +209,9 @@ export default function CanvasPanel() {
           setError(null);
         } catch (err) {
           if (token.current === current) {
-            setError(err instanceof Error ? err.message : "Không tạo được preview.");
+            setError(
+              err instanceof Error ? err.message : 'Không tạo được preview.'
+            );
           }
         } finally {
           if (token.current === current) setBusy(false);
@@ -195,7 +220,19 @@ export default function CanvasPanel() {
     }, 180);
 
     return () => clearTimeout(timer);
-  }, [image.active, background, transparent, padding, aspect, format, borderWidth, borderColor, radius, shadow, shadowOpacity]);
+  }, [
+    image.active,
+    background,
+    transparent,
+    padding,
+    aspect,
+    format,
+    borderWidth,
+    borderColor,
+    radius,
+    shadow,
+    shadowOpacity,
+  ]);
 
   async function apply() {
     if (!image.active) return;
@@ -216,27 +253,27 @@ export default function CanvasPanel() {
         canvas.width,
         canvas.height,
         background,
-        transparent && format === "image/png",
+        transparent && format === 'image/png',
         1,
-        { borderWidth, borderColor, radius, shadow, shadowOpacity },
+        { borderWidth, borderColor, radius, shadow, shadowOpacity }
       );
       bitmap.close();
       const blob = await toBlob(
         canvas,
         format,
-        format === "image/jpeg" ? 0.93 : undefined,
+        format === 'image/jpeg' ? 0.93 : undefined
       );
-      const base = image.active.file.name.replace(/\.[^.]+$/, "");
-      const ext = format === "image/jpeg" ? "jpg" : "png";
+      const base = image.active.file.name.replace(/\.[^.]+$/, '');
+      const ext = format === 'image/jpeg' ? 'jpg' : 'png';
       const file = new File([blob], `${base}-canvas.${ext}`, {
         type: format,
         lastModified: Date.now(),
       });
-      image.commitTarget(file, { dx: offsetX, dy: offsetY }, "Nền & khung");
+      image.commitTarget(file, { dx: offsetX, dy: offsetY }, 'Nền & khung');
       setApplied(true);
       clearPreview();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không tạo được khung.");
+      setError(err instanceof Error ? err.message : 'Không tạo được khung.');
     } finally {
       setBusy(false);
     }
@@ -247,11 +284,11 @@ export default function CanvasPanel() {
       previewBlob
         ? new File(
             [previewBlob],
-            `${image.active?.file.name.replace(/\.[^.]+$/, "") ?? "image"}-canvas-preview.png`,
-            { type: "image/png" },
+            `${image.active?.file.name.replace(/\.[^.]+$/, '') ?? 'image'}-canvas-preview.png`,
+            { type: 'image/png' }
           )
         : null,
-    [previewBlob, image.active?.file.name],
+    [previewBlob, image.active?.file.name]
   );
 
   useEffect(() => {
@@ -264,13 +301,15 @@ export default function CanvasPanel() {
       toolbar={<ClientToolbar />}
       canvas={
         <EditorCanvas
-src={previewUrl ?? image.active?.url ?? null}
-          maskSrc={image.backgroundMaskUrl}
-          alt={image.active?.file.name ?? ""}
+          src={
+            previewUrl ?? image.targetImage?.url ?? image.active?.url ?? null
+          }
+          maskSrc={image.targetImage ? undefined : image.backgroundMaskUrl}
+          alt={image.active?.file.name ?? ''}
           onDropFiles={image.addFiles}
           onPick={picker.open}
           processing={busy}
-          showDocumentOverlay={image.targetBackground}
+          showDocumentOverlay={!image.targetImage && image.targetBackground}
         />
       }
       filmstrip={
@@ -302,12 +341,12 @@ src={previewUrl ?? image.active?.url ?? null}
           <div className="inspector-body">
             <div className="field">
               <label>Tỉ lệ khung</label>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {ASPECTS.map((item) => (
                   <button
                     key={item.value}
                     type="button"
-                    className={`btn btn-sm${aspect === item.value ? " btn-primary" : " btn-ghost"}`}
+                    className={`btn btn-sm${aspect === item.value ? ' btn-primary' : ' btn-ghost'}`}
                     onClick={() => setAspect(item.value)}
                   >
                     {item.label}
@@ -326,20 +365,20 @@ src={previewUrl ?? image.active?.url ?? null}
 
             <div className="field">
               <label>Màu nền</label>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <input
                   type="color"
                   value={background}
                   onChange={(e) => setBackground(e.target.value.toUpperCase())}
-                  disabled={transparent && format === "image/png"}
+                  disabled={transparent && format === 'image/png'}
                   style={{
                     width: 46,
                     height: 34,
                     padding: 2,
-                    background: "var(--surface-2)",
-                    border: "1px solid var(--border)",
+                    background: 'var(--surface-2)',
+                    border: '1px solid var(--border)',
                     borderRadius: 7,
-                    opacity: transparent && format === "image/png" ? 0.4 : 1,
+                    opacity: transparent && format === 'image/png' ? 0.4 : 1,
                   }}
                 />
                 <label className="checkbox" style={{ gap: 6 }}>
@@ -348,7 +387,7 @@ src={previewUrl ?? image.active?.url ?? null}
                     checked={transparent}
                     onChange={(e) => {
                       setTransparent(e.target.checked);
-                      if (e.target.checked) setFormat("image/png");
+                      if (e.target.checked) setFormat('image/png');
                     }}
                   />
                   <span>Trong suốt (PNG)</span>
@@ -363,9 +402,9 @@ src={previewUrl ?? image.active?.url ?? null}
                 className="select"
                 value={format}
                 onChange={(e) => {
-                  const next = e.target.value as "image/png" | "image/jpeg";
+                  const next = e.target.value as 'image/png' | 'image/jpeg';
                   setFormat(next);
-                  if (next === "image/jpeg") setTransparent(false);
+                  if (next === 'image/jpeg') setTransparent(false);
                 }}
               >
                 <option value="image/png">PNG</option>
@@ -375,7 +414,7 @@ src={previewUrl ?? image.active?.url ?? null}
 
             <div className="field">
               <label>Khung &amp; bóng</label>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
@@ -430,7 +469,7 @@ src={previewUrl ?? image.active?.url ?? null}
                     setRadius(0);
                     setShadow(8);
                     setPadding(7);
-                    setBackground("#FFFFFF");
+                    setBackground('#FFFFFF');
                     setTransparent(false);
                   }}
                 >
@@ -462,8 +501,8 @@ src={previewUrl ?? image.active?.url ?? null}
                   width: 46,
                   height: 34,
                   padding: 2,
-                  background: "var(--surface-2)",
-                  border: "1px solid var(--border)",
+                  background: 'var(--surface-2)',
+                  border: '1px solid var(--border)',
                   borderRadius: 7,
                   opacity: borderWidth === 0 ? 0.4 : 1,
                 }}
@@ -511,9 +550,10 @@ src={previewUrl ?? image.active?.url ?? null}
                 Kích thước sau khi áp dụng: {dimensions.w}×{dimensions.h}
               </div>
             )}
-            {applied && <div className="notice">Đã áp dụng lên ảnh đang chọn.</div>}
+            {applied && (
+              <div className="notice">Đã áp dụng lên ảnh đang chọn.</div>
+            )}
             {error && <div className="notice error">{error}</div>}
-            <div className="notice">Chạy trên máy — 0 lượt, ảnh không rời trình duyệt.</div>
           </div>
 
           <div className="inspector-actions">
@@ -523,7 +563,7 @@ src={previewUrl ?? image.active?.url ?? null}
               onClick={() => void apply()}
               disabled={busy || !image.active}
             >
-              {busy ? "Đang xử lý…" : "Tạo khung"}
+              {busy ? 'Đang xử lý…' : 'Tạo khung'}
             </button>
             {picker.input}
           </div>

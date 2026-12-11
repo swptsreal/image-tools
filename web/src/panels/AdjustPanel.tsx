@@ -1,11 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import EditorShell from "../components/EditorShell";
-import EditorCanvas from "../components/EditorCanvas";
-import Filmstrip from "../components/Filmstrip";
-import { ctx2d, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
-import { formatBytes } from "../api";
-import { usePreview } from "../preview-context";
-import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import EditorShell from '../components/EditorShell';
+import EditorCanvas from '../components/EditorCanvas';
+import Filmstrip from '../components/Filmstrip';
+import { ctx2d, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
+import { formatBytes } from '../api';
+import { usePreview } from '../preview-context';
+import {
+  ClientToolbar,
+  toFilmItems,
+  useActiveImage,
+  useFilePicker,
+} from './common';
 
 const PREVIEW_MAX = 1400;
 
@@ -32,30 +37,60 @@ const DEFAULTS: Adjust = {
 };
 
 const PRESETS: { id: string; label: string; values: Adjust }[] = [
-  { id: "original", label: "Gốc", values: DEFAULTS },
+  { id: 'original', label: 'Gốc', values: DEFAULTS },
   {
-    id: "clear",
-    label: "Trong trẻo",
-    values: { ...DEFAULTS, brightness: 1.05, contrast: 1.08, saturation: 1.08, highlights: 10, shadows: 8, sharpen: 0.8 },
+    id: 'clear',
+    label: 'Trong trẻo',
+    values: {
+      ...DEFAULTS,
+      brightness: 1.05,
+      contrast: 1.08,
+      saturation: 1.08,
+      highlights: 10,
+      shadows: 8,
+      sharpen: 0.8,
+    },
   },
   {
-    id: "warm",
-    label: "Ấm",
-    values: { ...DEFAULTS, brightness: 1.02, saturation: 1.06, temperature: 22, tint: 4 },
+    id: 'warm',
+    label: 'Ấm',
+    values: {
+      ...DEFAULTS,
+      brightness: 1.02,
+      saturation: 1.06,
+      temperature: 22,
+      tint: 4,
+    },
   },
   {
-    id: "cool",
-    label: "Lạnh",
-    values: { ...DEFAULTS, brightness: 1.01, saturation: 1.04, temperature: -22, tint: -4 },
+    id: 'cool',
+    label: 'Lạnh',
+    values: {
+      ...DEFAULTS,
+      brightness: 1.01,
+      saturation: 1.04,
+      temperature: -22,
+      tint: -4,
+    },
   },
   {
-    id: "cinema",
-    label: "Điện ảnh",
-    values: { ...DEFAULTS, brightness: 0.98, contrast: 1.16, saturation: 0.92, temperature: -8, tint: 10, highlights: -12, shadows: 10, sharpen: 0.6 },
+    id: 'cinema',
+    label: 'Điện ảnh',
+    values: {
+      ...DEFAULTS,
+      brightness: 0.98,
+      contrast: 1.16,
+      saturation: 0.92,
+      temperature: -8,
+      tint: 10,
+      highlights: -12,
+      shadows: 10,
+      sharpen: 0.6,
+    },
   },
   {
-    id: "mono",
-    label: "Đen trắng",
+    id: 'mono',
+    label: 'Đen trắng',
     values: { ...DEFAULTS, contrast: 1.12, saturation: 0, sharpen: 0.5 },
   },
 ];
@@ -69,7 +104,7 @@ function applyAdjust(source: ImageData, values: Adjust): ImageData {
   const out = new ImageData(
     new Uint8ClampedArray(source.data),
     source.width,
-    source.height,
+    source.height
   );
   const data = out.data;
   const temp = (values.temperature / 100) * 34;
@@ -131,7 +166,10 @@ function applyAdjust(source: ImageData, values: Adjust): ImageData {
         for (let c = 0; c < 3; c++) {
           const center = copy[i + c]!;
           const neighbors =
-            copy[i - 4 + c]! + copy[i + 4 + c]! + copy[i - width * 4 + c]! + copy[i + width * 4 + c]!;
+            copy[i - 4 + c]! +
+            copy[i + 4 + c]! +
+            copy[i - width * 4 + c]! +
+            copy[i + width * 4 + c]!;
           data[i + c] = clamp(center + amount * (center * 4 - neighbors));
         }
       }
@@ -146,7 +184,7 @@ async function enhancePreview(file: File): Promise<Partial<Adjust>> {
   const scale = Math.min(1, 480 / Math.max(bitmap.width, bitmap.height));
   const canvas = makeCanvas(
     Math.max(1, Math.round(bitmap.width * scale)),
-    Math.max(1, Math.round(bitmap.height * scale)),
+    Math.max(1, Math.round(bitmap.height * scale))
   );
   const ctx = ctx2d(canvas);
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
@@ -199,10 +237,10 @@ function Slider({
 }
 
 export default function AdjustPanel() {
-  const image = useActiveImage();
+  const image = useActiveImage({ layerTarget: true });
   const { setPreviewFile } = usePreview();
   const [values, setValues] = useState<Adjust>(DEFAULTS);
-  const [preset, setPreset] = useState("original");
+  const [preset, setPreset] = useState('original');
   const [busy, setBusy] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewBlob, setPreviewBlob] = useState<Blob | null>(null);
@@ -215,13 +253,13 @@ export default function AdjustPanel() {
 
   function setValue<K extends keyof Adjust>(key: K, next: Adjust[K]) {
     setValues((prev) => ({ ...prev, [key]: next }));
-    setPreset("custom");
+    setPreset('custom');
     setApplied(false);
   }
 
   useEffect(() => {
     setValues(DEFAULTS);
-    setPreset("original");
+    setPreset('original');
     setApplied(false);
     setError(null);
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
@@ -234,11 +272,11 @@ export default function AdjustPanel() {
     () => () => {
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     },
-    [],
+    []
   );
 
   const isDefault = (Object.keys(DEFAULTS) as (keyof Adjust)[]).every(
-    (key) => values[key] === DEFAULTS[key],
+    (key) => values[key] === DEFAULTS[key]
   );
 
   // Preview trực tiếp, giảm xuống tối đa 1400px để kéo slider vẫn mượt.
@@ -260,7 +298,10 @@ export default function AdjustPanel() {
           const source = await image.targetFile();
           if (!source) return;
           const bitmap = await loadBitmap(source);
-          const scale = Math.min(1, PREVIEW_MAX / Math.max(bitmap.width, bitmap.height));
+          const scale = Math.min(
+            1,
+            PREVIEW_MAX / Math.max(bitmap.width, bitmap.height)
+          );
           const width = Math.max(1, Math.round(bitmap.width * scale));
           const height = Math.max(1, Math.round(bitmap.height * scale));
           const canvas = makeCanvas(width, height);
@@ -268,20 +309,28 @@ export default function AdjustPanel() {
           ctx.drawImage(bitmap, 0, 0, width, height);
           bitmap.close();
 
-          const adjusted = applyAdjust(ctx.getImageData(0, 0, width, height), values);
+          const adjusted = applyAdjust(
+            ctx.getImageData(0, 0, width, height),
+            values
+          );
           ctx.putImageData(adjusted, 0, 0);
-          const blob = await toBlob(canvas, "image/png");
+          const blob = await toBlob(canvas, 'image/png');
           if (token.current !== current) return;
 
+          const displayFile = await image.previewTarget(
+            new File([blob], 'adjust-preview.png', { type: 'image/png' })
+          );
           if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-          const url = URL.createObjectURL(blob);
+          const url = URL.createObjectURL(displayFile);
           urlRef.current = url;
           setPreviewUrl(url);
-          setPreviewBlob(blob);
+          setPreviewBlob(displayFile);
           setError(null);
         } catch (err) {
           if (token.current === current) {
-            setError(err instanceof Error ? err.message : "Không tạo được preview.");
+            setError(
+              err instanceof Error ? err.message : 'Không tạo được preview.'
+            );
           }
         } finally {
           if (token.current === current) setBusy(false);
@@ -304,27 +353,30 @@ export default function AdjustPanel() {
       const ctx = ctx2d(canvas);
       ctx.drawImage(bitmap, 0, 0);
       bitmap.close();
-      const adjusted = applyAdjust(ctx.getImageData(0, 0, canvas.width, canvas.height), values);
+      const adjusted = applyAdjust(
+        ctx.getImageData(0, 0, canvas.width, canvas.height),
+        values
+      );
       ctx.putImageData(adjusted, 0, 0);
 
-      const jpeg = image.active.file.type === "image/jpeg";
+      const jpeg = image.active.file.type === 'image/jpeg';
       const blob = await toBlob(
         canvas,
-        jpeg ? "image/jpeg" : "image/png",
-        jpeg ? 0.93 : undefined,
+        jpeg ? 'image/jpeg' : 'image/png',
+        jpeg ? 0.93 : undefined
       );
-      const base = image.active.file.name.replace(/\.[^.]+$/, "");
-      const file = new File([blob], `${base}-adjust.${jpeg ? "jpg" : "png"}`, {
-        type: jpeg ? "image/jpeg" : "image/png",
+      const base = image.active.file.name.replace(/\.[^.]+$/, '');
+      const file = new File([blob], `${base}-adjust.${jpeg ? 'jpg' : 'png'}`, {
+        type: jpeg ? 'image/jpeg' : 'image/png',
         lastModified: Date.now(),
       });
-      image.commitTarget(file, undefined, "Chỉnh màu");
+      image.commitTarget(file, undefined, 'Chỉnh màu');
       setApplied(true);
       setValues(DEFAULTS);
-      setPreset("original");
+      setPreset('original');
       setPreviewBlob(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không áp dụng được.");
+      setError(err instanceof Error ? err.message : 'Không áp dụng được.');
     } finally {
       setBusy(false);
     }
@@ -335,12 +387,14 @@ export default function AdjustPanel() {
     setBusy(true);
     setError(null);
     try {
-      const next = await enhancePreview(image.active.file);
+      const source = await image.targetFile();
+      if (!source) return;
+      const next = await enhancePreview(source);
       setValues((prev) => ({ ...prev, ...next }));
-      setPreset("custom");
+      setPreset('custom');
       setApplied(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không tự chỉnh được.");
+      setError(err instanceof Error ? err.message : 'Không tự chỉnh được.');
     } finally {
       setBusy(false);
     }
@@ -351,11 +405,11 @@ export default function AdjustPanel() {
       previewBlob
         ? new File(
             [previewBlob],
-            `${image.active?.file.name.replace(/\.[^.]+$/, "") ?? "image"}-adjust-preview.png`,
-            { type: "image/png" },
+            `${image.active?.file.name.replace(/\.[^.]+$/, '') ?? 'image'}-adjust-preview.png`,
+            { type: 'image/png' }
           )
         : null,
-    [previewBlob, image.active?.file.name],
+    [previewBlob, image.active?.file.name]
   );
 
   useEffect(() => {
@@ -368,9 +422,9 @@ export default function AdjustPanel() {
       toolbar={<ClientToolbar />}
       canvas={
         <EditorCanvas
-src={previewUrl ?? image.active?.url ?? null}
+          src={previewUrl ?? image.active?.url ?? null}
           maskSrc={image.backgroundMaskUrl}
-          alt={image.active?.file.name ?? ""}
+          alt={image.active?.file.name ?? ''}
           onDropFiles={image.addFiles}
           onPick={picker.open}
           processing={busy}
@@ -400,19 +454,19 @@ src={previewUrl ?? image.active?.url ?? null}
           <div className="inspector-head">
             <div className="inspector-title">Chỉnh màu &amp; filter</div>
             <div className="inspector-sub">
-              Kéo slider để xem ngay trên ảnh. Chạy trên máy, 0 lượt.
+              Kéo slider để xem ngay trên ảnh.
             </div>
           </div>
 
           <div className="inspector-body">
             <div className="field">
               <label>Preset</label>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {PRESETS.map((item) => (
                   <button
                     key={item.id}
                     type="button"
-                    className={`btn btn-sm${preset === item.id ? " btn-primary" : " btn-ghost"}`}
+                    className={`btn btn-sm${preset === item.id ? ' btn-primary' : ' btn-ghost'}`}
                     onClick={() => {
                       setValues(item.values);
                       setPreset(item.id);
@@ -434,18 +488,81 @@ src={previewUrl ?? image.active?.url ?? null}
               Tự động cân bằng
             </button>
 
-            <Slider label="Độ sáng" value={values.brightness} min={0.5} max={1.8} step={0.01} onChange={(v) => setValue("brightness", v)} format={(v) => v.toFixed(2)} />
-            <Slider label="Tương phản" value={values.contrast} min={0.5} max={1.8} step={0.01} onChange={(v) => setValue("contrast", v)} format={(v) => v.toFixed(2)} />
-            <Slider label="Bão hoà" value={values.saturation} min={0} max={2} step={0.01} onChange={(v) => setValue("saturation", v)} format={(v) => v.toFixed(2)} />
-            <Slider label="Nhiệt độ" value={values.temperature} min={-100} max={100} step={1} onChange={(v) => setValue("temperature", v)} />
-            <Slider label="Tint" value={values.tint} min={-100} max={100} step={1} onChange={(v) => setValue("tint", v)} />
-            <Slider label="Vùng sáng" value={values.highlights} min={-100} max={100} step={1} onChange={(v) => setValue("highlights", v)} />
-            <Slider label="Vùng tối" value={values.shadows} min={-100} max={100} step={1} onChange={(v) => setValue("shadows", v)} />
-            <Slider label="Làm nét" value={values.sharpen} min={0} max={5} step={0.1} onChange={(v) => setValue("sharpen", v)} format={(v) => v.toFixed(1)} />
+            <Slider
+              label="Độ sáng"
+              value={values.brightness}
+              min={0.5}
+              max={1.8}
+              step={0.01}
+              onChange={(v) => setValue('brightness', v)}
+              format={(v) => v.toFixed(2)}
+            />
+            <Slider
+              label="Tương phản"
+              value={values.contrast}
+              min={0.5}
+              max={1.8}
+              step={0.01}
+              onChange={(v) => setValue('contrast', v)}
+              format={(v) => v.toFixed(2)}
+            />
+            <Slider
+              label="Bão hoà"
+              value={values.saturation}
+              min={0}
+              max={2}
+              step={0.01}
+              onChange={(v) => setValue('saturation', v)}
+              format={(v) => v.toFixed(2)}
+            />
+            <Slider
+              label="Nhiệt độ"
+              value={values.temperature}
+              min={-100}
+              max={100}
+              step={1}
+              onChange={(v) => setValue('temperature', v)}
+            />
+            <Slider
+              label="Tint"
+              value={values.tint}
+              min={-100}
+              max={100}
+              step={1}
+              onChange={(v) => setValue('tint', v)}
+            />
+            <Slider
+              label="Vùng sáng"
+              value={values.highlights}
+              min={-100}
+              max={100}
+              step={1}
+              onChange={(v) => setValue('highlights', v)}
+            />
+            <Slider
+              label="Vùng tối"
+              value={values.shadows}
+              min={-100}
+              max={100}
+              step={1}
+              onChange={(v) => setValue('shadows', v)}
+            />
+            <Slider
+              label="Làm nét"
+              value={values.sharpen}
+              min={0}
+              max={5}
+              step={0.1}
+              onChange={(v) => setValue('sharpen', v)}
+              format={(v) => v.toFixed(1)}
+            />
 
-            {applied && <div className="notice">Đã áp dụng. Ảnh có thể đi tiếp sang tool khác.</div>}
+            {applied && (
+              <div className="notice">
+                Đã áp dụng. Ảnh có thể đi tiếp sang tool khác.
+              </div>
+            )}
             {error && <div className="notice error">{error}</div>}
-            <div className="notice">Preview và xử lý đều chạy trên máy — không tốn lượt.</div>
           </div>
 
           <div className="inspector-actions">
@@ -455,14 +572,14 @@ src={previewUrl ?? image.active?.url ?? null}
               onClick={() => void apply()}
               disabled={busy || !image.active || isDefault}
             >
-              {busy ? "Đang xử lý…" : "Chỉnh màu"}
+              {busy ? 'Đang xử lý…' : 'Chỉnh màu'}
             </button>
             <button
               type="button"
               className="btn btn-block"
               onClick={() => {
                 setValues(DEFAULTS);
-                setPreset("original");
+                setPreset('original');
                 setApplied(false);
               }}
               disabled={busy}

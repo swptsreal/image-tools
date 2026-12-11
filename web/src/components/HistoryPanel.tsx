@@ -1,5 +1,7 @@
-import { Redo2, Undo2, X } from "lucide-react";
+import { useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { CornerUpLeft, Copy, Redo2, Scissors, Undo2, X } from "lucide-react";
 import { useFiles } from "../files";
+import ContextMenu from "./ContextMenu";
 
 export default function HistoryPanel({
   open,
@@ -8,7 +10,19 @@ export default function HistoryPanel({
   open: boolean;
   onClose: () => void;
 }) {
-  const { active, undoPending, redoPending, jumpTo } = useFiles();
+  const { active, undoPending, redoPending, jumpTo, truncateHistory, duplicateAt } =
+    useFiles();
+  const [menu, setMenu] = useState<{ x: number; y: number; index: number } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
   if (!open || !active) return null;
 
   const items = active.history
@@ -16,7 +30,15 @@ export default function HistoryPanel({
     .reverse();
 
   return (
-    <div className="shortcut-overlay" role="dialog" aria-modal="true" aria-label="Lịch sử">
+    <div
+      className="shortcut-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Lịch sử"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
       <div className="shortcut-card">
         <div className="shortcut-head">
           <div>
@@ -59,6 +81,11 @@ export default function HistoryPanel({
                 jumpTo(active.key, index);
                 onClose();
               }}
+              onContextMenu={(event: ReactMouseEvent) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setMenu({ x: event.clientX, y: event.clientY, index });
+              }}
             >
               <span className="history-dot" aria-hidden="true" />
               <span className="grow">{snapshot.label}</span>
@@ -73,6 +100,45 @@ export default function HistoryPanel({
           ))}
         </div>
       </div>
+
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={[
+            {
+              id: "jump",
+              label: "Quay lại bước này",
+              icon: CornerUpLeft,
+              onSelect: () => {
+                jumpTo(active.key, menu.index);
+                onClose();
+              },
+            },
+            {
+              id: "duplicate",
+              label: "Nhân bản document tại bước này",
+              icon: Copy,
+              onSelect: () => {
+                duplicateAt(active.key, menu.index);
+                onClose();
+              },
+            },
+            { kind: "separator" },
+            {
+              id: "truncate",
+              label: "Xoá các bước sau",
+              icon: Scissors,
+              disabled: menu.index >= active.history.length - 1,
+              onSelect: () => {
+                truncateHistory(active.key, menu.index);
+                setMenu(null);
+              },
+            },
+          ]}
+        />
+      )}
     </div>
   );
 }

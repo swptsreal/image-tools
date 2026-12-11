@@ -14,13 +14,25 @@ export interface BackgroundLayer {
   maskUrl?: string;
 }
 
-/** Text / shape / sticker / logo / brush được lưu dạng object tự do. */
+/** Text / shape / sticker / logo / brush / ảnh chèn được lưu dạng object tự do. */
 export type OverlayLayer = Record<string, unknown> & {
   id: string;
-  type: "text" | "shape" | "sticker" | "logo" | "brush";
+  type: "text" | "shape" | "sticker" | "logo" | "brush" | "image";
   hidden: boolean;
   locked: boolean;
   groupId?: string | null;
+};
+
+export type ImageLayer = OverlayLayer & {
+  type: "image";
+  name: string;
+  /** Data URL để lưu được vào IndexedDB cùng document. */
+  url: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity: number;
 };
 
 export type Layer = BackgroundLayer | OverlayLayer;
@@ -31,15 +43,23 @@ export interface LayerGroup {
   collapsed: boolean;
   hidden: boolean;
   locked: boolean;
+  opacity?: number;
+  blendMode?: string;
 }
 
 export function isBackground(layer: Layer): layer is BackgroundLayer {
   return layer.type === "raster";
 }
 
+export function isImageLayer(layer: Layer): layer is ImageLayer {
+  return layer.type === "image";
+}
+
 export function overlayName(layer: Layer): string {
   if (isBackground(layer)) return "Background";
   const value = layer as Record<string, unknown>;
+  if (value.name) return String(value.name);
+  if (layer.type === "image") return String(value.name ?? "Ảnh");
   if (layer.type === "text") {
     const text = String(value.text ?? "").split("\n")[0];
     return text || "Chữ";
@@ -52,6 +72,7 @@ export function overlayName(layer: Layer): string {
 
 export function layerTypeLabel(layer: Layer): string {
   if (isBackground(layer)) return "Ảnh gốc";
+  if (layer.type === "image") return "Ảnh";
   if (layer.type === "text") return "Chữ";
   if (layer.type === "logo") return "Logo";
   if (layer.type === "shape") return "Hình";
@@ -193,8 +214,12 @@ function overlayBox(layer: OverlayLayer) {
   };
 }
 
-export function transformLayers(layers: Layer[], t: LayerTransform): Layer[] {
-  const dx = t.dx ?? 0;
+/** Hộp bao của overlay để align/distribute/export. */
+export function layerBounds(layer: OverlayLayer) {
+  return overlayBox(layer);
+}
+
+export function transformLayers(layers: Layer[], t: LayerTransform): Layer[] {  const dx = t.dx ?? 0;
   const dy = t.dy ?? 0;
   const sx = t.sx ?? 1;
   const sy = t.sy ?? 1;

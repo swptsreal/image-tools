@@ -1,4 +1,4 @@
-// Xoay/lật transform toàn bộ layer, không làm phẳng.
+// Quick tool xoay/lật bên phải; không còn tool Xoay/Lật bên trái.
 import { chromium } from "playwright";
 
 const BASE = process.env.BASE_URL ?? "https://image-tools.sonpt.dev";
@@ -113,6 +113,16 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.on("pageerror", (err) => console.log("PAGEERROR", err.message.slice(0, 160)));
 
 await seed(page);
+
+const leftTool = await page.locator('.quick-tools .quick-tool[title="Xoay & lật"]').count();
+const rightButtons = await page
+  .locator(
+    '.toolbar-right button[aria-label="Xoay trái 90°"], .toolbar-right button[aria-label="Xoay phải 90°"], .toolbar-right button[aria-label="Lật ngang"], .toolbar-right button[aria-label="Lật dọc"]',
+  )
+  .count();
+log("Bỏ tool Xoay/Lật bên trái", leftTool === 0, `left=${leftTool}`);
+log("Giữ quick tool xoay/lật bên phải", rightButtons === 4, `right=${rightButtons}`);
+
 const before = await state(page);
 log("Ảnh gốc 400×200", before.w === 400 && before.h === 200, `${before.w}×${before.h}`);
 

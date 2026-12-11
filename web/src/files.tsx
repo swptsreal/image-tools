@@ -20,6 +20,8 @@ import {
   type LayerTransform,
   type OverlayLayer,
 } from "./lib/layers";
+import { fileToDataUrl } from "./lib/data-url";
+import { loadImage } from "./lib/image-cache";
 
 export interface DocSnapshot {
   id: string;
@@ -65,11 +67,20 @@ interface FilesContextValue {
   undoPending: (key: string) => void;
   redoPending: (key: string) => void;
   jumpTo: (key: string, index: number) => void;
+  truncateHistory: (key: string, index: number) => void;
+  duplicateAt: (key: string, index: number) => void;
   clearPending: () => void;
   setLayers: (key: string, overlays: OverlayLayer[]) => void;
   setGroups: (key: string, groups: LayerGroup[]) => void;
   setActiveLayerId: (key: string, id: string | null) => void;
   setMask: (key: string, maskUrl: string | undefined, label?: string) => void;
+  /** Ghi ảnh kết quả vào một layer ảnh (không đụng Background). */
+  replaceLayer: (
+    key: string,
+    layerId: string,
+    file: File,
+    label?: string,
+  ) => Promise<void>;
   flush: (key: string) => Promise<void>;
   detachPending: () => PendingFile[];
   restorePending: (items: PendingFile[]) => void;
@@ -241,8 +252,12 @@ export function FilesProvider({ children }: { children: ReactNode }) {
             type: record.type,
             lastModified: record.lastModified,
           });
+          const originalFile = new File([record.original ?? record.blob], record.name, {
+            type: record.type,
+            lastModified: record.lastModified,
+          });
           const url = URL.createObjectURL(file);
-          const originalUrl = URL.createObjectURL(file);
+          const originalUrl = URL.createObjectURL(originalFile);
           owned.current.add(url);
           owned.current.add(originalUrl);
           savedSig.current.set(record.key, `${record.lastModified}|${record.size}`);
@@ -313,7 +328,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
             key: record.key,
             file,
             url,
-            original: file,
+            original: originalFile,
             originalUrl,
             history,
             cursor,
@@ -358,6 +373,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
           lastModified: item.file.lastModified,
           size: item.file.size,
           blob: item.file,
+          original: item.original,
           updatedAt: Date.now(),
           layersJson,
           groupsJson,
@@ -487,6 +503,39 @@ export function FilesProvider({ children }: { children: ReactNode }) {
     [release],
   );
 
+  const replaceLayer = useCallback(
+    async (key: string, layerId: string, file: File, label = "Xử lý lớp") => {
+      const dataUrl = await fileToDataUrl(file);
+      const image = await loadImage(dataUrl);
+      setPending((prev) =>
+        prev.map((item) => {
+          if (item.key !== key) return item;
+          const layers = item.layers.map((layer) => {
+            if (layer.id !== layerId || layer.type !== "image") return layer;
+            const width = Number(layer.width ?? image.naturalWidth);
+            const height = Math.max(
+              1,
+              Math.round((width * image.naturalHeight) / Math.max(1, image.naturalWidth)),
+            );
+            return { ...layer, url: dataUrl, width, height };
+          });
+          const pushed = commitSnapshot(
+            item,
+            {
+              file: item.file,
+              layers,
+              groups: item.groups,
+              activeLayerId: item.activeLayerId,
+            },
+            label,
+          );
+          return { ...item, layers, history: pushed.history, cursor: pushed.cursor };
+        }),
+      );
+    },
+    [],
+  );
+
   const undoPending = useCallback(
     (key: string) => {
       setPending((prev) =>
@@ -575,6 +624,78 @@ export function FilesProvider({ children }: { children: ReactNode }) {
     },
     [release],
   );
+
+  const truncateHistory = useCallback(
+    (key: string, index: number) => {
+      setPending((prev) =>
+        prev.map((item) => {
+          if (item.key !== key || index < 0 || index >= item.history.length) {
+            return item;
+          }
+          const snapshot = item.history[index]!;
+          const url = URL.createObjectURL(snapshot.file);
+          owned.current.add(url);
+          release(item.url);
+          const layers = snapshot.layers.map((layer) =>
+            isBackground(layer)
+              ? { ...layer, file: snapshot.file, url }
+              : layer,
+          );
+          const history = item.history.slice(0, index + 1);
+          return {
+            ...item,
+            file: snapshot.file,
+            url,
+            layers,
+            groups: snapshot.groups.map((group) => ({ ...group })),
+            activeLayerId: snapshot.activeLayerId,
+            history,
+            cursor: history.length - 1,
+          };
+        }),
+      );
+    },
+    [release],
+  );
+
+  const duplicateAt = useCallback((key: string, index: number) => {
+    const source = pendingRef.current.find((item) => item.key === key);
+    if (!source) return;
+    const snapshot = source.history[index];
+    if (!snapshot) return;
+    const url = URL.createObjectURL(snapshot.file);
+    const originalUrl = URL.createObjectURL(source.original);
+    owned.current.add(url);
+    owned.current.add(originalUrl);
+    const layers = snapshot.layers.map((layer) =>
+      isBackground(layer)
+        ? { ...layer, file: snapshot.file, url }
+        : layer,
+    );
+    const groups = snapshot.groups.map((group) => ({ ...group }));
+    const copy: PendingFile = {
+      key: crypto.randomUUID(),
+      file: snapshot.file,
+      url,
+      original: source.original,
+      originalUrl,
+      history: [
+        snapshotOf(
+          snapshot.file,
+          layers,
+          groups,
+          snapshot.activeLayerId,
+          `Nhân bản: ${snapshot.label}`,
+        ),
+      ],
+      cursor: 0,
+      layers,
+      groups,
+      activeLayerId: snapshot.activeLayerId,
+    };
+    setPending((prev) => [...prev, copy]);
+    setActiveKey(copy.key);
+  }, []);
 
   const setLayers = useCallback((key: string, overlays: OverlayLayer[]) => {
     setPending((prev) =>
@@ -682,6 +803,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
       lastModified: item.file.lastModified,
       size: item.file.size,
       blob: item.file,
+      original: item.original,
       updatedAt: Date.now(),
       layersJson,
       groupsJson,
@@ -743,11 +865,14 @@ export function FilesProvider({ children }: { children: ReactNode }) {
         undoPending,
         redoPending,
         jumpTo,
+        truncateHistory,
+        duplicateAt,
         clearPending,
         setLayers,
         setGroups,
         setActiveLayerId,
         setMask,
+        replaceLayer,
         flush,
         detachPending,
         restorePending,

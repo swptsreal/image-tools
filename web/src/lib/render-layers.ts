@@ -127,6 +127,9 @@ async function drawOverlay(
   if (overlay.hidden) return;
   ctx.save();
   ctx.globalAlpha = Number(overlay.opacity ?? 1);
+  const blend = String(overlay.blendMode ?? "normal");
+  ctx.globalCompositeOperation =
+    blend === "normal" ? "source-over" : (blend as GlobalCompositeOperation);
   orient(ctx, overlay, scale);
 
   if (overlay.type === "text") {
@@ -148,6 +151,12 @@ async function drawOverlay(
       ctx.shadowOffsetY = fontSize * 0.05;
     }
     box.lines.forEach((line, index) => {
+      if (overlay.outline) {
+        ctx.strokeStyle = String(overlay.outline);
+        ctx.lineWidth = Math.max(1, Number(overlay.outlineWidth ?? 2) * scale);
+        ctx.lineJoin = "round";
+        ctx.strokeText(line, x, y + index * fontSize * LINE);
+      }
       ctx.fillText(line, x, y + index * fontSize * LINE);
     });
     ctx.restore();
@@ -160,6 +169,11 @@ async function drawOverlay(
     const w = Number(overlay.width ?? 0) * scale;
     const h = Number(overlay.height ?? 0) * scale;
     const radius = Math.min(Number(overlay.radius ?? 0) * scale, w / 2, h / 2);
+    if (overlay.shadow) {
+      ctx.shadowColor = String(overlay.shadowColor ?? "rgba(0,0,0,0.45)");
+      ctx.shadowBlur = Number(overlay.shadowBlur ?? 18) * scale;
+      ctx.shadowOffsetY = Number(overlay.shadowOffsetY ?? 8) * scale;
+    }
     ctx.beginPath();
     if (overlay.shape === "rect") {
       if (radius > 0) ctx.roundRect(x, y, w, h, radius);
@@ -218,21 +232,70 @@ async function drawOverlay(
     return;
   }
 
-  if (overlay.type === "logo" || overlay.type === "sticker") {
+  if (
+    overlay.type === "logo" ||
+    overlay.type === "sticker" ||
+    overlay.type === "image"
+  ) {
     const url = String(overlay.url ?? "");
     if (url) {
       const image = await loadImage(url);
-      ctx.drawImage(
-        image,
-        Number(overlay.x ?? 0),
-        Number(overlay.y ?? 0),
-        Number(overlay.width ?? 0) * scale,
-        Number(overlay.height ?? 0) * scale,
-      );
+      if (overlay.type === "image" && overlay.shadow) {
+        ctx.shadowColor = String(overlay.shadowColor ?? "rgba(0,0,0,0.45)");
+        ctx.shadowBlur = Number(overlay.shadowBlur ?? 18) * scale;
+        ctx.shadowOffsetY = Number(overlay.shadowOffsetY ?? 8) * scale;
+      }
+      const x = Number(overlay.x ?? 0);
+      const y = Number(overlay.y ?? 0);
+      const width = Number(overlay.width ?? 0) * scale;
+      const height = Number(overlay.height ?? 0) * scale;
+      ctx.drawImage(image, x, y, width, height);
+      if (overlay.type === "image" && Number(overlay.borderWidth ?? 0) > 0) {
+        ctx.shadowColor = "transparent";
+        ctx.strokeStyle = String(overlay.borderColor ?? "#ffffff");
+        ctx.lineWidth = Number(overlay.borderWidth ?? 0) * scale;
+        ctx.strokeRect(x, y, width, height);
+      }
     }
   }
 
   ctx.restore();
+}
+
+export interface LayerOverride {
+  url: string;
+  width?: number;
+  height?: number;
+}
+
+async function paintLayer(
+  ctx: CanvasRenderingContext2D,
+  layer: Layer,
+  scale: number,
+  overrides: Map<string, LayerOverride> | undefined,
+  includeBackground: boolean,
+) {
+  if (layer.type === "raster") {
+    if (!includeBackground) return;
+    const image = await rasterCanvas(layer.url, layer.maskUrl);
+    const width = image instanceof HTMLCanvasElement ? image.width : image.naturalWidth;
+    const height = image instanceof HTMLCanvasElement ? image.height : image.naturalHeight;
+    ctx.drawImage(image, 0, 0, width * scale, height * scale);
+    return;
+  }
+
+  const overlay = layer as unknown as Record<string, unknown>;
+  let source = overlay;
+  const override = overrides?.get(layer.id);
+  if (override) {
+    const image = await loadImage(override.url);
+    const width = override.width ?? Number(overlay.width ?? image.naturalWidth);
+    const height =
+      override.height ??
+      Math.max(1, Math.round((width * image.naturalHeight) / Math.max(1, image.naturalWidth)));
+    source = { ...overlay, url: override.url, width, height };
+  }
+  await drawOverlay(ctx, source, scale);
 }
 
 export async function renderLayers(
@@ -241,25 +304,51 @@ export async function renderLayers(
   groups: LayerGroup[],
   scale = 1,
   includeBackground = true,
+  overrides?: Map<string, LayerOverride>,
 ) {
-  const hiddenGroups = new Set(
-    groups.filter((group) => group.hidden).map((group) => group.id),
-  );
+  const groupById = new Map(groups.map((group) => [group.id, group]));
+  const drawnGroups = new Set<string>();
+  const items: Array<
+    { kind: "layer"; layer: Layer } | { kind: "group"; group: LayerGroup; children: Layer[] }
+  > = [];
 
   for (const layer of layers) {
-    if (layer.hidden) continue;
-    if (layer.groupId && hiddenGroups.has(layer.groupId)) continue;
+    const group = layer.groupId ? groupById.get(layer.groupId) : undefined;
+    if (!group) {
+      items.push({ kind: "layer", layer });
+      continue;
+    }
+    if (drawnGroups.has(group.id)) continue;
+    drawnGroups.add(group.id);
+    items.push({
+      kind: "group",
+      group,
+      children: layers.filter((child) => child.groupId === group.id),
+    });
+  }
 
-    if (layer.type === "raster") {
-      if (!includeBackground) continue;
-      const image = await rasterCanvas(layer.url, layer.maskUrl);
-      const width = image instanceof HTMLCanvasElement ? image.width : image.naturalWidth;
-      const height = image instanceof HTMLCanvasElement ? image.height : image.naturalHeight;
-      ctx.drawImage(image, 0, 0, width * scale, height * scale);
+  for (const item of items) {
+    if (item.kind === "layer") {
+      if (item.layer.hidden) continue;
+      await paintLayer(ctx, item.layer, scale, overrides, includeBackground);
       continue;
     }
 
-    await drawOverlay(ctx, layer as unknown as Record<string, unknown>, scale);
+    const { group, children } = item;
+    if (group.hidden) continue;
+    const offscreen = makeCanvas(ctx.canvas.width, ctx.canvas.height);
+    const octx = ctx2d(offscreen);
+    for (const child of children) {
+      if (child.hidden) continue;
+      await paintLayer(octx, child, scale, overrides, includeBackground);
+    }
+    ctx.save();
+    ctx.globalAlpha = group.opacity ?? 1;
+    const blend = String(group.blendMode ?? "normal");
+    ctx.globalCompositeOperation =
+      blend === "normal" ? "source-over" : (blend as GlobalCompositeOperation);
+    ctx.drawImage(offscreen, 0, 0);
+    ctx.restore();
   }
 }
 
@@ -296,4 +385,31 @@ export async function flattenDocument(doc: {
   const blob = await toBlob(canvas, "image/png");
   const base = doc.file.name.replace(/\.[^.]+$/, "");
   return new File([blob], `${base}-composite.png`, { type: "image/png" });
+}
+
+/** Flatten document với một layer ảnh được thay bằng file mới (preview theo layer). */
+export async function flattenDocumentWithLayer(
+  doc: {
+    layers: Layer[];
+    groups: LayerGroup[];
+    file: File;
+  },
+  layerId: string,
+  file: File,
+): Promise<File> {
+  await document.fonts.load(`700 24px ${FONT}`).catch(() => undefined);
+  const background = doc.layers.find(isBackground);
+  if (!background) throw new Error("Không tìm thấy Background.");
+  const image = await loadImage(background.url);
+  const canvas = makeCanvas(image.naturalWidth, image.naturalHeight);
+  const ctx = ctx2d(canvas);
+  const url = URL.createObjectURL(file);
+  try {
+    await renderLayers(ctx, doc.layers, doc.groups, 1, true, new Map([[layerId, { url }]]));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  const blob = await toBlob(canvas, "image/png");
+  const base = doc.file.name.replace(/\.[^.]+$/, "");
+  return new File([blob], `${base}-layer-preview.png`, { type: "image/png" });
 }

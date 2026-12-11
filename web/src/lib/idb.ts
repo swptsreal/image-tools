@@ -39,6 +39,8 @@ export interface StoredFile {
   lastModified: number;
   size: number;
   blob: Blob;
+  /** Ảnh gốc lúc thêm vào, giữ riêng để preset/cắt nhanh luôn dùng ảnh gốc. */
+  original?: Blob;
   updatedAt?: number;
   layersJson?: string;
   groupsJson?: string;

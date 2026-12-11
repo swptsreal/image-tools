@@ -2,12 +2,14 @@ import { useRef, useState } from "react";
 import { useFiles, type PendingFile } from "../files";
 import type { FilmItem } from "../components/Filmstrip";
 import QuickToolbar from "../components/QuickToolbar";
-import { isBackground } from "../lib/layers";
-import { backgroundFile, flattenDocument } from "../lib/render-layers";
+import { isBackground, isImageLayer } from "../lib/layers";
+import { backgroundFile, flattenDocument, flattenDocumentWithLayer } from "../lib/render-layers";
 import { rotateDocument, type RotateKind } from "../lib/rotate";
+import { fileFromUrl } from "../lib/data-url";
 
 /** Hàng chờ + ảnh đang chọn, dùng chung cho mọi panel client. */
-export function useActiveImage() {
+export function useActiveImage(options: { layerTarget?: boolean } = {}) {
+  const layerTarget = options.layerTarget === true;
   const {
     pending,
     active,
@@ -21,9 +23,14 @@ export function useActiveImage() {
     setGroups,
     setActiveLayerId,
     setMask,
+    replaceLayer,
     flush,
     jumpTo,
   } = useFiles();
+
+  const selectedLayer =
+    active?.layers.find((layer) => layer.id === active.activeLayerId) ?? null;
+  const targetImage = selectedLayer && isImageLayer(selectedLayer) ? selectedLayer : null;
 
   return {
     pending,
@@ -39,28 +46,40 @@ export function useActiveImage() {
     setGroups,
     setActiveLayerId,
     setMask,
+    replaceLayer,
     flush,
     jumpTo,
     targetBackground: Boolean(
       active && active.layers.find(isBackground)?.id === active.activeLayerId,
     ),
+    /** Layer ảnh đang chọn (nếu có) — tool sẽ tác động riêng layer này. */
+    targetImage,
     /** Mask alpha của Background (xoá nền non-destructive). */
     backgroundMaskUrl: active?.layers.find(isBackground)?.maskUrl,
-    /** File đầu vào theo target: Background (đã áp mask) hoặc bản tổng hợp. */
+    /** File đầu vào theo target: layer ảnh, Background (đã áp mask) hoặc bản tổng hợp. */
     async targetFile(): Promise<File | null> {
       if (!active) return null;
+      const selected = active.layers.find((layer) => layer.id === active.activeLayerId);
+      if (layerTarget && selected && isImageLayer(selected)) {
+        return fileFromUrl(selected.url, selected.name);
+      }
       const background = active.layers.find(isBackground);
       if (!background) return active.file;
       if (active.activeLayerId === background.id) return backgroundFile(active);
       return flattenDocument(active);
     },
-    /** Ghi kết quả vào Background; nếu target là composite thì ẩn layer nguồn. */
+    /** Ghi kết quả vào layer ảnh đang chọn, hoặc Background/composite. */
     commitTarget(
       file: File,
       transform?: import("../lib/layers").LayerTransform,
       label?: string,
     ) {
       if (!active) return;
+      const selected = active.layers.find((layer) => layer.id === active.activeLayerId);
+      if (layerTarget && selected && isImageLayer(selected)) {
+        void replaceLayer(active.key, selected.id, file, label ?? "Xử lý lớp ảnh");
+        return;
+      }
       const background = active.layers.find(isBackground);
       const isBackgroundTarget = background?.id === active.activeLayerId;
       replacePending(
@@ -70,6 +89,15 @@ export function useActiveImage() {
         label ?? "Xử lý ảnh",
         isBackgroundTarget ? transform : undefined,
       );
+    },
+    /** Ảnh preview toàn document khi sửa một layer ảnh. */
+    async previewTarget(file: File): Promise<File> {
+      if (!active) return file;
+      const selected = active.layers.find((layer) => layer.id === active.activeLayerId);
+      if (selected && isImageLayer(selected)) {
+        return flattenDocumentWithLayer(active, selected.id, file);
+      }
+      return file;
     },
     /** Ảnh đầu vào cho tool nhiều ảnh: áp mask + layer nếu có. */
     async pendingTargetFiles(): Promise<File[]> {

@@ -1,15 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Trash2 } from "lucide-react";
-import EditorShell from "../components/EditorShell";
-import EditorCanvas from "../components/EditorCanvas";
-import Filmstrip from "../components/Filmstrip";
-import { ctx2d, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
-import { usePreview } from "../preview-context";
-import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Trash2 } from 'lucide-react';
+import EditorShell from '../components/EditorShell';
+import EditorCanvas from '../components/EditorCanvas';
+import Filmstrip from '../components/Filmstrip';
+import { ctx2d, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
+import { usePreview } from '../preview-context';
+import {
+  ClientToolbar,
+  toFilmItems,
+  useActiveImage,
+  useFilePicker,
+} from './common';
 
 const PREVIEW_MAX = 1600;
 
-type Mode = "box" | "mosaic" | "blur";
+type Mode = 'box' | 'mosaic' | 'blur';
 
 interface Region {
   id: string;
@@ -21,16 +26,16 @@ interface Region {
 }
 
 const MODE_LABELS: Record<Mode, string> = {
-  box: "Hộp đen",
-  mosaic: "Mosaic",
-  blur: "Làm mờ",
+  box: 'Hộp đen',
+  mosaic: 'Mosaic',
+  blur: 'Làm mờ',
 };
 
 function applyRegions(
   target: CanvasRenderingContext2D,
   width: number,
   height: number,
-  regions: Region[],
+  regions: Region[]
 ) {
   for (const region of regions) {
     const x = Math.round(region.x * width);
@@ -38,13 +43,13 @@ function applyRegions(
     const w = Math.max(1, Math.round(region.w * width));
     const h = Math.max(1, Math.round(region.h * height));
 
-    if (region.mode === "box") {
-      target.fillStyle = "#000000";
+    if (region.mode === 'box') {
+      target.fillStyle = '#000000';
       target.fillRect(x, y, w, h);
       continue;
     }
 
-    if (region.mode === "mosaic") {
+    if (region.mode === 'mosaic') {
       const block = Math.max(6, Math.round(Math.min(w, h) / 22));
       const smallW = Math.max(1, Math.ceil(w / block));
       const smallH = Math.max(1, Math.ceil(h / block));
@@ -66,14 +71,14 @@ function applyRegions(
     target.filter = `blur(${radius}px)`;
     target.drawImage(target.canvas, 0, 0);
     target.restore();
-    target.filter = "none";
+    target.filter = 'none';
   }
 }
 
 export default function RedactPanel() {
-  const image = useActiveImage();
+  const image = useActiveImage({ layerTarget: true });
   const { setPreviewFile } = usePreview();
-  const [mode, setMode] = useState<Mode>("box");
+  const [mode, setMode] = useState<Mode>('box');
   const [regions, setRegions] = useState<Region[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [drawMode, setDrawMode] = useState(true);
@@ -86,7 +91,9 @@ export default function RedactPanel() {
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const urlRef = useRef<string | null>(null);
   const token = useRef(0);
-  const drag = useRef<{ startX: number; startY: number; id: string } | null>(null);
+  const drag = useRef<{ startX: number; startY: number; id: string } | null>(
+    null
+  );
   const picker = useFilePicker(image.addFiles);
 
   function clearPreview() {
@@ -109,7 +116,7 @@ export default function RedactPanel() {
     () => () => {
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     },
-    [],
+    []
   );
 
   // Vẽ outline các vùng lên canvas phủ.
@@ -124,15 +131,17 @@ export default function RedactPanel() {
       const w = region.w * canvas.width;
       const h = region.h * canvas.height;
       ctx.fillStyle =
-        region.mode === "box" ? "rgba(248,113,113,0.18)" : "rgba(91,140,255,0.14)";
+        region.mode === 'box'
+          ? 'rgba(248,113,113,0.18)'
+          : 'rgba(91,140,255,0.14)';
       ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = region.id === selected ? "#5b8cff" : "#f87171";
+      ctx.strokeStyle = region.id === selected ? '#5b8cff' : '#f87171';
       ctx.lineWidth = 2;
       ctx.setLineDash(region.id === selected ? [] : [6, 4]);
       ctx.strokeRect(x, y, w, h);
       ctx.setLineDash([]);
-      ctx.fillStyle = "#f8fafc";
-      ctx.font = "600 12px sans-serif";
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '600 12px sans-serif';
       ctx.fillText(MODE_LABELS[region.mode], x + 6, y + 16);
     }
   }, [regions, selected, previewUrl]);
@@ -156,7 +165,10 @@ export default function RedactPanel() {
           const source = await image.targetFile();
           if (!source) return;
           const bitmap = await loadBitmap(source);
-          const scale = Math.min(1, PREVIEW_MAX / Math.max(bitmap.width, bitmap.height));
+          const scale = Math.min(
+            1,
+            PREVIEW_MAX / Math.max(bitmap.width, bitmap.height)
+          );
           const width = Math.max(1, Math.round(bitmap.width * scale));
           const height = Math.max(1, Math.round(bitmap.height * scale));
           const canvas = makeCanvas(width, height);
@@ -164,7 +176,7 @@ export default function RedactPanel() {
           ctx.drawImage(bitmap, 0, 0, width, height);
           bitmap.close();
           applyRegions(ctx, width, height, regions);
-          const blob = await toBlob(canvas, "image/png");
+          const blob = await toBlob(canvas, 'image/png');
           if (token.current !== current) return;
           if (urlRef.current) URL.revokeObjectURL(urlRef.current);
           const url = URL.createObjectURL(blob);
@@ -174,7 +186,9 @@ export default function RedactPanel() {
           setError(null);
         } catch (err) {
           if (token.current === current) {
-            setError(err instanceof Error ? err.message : "Không tạo được preview.");
+            setError(
+              err instanceof Error ? err.message : 'Không tạo được preview.'
+            );
           }
         } finally {
           if (token.current === current) setBusy(false);
@@ -222,8 +236,8 @@ export default function RedactPanel() {
               w: Math.max(0.005, Math.abs(point.x - start.startX)),
               h: Math.max(0.005, Math.abs(point.y - start.startY)),
             }
-          : region,
-      ),
+          : region
+      )
     );
   }
 
@@ -250,19 +264,19 @@ export default function RedactPanel() {
       ctx.drawImage(bitmap, 0, 0);
       bitmap.close();
       applyRegions(ctx, canvas.width, canvas.height, regions);
-      const blob = await toBlob(canvas, "image/png");
-      const base = image.active.file.name.replace(/\.[^.]+$/, "");
+      const blob = await toBlob(canvas, 'image/png');
+      const base = image.active.file.name.replace(/\.[^.]+$/, '');
       const file = new File([blob], `${base}-redacted.png`, {
-        type: "image/png",
+        type: 'image/png',
         lastModified: Date.now(),
       });
-      image.commitTarget(file, undefined, "Che thông tin");
+      image.commitTarget(file, undefined, 'Che thông tin');
       setRegions([]);
       setSelected(null);
       setApplied(true);
       clearPreview();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không che được ảnh.");
+      setError(err instanceof Error ? err.message : 'Không che được ảnh.');
     } finally {
       setBusy(false);
     }
@@ -273,11 +287,11 @@ export default function RedactPanel() {
       previewBlob
         ? new File(
             [previewBlob],
-            `${image.active?.file.name.replace(/\.[^.]+$/, "") ?? "image"}-redacted-preview.png`,
-            { type: "image/png" },
+            `${image.active?.file.name.replace(/\.[^.]+$/, '') ?? 'image'}-redacted-preview.png`,
+            { type: 'image/png' }
           )
         : null,
-    [previewBlob, image.active?.file.name],
+    [previewBlob, image.active?.file.name]
   );
 
   useEffect(() => {
@@ -290,15 +304,20 @@ export default function RedactPanel() {
       toolbar={<ClientToolbar />}
       canvas={
         <EditorCanvas
-src={previewUrl ?? image.active?.url ?? null}
-          maskSrc={image.backgroundMaskUrl}
-          alt={image.active?.file.name ?? ""}
+          src={
+            previewUrl ?? image.targetImage?.url ?? image.active?.url ?? null
+          }
+          maskSrc={image.targetImage ? undefined : image.backgroundMaskUrl}
+          alt={image.active?.file.name ?? ''}
           onDropFiles={image.addFiles}
           onPick={picker.open}
-          showDocumentOverlay={image.targetBackground}
+          showDocumentOverlay={!image.targetImage && image.targetBackground}
           onImageSize={(next) => {
             const canvas = overlayRef.current;
-            if (canvas && (canvas.width !== next.w || canvas.height !== next.h)) {
+            if (
+              canvas &&
+              (canvas.width !== next.w || canvas.height !== next.h)
+            ) {
               canvas.width = next.w;
               canvas.height = next.h;
               const ctx = ctx2d(canvas);
@@ -310,9 +329,9 @@ src={previewUrl ?? image.active?.url ?? null}
             ref={overlayRef}
             className="canvas-layer"
             style={{
-              cursor: drawMode ? "crosshair" : "inherit",
-              pointerEvents: drawMode ? "auto" : "none",
-              touchAction: "none",
+              cursor: drawMode ? 'crosshair' : 'inherit',
+              pointerEvents: drawMode ? 'auto' : 'none',
+              touchAction: 'none',
             }}
             onPointerDown={onDown}
             onPointerMove={onMove}
@@ -343,19 +362,20 @@ src={previewUrl ?? image.active?.url ?? null}
           <div className="inspector-head">
             <div className="inspector-title">Che thông tin</div>
             <div className="inspector-sub">
-              Kéo để che mặt, biển số, số điện thoại… bằng hộp đen, mosaic hoặc làm mờ.
+              Kéo để che mặt, biển số, số điện thoại… bằng hộp đen, mosaic hoặc
+              làm mờ.
             </div>
           </div>
 
           <div className="inspector-body">
             <div className="field">
               <label>Kiểu che</label>
-              <div style={{ display: "flex", gap: 6 }}>
+              <div style={{ display: 'flex', gap: 6 }}>
                 {(Object.keys(MODE_LABELS) as Mode[]).map((item) => (
                   <button
                     key={item}
                     type="button"
-                    className={`btn btn-sm${mode === item ? " btn-primary" : " btn-ghost"}`}
+                    className={`btn btn-sm${mode === item ? ' btn-primary' : ' btn-ghost'}`}
                     onClick={() => setMode(item)}
                   >
                     {MODE_LABELS[item]}
@@ -372,7 +392,7 @@ src={previewUrl ?? image.active?.url ?? null}
               />
               <span>
                 Chế độ vẽ
-                <span className="hint" style={{ display: "block" }}>
+                <span className="hint" style={{ display: 'block' }}>
                   Tắt để kéo/pan ảnh. Bật để tạo vùng che.
                 </span>
               </span>
@@ -381,9 +401,15 @@ src={previewUrl ?? image.active?.url ?? null}
             {regions.length > 0 && (
               <div className="field">
                 <label>Vùng đã chọn ({regions.length})</label>
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <div
+                  style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+                >
                   {regions.map((region, index) => (
-                    <div key={region.id} className="list-row" style={{ padding: "6px 8px" }}>
+                    <div
+                      key={region.id}
+                      className="list-row"
+                      style={{ padding: '6px 8px' }}
+                    >
                       <span className="grow">
                         #{index + 1} · {MODE_LABELS[region.mode]}
                       </span>
@@ -413,11 +439,10 @@ src={previewUrl ?? image.active?.url ?? null}
                 Xoá tất cả vùng
               </button>
             )}
-            {applied && <div className="notice">Đã áp dụng lên ảnh đang chọn.</div>}
+            {applied && (
+              <div className="notice">Đã áp dụng lên ảnh đang chọn.</div>
+            )}
             {error && <div className="notice error">{error}</div>}
-            <div className="notice">
-              Chạy trên máy — ảnh không rời trình duyệt. Kiểm tra kỹ trước khi chia sẻ.
-            </div>
           </div>
 
           <div className="inspector-actions">
@@ -427,7 +452,7 @@ src={previewUrl ?? image.active?.url ?? null}
               onClick={() => void apply()}
               disabled={busy || regions.length === 0}
             >
-              {busy ? "Đang xử lý…" : "Che thông tin"}
+              {busy ? 'Đang xử lý…' : 'Che thông tin'}
             </button>
             {picker.input}
           </div>

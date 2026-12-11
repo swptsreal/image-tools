@@ -1,4 +1,4 @@
-// Preset pipeline một chạm: ảnh thẻ + web nhẹ.
+// Ảnh thẻ có 2 tab; Cắt nhanh luôn dựng từ ảnh gốc, không cộng dồn.
 import { chromium } from "playwright";
 
 const BASE = process.env.BASE_URL ?? "https://image-tools.sonpt.dev";
@@ -48,8 +48,8 @@ async function seed(page) {
       const tx = db.transaction("pending", "readwrite");
       tx.objectStore("pending").clear();
       tx.objectStore("pending").put({
-        key: "pipeline-test",
-        name: "pipeline.png",
+        key: "id-photo-test",
+        name: "id-photo.png",
         type: "image/png",
         lastModified: Date.now(),
         size: blob.size,
@@ -86,7 +86,6 @@ async function state(page) {
       w: bitmap.width,
       h: bitmap.height,
       size: record.size,
-      type: record.type,
       name: record.name,
       labels: (record.history ?? []).map((entry) => entry.label),
     };
@@ -98,31 +97,50 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.on("pageerror", (err) => console.log("PAGEERROR", err.message.slice(0, 160)));
 
 await seed(page);
-await page.goto(`${BASE}/pipeline`, { waitUntil: "domcontentloaded" });
+await page.goto(`${BASE}/id-photo`, { waitUntil: "domcontentloaded" });
 await page.waitForSelector(".canvas-shell");
-await page.waitForTimeout(1800);
+await page.waitForTimeout(1400);
+
+const tabs = await page.locator(".seg-tabs .seg-tab").allTextContents();
+log("Hai tab trong ảnh thẻ", tabs.join(",") === "Cắt AI,Cắt nhanh", tabs.join(","));
+log("Tab AI có control", (await page.locator("#c-size").count()) === 1);
+
+await page.getByRole("tab", { name: "Cắt nhanh" }).click();
+await page.waitForTimeout(500);
+log(
+  "Tab cắt nhanh thay control AI",
+  (await page.locator("#c-size").count()) === 0 &&
+    (await page.getByRole("button", { name: /Ảnh thẻ 3×4/i }).count()) === 1,
+);
 
 await page.getByRole("button", { name: /Ảnh thẻ 3×4/i }).click();
 await page.waitForTimeout(2200);
-const card = await state(page);
-log(
-  "Ảnh thẻ 3×4",
-  card.w === 354 && card.h === 472 && card.type === "image/jpeg",
-  `${card.w}×${card.h} ${card.type} ${Math.round(card.size / 1024)}KB`,
-);
-log(
-  "History ghi preset",
-  card.labels.includes("Ảnh thẻ 3×4"),
-  card.labels.slice(-2).join(" | "),
-);
+const first = await state(page);
+log("Cắt nhanh 3×4", first.w === 354 && first.h === 472, `${first.w}×${first.h}`);
 
+// Web nhẹ phải dựng từ ảnh gốc 1200×800, không phải từ ảnh 354×472 vừa tạo.
+// Reload để chắc ảnh gốc cũng được lưu qua F5.
+await page.reload({ waitUntil: "domcontentloaded" });
+await page.waitForSelector(".canvas-shell");
+await page.waitForTimeout(2000);
+await page.getByRole("tab", { name: "Cắt nhanh" }).click();
+await page.waitForTimeout(400);
 await page.getByRole("button", { name: /Web nhẹ/i }).click();
 await page.waitForTimeout(2600);
 const web = await state(page);
 log(
-  "Web nhẹ ≤ 200KB",
-  web.size <= 230 * 1024 && web.w <= 1600 && web.h <= 1600,
-  `${web.w}×${web.h} ${Math.round(web.size / 1024)}KB ${web.name}`,
+  "Đổi size vẫn dùng ảnh gốc",
+  web.w > 800 && web.h > 500 && web.w !== 354,
+  `${web.w}×${web.h} ${Math.round(web.size / 1024)}KB`,
+);
+
+await page.getByRole("button", { name: /Ảnh thẻ 3×4/i }).click();
+await page.waitForTimeout(2200);
+const again = await state(page);
+log(
+  "Quay lại 3×4 vẫn đúng",
+  again.w === 354 && again.h === 472 && again.labels.includes("Ảnh thẻ 3×4"),
+  `${again.w}×${again.h}`,
 );
 
 await browser.close();

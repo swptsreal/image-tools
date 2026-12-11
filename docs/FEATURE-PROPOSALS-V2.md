@@ -232,9 +232,14 @@ Hướng B/C để mở sau khi nền tảng ổn định.
 
 ### v2.2 — Chuyên sâu có kiểm soát (3–4 tuần)
 
+- Layer nâng cao: rename, multi-select, blend mode, layer style.
+- **Right-click context menu** cho filmstrip, canvas, layer, group, history.
+- Tool client xử lý đúng layer đang chọn (compose preview theo document).
 - Straighten + perspective.
 - Histogram, color picker/palette, QR.
 - Collage templates, batch preset, smart crop.
+
+Chi tiết: [`V2.2-PROPOSALS.md`](V2.2-PROPOSALS.md).
 
 ### v3 — Photo Pro
 

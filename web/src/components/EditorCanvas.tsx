@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Maximize2, Minus, Plus } from "lucide-react";
 import { getCachedImage, loadImage } from "../lib/image-cache";
 import { useShortcuts } from "../shortcuts-context";
+import { useFiles } from "../files";
 import DocumentOverlay from "./DocumentOverlay";
 
 interface Props {
@@ -13,6 +14,8 @@ interface Props {
   overlaySrc?: string | null;
   processing?: boolean;
   onDropFiles?: (files: FileList) => void;
+  /** Nhận key ảnh kéo từ filmstrip vào canvas. */
+  onDropFilmKey?: (key: string) => void;
   onPick?: () => void;
   /** Báo kích thước ảnh thật để panel vẽ lớp phủ đúng toạ độ. */
   onImageSize?: (size: { w: number; h: number }) => void;
@@ -36,6 +39,7 @@ export default function EditorCanvas({
   overlaySrc,
   processing = false,
   onDropFiles,
+  onDropFilmKey,
   onPick,
   onImageSize,
   children,
@@ -45,6 +49,7 @@ export default function EditorCanvas({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
+  const { active } = useFiles();
 
   const [scale, setScale] = useState(1);
   const [pos, setPos] = useState({ x: 0, y: 0 });
@@ -231,6 +236,11 @@ export default function EditorCanvas({
       onDrop={(e) => {
         e.preventDefault();
         setOver(false);
+        const filmKey = e.dataTransfer.getData("application/x-film-key");
+        if (filmKey && onDropFilmKey) {
+          onDropFilmKey(filmKey);
+          return;
+        }
         if (onDropFiles && e.dataTransfer.files.length > 0) onDropFiles(e.dataTransfer.files);
       }}
     >
@@ -244,7 +254,9 @@ export default function EditorCanvas({
         >
           {overlaySrc && <canvas className="canvas-overlay" ref={overlayRef} />}
           <canvas ref={canvasRef} aria-label={alt ?? "Ảnh đang chỉnh sửa"} />
-          {showDocumentOverlay && <DocumentOverlay />}
+          {showDocumentOverlay && (
+            <DocumentOverlay includeBackground={Boolean(active && src === active.url)} />
+          )}
           {children}
         </div>
       </div>
