@@ -690,6 +690,47 @@ limit      20/20 → 429 DAILY_LIMIT_REACHED
 **Bug đã phát hiện và sửa khi test thật:** Images binding `output()` cần **MIME type**
 (`image/png`), không phải đuôi file (`png`) — trước đó trả `9432 invalid output format`.
 
-**Còn lại (M2):** watermark, alt-text bằng Workers AI, ảnh thẻ DPI 300, nâng giới hạn.
+### P2.1 + P2.2 — đã xong
+
+| Tool | Cơ chế | Kết quả test thật |
+| --- | --- | --- |
+| Tăng độ nét AI | `fit.upscale=generate` (ESRGAN) | 64×64 → 128×128 |
+| Xoay & lật | `rotate`, `flip` | OK |
+| Cắt viền trắng | `trim={mode:color}` | OK |
+| Chỉnh màu & độ nét | `brightness/contrast/saturation/gamma/sharpen` | OK |
+| Đóng dấu chữ | `IMAGES.text()` + `.draw()` | OK, tiếng Việt có dấu |
+| Ảnh thẻ | `segment` + `gravity=face` + `zoom` + khổ in PDF | 354×472 |
+| Ảnh sản phẩm | `segment` + `background` + `fit=pad` | 1000×1000 |
+| Ảnh → PDF | `pdf-lib` ở trình duyệt | 0 transformation |
+
+**Ba điều học được khi làm thật:**
+
+1. `.output()` cần **MIME** (`image/png`), không phải đuôi file.
+2. `.text()` **bắt buộc có `font`** — thiếu thì lỗi `missing field font`. Đã host `BeVietnamPro-Regular.ttf` cùng domain.
+3. **Upscale không cần Container** — `upscale=generate` là tham số của `fit`, tính như một transformation thường.
+
+### P2.3 — chốt và triển khai
+
+| # | Quyết định | Kết quả |
+| --- | --- | --- |
+| 1 | Hạn mức 3 tầng | **100/ngày** + chặn tháng **4.500** + **20/ngày mỗi IP** — đã test cả 3 ngưỡng trả 429 đúng `reason` |
+| 2 | Xoá vật thể | Inpaint **theo vùng crop**, giữ nguyên độ phân giải gốc (test 320×240 → 320×240) |
+| 3 | Minh bạch | Dòng "gửi tới Cloudflare Images" trên mọi tool server + trang `/privacy` |
+| 4 | Alt-text | **Bỏ** |
+| 5 | Watermark logo | Thêm tool client, ghép canvas, xuất ZIP khi nhiều ảnh |
+| 6 | Làm mờ chữ | Mở rộng face-blur: OCR → blur từng từ (test: 2 vùng chữ) |
+| 7 | Theo dõi lỗi | `POST /api/report` → `console.error` → Workers Logs |
+| 8 | Giấy phép | `THIRD_PARTY_NOTICES.md` + `/licenses` + `fonts/OFL.txt` |
+
+**Bug thật phát hiện trong vòng này:**
+
+1. Watermark logo **ghi đè file trùng tên** trong ZIP → đã thêm `uniqueName`.
+2. Tesseract v7 **không trả `data.words`** mặc định → phải truyền `{ blocks: true, tsv: true }` và có fallback parse TSV.
+3. Nút "Phát hiện khuôn mặt" đổi tên làm test cũ fail → đã cập nhật.
+4. **Inpaint lấp ra texture lạ**: mask bị cắt theo bbox của nét tô thay vì cùng khung với ảnh, nên mask phủ 98% thay vì ~35% — model xoá cả vùng. Đã sửa: mask dùng chung `boxX/boxY/boxW/boxH`. Ngoài ra mask của MI-GAN **đảo** (`0` = xoá, `255` = giữ) và model nhận **kích thước gốc**, không ép 512.
+
+**Test cuối:** `smoke-client` 5/5 · `smoke-new` 4/4 · `smoke-inpaint` PASS.
+
+**Còn lại:** không có tính năng nào bị chặn. Toàn bộ chạy trên Cloudflare + trình duyệt, chi phí $0.
 
 *Hướng dẫn chạy và deploy: `README.md`.*

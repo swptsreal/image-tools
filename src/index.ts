@@ -1,12 +1,13 @@
 import { Hono } from "hono";
 import type { Env } from "./types";
 import { cfg } from "./config";
+import type { Cfg } from "./config";
 import { resolveClientId } from "./client";
 import { detectFormat, mimeOf, readDimensions } from "./format";
 import { applyAvifLimit, buildSpec, isToolId, ToolError } from "./tools";
 import { transformImage } from "./images";
 import { deleteJobRow, getJob, insertJob, listJobs, purgeExpired, type JobRow } from "./db";
-import { consume, readUsage, refund } from "./limit";
+import { consume, dayKey, hashIp, readUsage, refund, type LimitConfig, type LimitReason } from "./limit";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -29,7 +30,7 @@ app.get("/health", async (c) => {
 
 app.get("/api/state", async (c) => {
   const cf = cfg(c.env);
-  const usage = await readUsage(c.env.DB, cf.dailyLimit);
+  const usage = await readUsage(c.env.DB, limitsOf(cf));
   return c.json({
     public: true,
     config: {
@@ -37,6 +38,7 @@ app.get("/api/state", async (c) => {
       maxUploadMb: cf.maxUploadMb,
       avifMaxDim: cf.avifMaxDim,
       dailyLimit: cf.dailyLimit,
+      perIpLimit: cf.perIpLimit,
     },
     usage,
   });
@@ -107,13 +109,17 @@ app.post("/api/jobs", async (c) => {
   const bypassKey = cf.bypassKey;
   const bypass = bypassKey.length > 0 && c.req.header("x-bypass-key") === bypassKey;
 
+  const limits = limitsOf(cf);
+  const ipHash = await hashIp(c.req.header("cf-connecting-ip") ?? "0.0.0.0", dayKey());
+
   if (!bypass) {
-    const gate = await consume(c.env.DB, cf.dailyLimit);
+    const gate = await consume(c.env.DB, ipHash, limits);
     if (!gate.ok) {
       return c.json(
         {
-          error: "DAILY_LIMIT_REACHED",
-          message: `Đã dùng hết ${gate.usage.limit} lượt hôm nay. Lượt sẽ được đặt lại lúc 00:00 UTC.`,
+          error: "LIMIT_REACHED",
+          reason: gate.reason,
+          message: limitMessage(gate.reason, cf),
           usage: gate.usage,
         },
         429,
@@ -127,7 +133,10 @@ app.post("/api/jobs", async (c) => {
   const expiresAt = now + cf.fileTtlHours * 3_600_000;
 
   try {
-    const { spec } = buildSpec(toolRaw, params, format, dims, cf.avifMaxDim);
+    const { spec } = buildSpec(toolRaw, params, format, dims, {
+      avifMaxDim: cf.avifMaxDim,
+      watermarkFontUrl: cf.watermarkFontUrl,
+    });
     const warnings = applyAvifLimit(spec, dims, cf.avifMaxDim);
 
     const output = await transformImage(c.env, buffer, spec, cf.devPassthrough);
@@ -159,10 +168,10 @@ app.post("/api/jobs", async (c) => {
     };
     await insertJob(c.env.DB, row);
 
-    const usage = await readUsage(c.env.DB, cf.dailyLimit);
+    const usage = await readUsage(c.env.DB, limits);
     return c.json({ job: publicJob(row, warnings), usage }, 201);
   } catch (err) {
-    if (!bypass) await refund(c.env.DB);
+    if (!bypass) await refund(c.env.DB, ipHash, limits);
 
     if (err instanceof ToolError) {
       return c.json({ error: err.code, message: err.message }, err.status as 400);
@@ -228,6 +237,18 @@ app.get("/api/files/:id", async (c) => {
   return new Response(object.body, { headers });
 });
 
+app.post("/api/report", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  if (!body || typeof body !== "object") return c.json({ ok: false }, 400);
+
+  const record = body as Record<string, unknown>;
+  const tool = String(record.tool ?? "unknown").slice(0, 40);
+  const message = String(record.message ?? "").slice(0, 300);
+  if (message) console.error(`[client] ${tool}: ${message}`);
+
+  return c.json({ ok: true });
+});
+
 // ---------------------------------------------------------------- fallthrough
 
 app.all("/api/*", (c) => c.json({ error: "NOT_FOUND" }, 404));
@@ -235,6 +256,16 @@ app.all("/api/*", (c) => c.json({ error: "NOT_FOUND" }, 404));
 app.get("*", async (c) => {
   const res = await c.env.ASSETS.fetch(c.req.raw);
   if (res.status !== 404) return res;
+
+  // Chỉ trả index.html cho điều hướng. Asset thiếu (js/wasm/css) phải 404,
+  // nếu không trình duyệt sẽ nhận HTML với MIME sai.
+  const accept = c.req.header("accept") ?? "";
+  const pathname = new URL(c.req.url).pathname;
+  const looksLikeFile = /\.[a-z0-9]{1,8}$/i.test(pathname);
+  if (!accept.includes("text/html") && looksLikeFile) {
+    return c.json({ error: "NOT_FOUND" }, 404);
+  }
+
   const url = new URL(c.req.url);
   url.pathname = "/";
   return c.env.ASSETS.fetch(new Request(url.toString(), c.req.raw));
@@ -279,6 +310,20 @@ function safeJson(value: string): Record<string, unknown> {
 function fileName(row: JobRow): string {
   const ext = row.out_format === "jpeg" ? "jpg" : (row.out_format ?? "bin");
   return `${row.tool}-${row.id.slice(0, 8)}.${ext}`;
+}
+
+function limitsOf(cf: Cfg): LimitConfig {
+  return { daily: cf.dailyLimit, monthly: cf.monthlyLimit, perIp: cf.perIpLimit };
+}
+
+function limitMessage(reason: LimitReason | undefined, cf: Cfg): string {
+  if (reason === "monthly") {
+    return "Dịch vụ đã dùng hết hạn mức miễn phí của tháng này. Vui lòng quay lại vào tháng sau.";
+  }
+  if (reason === "ip") {
+    return `Bạn đã dùng hết ${cf.perIpLimit} lượt hôm nay từ địa chỉ này. Lượt được đặt lại lúc 00:00 UTC.`;
+  }
+  return `Dịch vụ đã dùng hết ${cf.dailyLimit} lượt hôm nay. Lượt được đặt lại lúc 00:00 UTC.`;
 }
 
 export default {

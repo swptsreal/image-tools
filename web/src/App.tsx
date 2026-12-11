@@ -1,13 +1,44 @@
 import { useCallback, useEffect, useState } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, type AppState } from "./api";
 import { StateContext } from "./state";
 import { FilesProvider } from "./files";
-import { TOOLS } from "./tools";
+import { PreviewProvider } from "./preview-context";
+import { ShortcutsProvider } from "./shortcuts-context";
+import { ToolModeProvider } from "./tool-mode-context";
+import { EditorProvider, useEditor } from "./editor-context";
+import { DEFAULT_TOOL_ID, TOOLS, toolByPath } from "./tools";
 import Layout from "./components/Layout";
 import Home from "./pages/Home";
-import ToolPage from "./pages/ToolPage";
+import EditorPage from "./pages/EditorPage";
 import History from "./pages/History";
+import PrivacyPage from "./pages/PrivacyPage";
+import LicensesPage from "./pages/LicensesPage";
+import ClientPanel from "./panels/PanelSwitch";
+
+/** Toàn bộ công cụ sống trong một editor duy nhất. */
+function EditorRoute() {
+  const { toolId } = useEditor();
+  const tool = TOOLS.find((item) => item.id === toolId) ?? TOOLS.find((item) => item.id === DEFAULT_TOOL_ID) ?? TOOLS[0]!;
+
+  if (tool.clientPage) return <ClientPanel id={tool.clientPage} />;
+  return <EditorPage />;
+}
+
+/** Link cũ (/compress-image, /ocr…) → mở editor với đúng công cụ. */
+function LegacyRoute() {
+  const { openTool } = useEditor();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const tool = toolByPath(location.pathname);
+
+  useEffect(() => {
+    if (tool) openTool(tool.id);
+    else navigate("/", { replace: true });
+  }, [tool, openTool, navigate]);
+
+  return <div className="empty">Đang mở editor…</div>;
+}
 
 export default function App() {
   const [state, setState] = useState<AppState | null>(null);
@@ -53,18 +84,26 @@ export default function App() {
 
   return (
     <StateContext.Provider value={{ state, refresh: load, applyUsage }}>
-      <FilesProvider>
-        <Routes>
-          <Route element={<Layout />}>
-            <Route index element={<Home />} />
-            {TOOLS.map((tool) => (
-              <Route key={tool.id} path={tool.path} element={<ToolPage tool={tool} />} />
-            ))}
-            <Route path="/history" element={<History />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Route>
-        </Routes>
-      </FilesProvider>
+      <EditorProvider>
+        <FilesProvider>
+          <PreviewProvider>
+            <ShortcutsProvider>
+              <ToolModeProvider>
+                <Routes>
+                  <Route element={<Layout />}>
+                    <Route index element={<Home />} />
+                    <Route path="/editor" element={<EditorRoute />} />
+                    <Route path="/history" element={<History />} />
+                    <Route path="/privacy" element={<PrivacyPage />} />
+                    <Route path="/licenses" element={<LicensesPage />} />
+                    <Route path="*" element={<LegacyRoute />} />
+                  </Route>
+                </Routes>
+              </ToolModeProvider>
+            </ShortcutsProvider>
+          </PreviewProvider>
+        </FilesProvider>
+      </EditorProvider>
     </StateContext.Provider>
   );
 }

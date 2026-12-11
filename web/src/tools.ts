@@ -27,8 +27,37 @@ export type Control =
       step: number;
       default: number;
       suffix?: string;
+      decimals?: number;
     }
+  | {
+      kind: "text";
+      name: string;
+      label: string;
+      default: string;
+      placeholder?: string;
+      maxLength?: number;
+      hint?: string;
+    }
+  | { kind: "color"; name: string; label: string; default: string }
   | { kind: "toggle"; name: string; label: string; default: boolean; hint?: string };
+
+export type ToolGroup = "basic" | "ai" | "special" | "docs" | "utils";
+
+export type ClientPageId =
+  | "pdf"
+  | "icon"
+  | "grid"
+  | "collage"
+  | "ocr"
+  | "face-blur"
+  | "inpaint"
+  | "target-kb"
+  | "adjust"
+  | "redact"
+  | "canvas"
+  | "crop"
+  | "compose"
+  | "pipeline";
 
 export interface ToolDef {
   id: string;
@@ -37,10 +66,38 @@ export interface ToolDef {
   short: string;
   blurb: string;
   accept: string;
+  group: ToolGroup;
   controls: Control[];
   badge?: string;
   note?: string;
+  /** Tool chạy hoàn toàn ở trình duyệt, không gọi API. */
+  clientPage?: ClientPageId;
 }
+
+export const GROUP_LABELS: Record<ToolGroup, string> = {
+  basic: "Xử lý ảnh",
+  ai: "AI",
+  special: "Chuyên dụng",
+  docs: "Tài liệu",
+  utils: "Tiện ích",
+};
+
+export const GROUP_ORDER: ToolGroup[] = ["basic", "ai", "special", "docs", "utils"];
+
+/** 7–8 tool nhanh nằm ở toolbar ngang, không lặp lại ở rail dọc. */
+export const QUICK_TOOL_IDS = [
+  "compress",
+  "target-kb",
+  "convert",
+  "resize",
+  "crop",
+  "rotate",
+  "trim",
+  "adjust",
+];
+
+/** Công cụ mở mặc định khi chưa có lựa chọn trước đó. */
+export const DEFAULT_TOOL_ID = "edit";
 
 export const TOOLS: ToolDef[] = [
   {
@@ -50,6 +107,7 @@ export const TOOLS: ToolDef[] = [
     short: "Nén",
     blurb: "Giảm dung lượng, giữ độ nét. Chọn mức nén phù hợp với mục đích sử dụng.",
     accept: "image/*",
+    group: "basic",
     controls: [
       {
         kind: "select",
@@ -78,12 +136,25 @@ export const TOOLS: ToolDef[] = [
     note: "Metadata (EXIF/GPS) luôn bị loại bỏ khi nén lại.",
   },
   {
+    id: "target-kb",
+    path: "/compress-to-size",
+    title: "Nén theo KB",
+    short: "Nén KB",
+    blurb: "Đặt dung lượng mục tiêu (ví dụ 200 KB) và nén ngay trên trình duyệt.",
+    accept: "image/*",
+    group: "basic",
+    clientPage: "target-kb",
+    controls: [],
+    note: "Chạy hoàn toàn trong trình duyệt — không gửi ảnh, không tốn lượt.",
+  },
+  {
     id: "convert",
     path: "/convert-image",
     title: "Đổi định dạng",
     short: "Chuyển đổi",
     blurb: "Chuyển giữa JPG, PNG, WebP, AVIF. Ảnh HEIC từ iPhone được hỗ trợ.",
     accept: "image/*,.heic,.heif",
+    group: "basic",
     controls: [
       {
         kind: "select",
@@ -97,8 +168,112 @@ export const TOOLS: ToolDef[] = [
           { value: "avif", label: "AVIF (≤ 1200px)" },
         ],
       },
-      { kind: "toggle", name: "keepExif", label: "Giữ metadata EXIF", default: false, hint: "Bao gồm cả vị trí GPS — chỉ bật khi thực sự cần." },
+      {
+        kind: "toggle",
+        name: "keepExif",
+        label: "Giữ metadata EXIF",
+        default: false,
+        hint: "Bao gồm cả vị trí GPS — chỉ bật khi thực sự cần.",
+      },
     ],
+  },
+  {
+    id: "resize",
+    path: "/resize-image",
+    title: "Thay đổi kích thước",
+    short: "Resize",
+    blurb: "Nhập chiều rộng hoặc chiều cao. Để trống một ô để giữ đúng tỷ lệ.",
+    accept: "image/*",
+    group: "basic",
+    controls: [
+      { kind: "number", name: "width", label: "Chiều rộng", min: 1, max: 12000, default: 0, suffix: "px", placeholder: "Tự động" },
+      { kind: "number", name: "height", label: "Chiều cao", min: 1, max: 12000, default: 0, suffix: "px", placeholder: "Tự động" },
+      {
+        kind: "select",
+        name: "fit",
+        label: "Cách xử lý",
+        default: "scale-down",
+        options: [
+          { value: "scale-down", label: "Thu nhỏ, giữ tỷ lệ" },
+          { value: "contain", label: "Vừa khung, giữ tỷ lệ" },
+          { value: "cover", label: "Lấp đầy khung (cắt bớt)" },
+          { value: "pad", label: "Vừa khung, thêm nền" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "crop",
+    path: "/crop-image",
+    title: "Cắt ảnh",
+    short: "Crop",
+    blurb: "Kéo khung crop tự do, chọn tỉ lệ, xem kích thước thật ngay trên ảnh.",
+    accept: "image/*",
+    group: "basic",
+    clientPage: "crop",
+    controls: [],
+    note: "Crop chạy hoàn toàn trên trình duyệt — 0 lượt, giữ đúng vùng đã kéo.",
+  },
+  {
+    id: "rotate",
+    path: "/rotate-image",
+    title: "Xoay & lật",
+    short: "Xoay/Lật",
+    blurb: "Xoay 90/180/270 độ và lật ngang hoặc dọc.",
+    accept: "image/*",
+    group: "basic",
+    controls: [
+      {
+        kind: "select",
+        name: "rotate",
+        label: "Xoay",
+        default: "0",
+        options: [
+          { value: "0", label: "Không xoay" },
+          { value: "90", label: "90° theo chiều kim đồng hồ" },
+          { value: "180", label: "180°" },
+          { value: "270", label: "270°" },
+        ],
+      },
+      {
+        kind: "select",
+        name: "flip",
+        label: "Lật",
+        default: "none",
+        options: [
+          { value: "none", label: "Không lật" },
+          { value: "h", label: "Ngang (trái ↔ phải)" },
+          { value: "v", label: "Dọc (trên ↕ dưới)" },
+          { value: "hv", label: "Cả hai" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "trim",
+    path: "/trim-image",
+    title: "Cắt viền trắng",
+    short: "Cắt viền",
+    blurb: "Tự động bỏ viền trắng/đồng màu quanh ảnh — hợp ảnh scan, ảnh sản phẩm.",
+    accept: "image/*",
+    group: "basic",
+    controls: [
+      { kind: "range", name: "tolerance", label: "Độ nhạy màu viền", min: 0, max: 60, step: 1, default: 12 },
+      { kind: "range", name: "keep", label: "Giữ lại viền", min: 0, max: 20, step: 1, default: 0, suffix: "px" },
+    ],
+    note: "Độ nhạy cao hơn sẽ cắt mạnh hơn, nhưng có thể ăn vào vùng gần giống màu viền.",
+  },
+  {
+    id: "adjust",
+    path: "/adjust-image",
+    title: "Chỉnh màu & filter",
+    short: "Chỉnh màu",
+    blurb: "Kéo slider sáng, tương phản, bão hoà, nhiệt độ và filter — xem ngay trên ảnh.",
+    accept: "image/*",
+    group: "basic",
+    clientPage: "adjust",
+    controls: [],
+    note: "Chạy trên trình duyệt, 0 lượt. Preview giảm còn 1400px, bản áp dụng giữ full độ phân giải.",
   },
   {
     id: "remove-bg",
@@ -107,6 +282,7 @@ export const TOOLS: ToolDef[] = [
     short: "Xoá nền",
     blurb: "Tách chủ thể khỏi nền bằng AI. Xuất PNG trong suốt hoặc thay nền màu.",
     accept: "image/*",
+    group: "ai",
     badge: "AI",
     controls: [
       {
@@ -126,54 +302,224 @@ export const TOOLS: ToolDef[] = [
     note: "Kết quả tốt nhất với ảnh có chủ thể rõ ràng, tương phản với nền.",
   },
   {
-    id: "resize",
-    path: "/resize-image",
-    title: "Thay đổi kích thước",
-    short: "Resize",
-    blurb: "Nhập chiều rộng hoặc chiều cao. Để trống một ô để giữ đúng tỷ lệ.",
+    id: "upscale",
+    path: "/upscale",
+    title: "Tăng độ nét (AI)",
+    short: "Upscale",
+    blurb: "Phóng to 2× hoặc 4× bằng AI, khôi phục chi tiết cho ảnh nhỏ hoặc bị mờ.",
     accept: "image/*",
+    group: "ai",
+    badge: "AI",
     controls: [
-      { kind: "number", name: "width", label: "Chiều rộng", min: 1, max: 12000, default: 0, suffix: "px", placeholder: "Tự động" },
-      { kind: "number", name: "height", label: "Chiều cao", min: 1, max: 12000, default: 0, suffix: "px", placeholder: "Tự động" },
       {
         kind: "select",
-        name: "fit",
-        label: "Cách xử lý",
-        default: "scale-down",
+        name: "factor",
+        label: "Mức phóng",
+        default: "2",
         options: [
-          { value: "scale-down", label: "Thu nhỏ, giữ tỷ lệ" },
-          { value: "contain", label: "Vừa khung, giữ tỷ lệ" },
-          { value: "cover", label: "Lấp đầy khung (cắt bớt)" },
+          { value: "2", label: "2× (nhanh)" },
+          { value: "4", label: "4× (chi tiết hơn, chậm hơn)" },
         ],
       },
     ],
+    note: "Cần JPG hoặc PNG để đọc được kích thước gốc. Ảnh lớn có thể mất 10–20 giây.",
   },
   {
-    id: "crop",
-    path: "/crop-image",
-    title: "Cắt ảnh",
-    short: "Crop",
-    blurb: "Cắt theo kích thước cố định, ưu tiên khuôn mặt hoặc trung tâm.",
+    id: "id-photo",
+    path: "/id-photo",
+    title: "Ảnh thẻ",
+    short: "Ảnh thẻ",
+    blurb: "Tách nền, thay nền màu và cắt đúng khổ ảnh thẻ, kèm khổ in 10×15 cm.",
     accept: "image/*",
+    group: "special",
+    badge: "AI",
     controls: [
-      { kind: "number", name: "width", label: "Chiều rộng", min: 1, max: 12000, default: 1080, suffix: "px" },
-      { kind: "number", name: "height", label: "Chiều cao", min: 1, max: 12000, default: 1080, suffix: "px" },
       {
         kind: "select",
-        name: "gravity",
-        label: "Căn theo",
-        default: "auto",
+        name: "size",
+        label: "Khổ ảnh",
+        default: "3x4",
         options: [
-          { value: "auto", label: "Tự động (chủ thể)" },
-          { value: "face", label: "Khuôn mặt" },
-          { value: "center", label: "Trung tâm" },
-          { value: "top", label: "Phía trên" },
-          { value: "bottom", label: "Phía dưới" },
+          { value: "3x4", label: "3×4 cm (354×472 px)" },
+          { value: "4x6", label: "4×6 cm (472×709 px)" },
+          { value: "2x3", label: "2×3 cm (236×354 px)" },
+          { value: "passport", label: "Hộ chiếu (413×531 px)" },
         ],
       },
-      { kind: "range", name: "zoom", label: "Mức phóng", min: 10, max: 100, step: 5, default: 100, suffix: "%" },
+      {
+        kind: "select",
+        name: "background",
+        label: "Nền",
+        default: "white",
+        options: [
+          { value: "white", label: "Trắng" },
+          { value: "blue", label: "Xanh dương" },
+          { value: "lightblue", label: "Xanh nhạt" },
+          { value: "red", label: "Đỏ" },
+          { value: "transparent", label: "Trong suốt (PNG)" },
+        ],
+      },
+      { kind: "range", name: "zoom", label: "Căn khuôn mặt", min: 0, max: 100, step: 5, default: 40, suffix: "%" },
     ],
-    note: "Ảnh thẻ: dùng 354 × 472. Ảnh vuông mạng xã hội: 1080 × 1080.",
+    note: "Kết quả đúng kích thước pixel. Bấm «Khổ in PDF» để in 10×15 cm đúng 300 DPI.",
+  },
+  {
+    id: "product-photo",
+    path: "/product-photo",
+    title: "Ảnh sản phẩm",
+    short: "Ảnh sản phẩm",
+    blurb: "Tách nền, đưa về nền trắng và vuông 1:1 theo chuẩn sàn thương mại điện tử.",
+    accept: "image/*",
+    group: "special",
+    badge: "AI",
+    controls: [
+      {
+        kind: "select",
+        name: "platform",
+        label: "Chuẩn sàn",
+        default: "shopee",
+        options: [
+          { value: "shopee", label: "Shopee — 1000×1000" },
+          { value: "lazada", label: "Lazada — 1000×1000" },
+          { value: "tiki", label: "Tiki — 1000×1000" },
+          { value: "tiktok", label: "TikTok Shop — 1080×1080" },
+        ],
+      },
+    ],
+    note: "Ảnh được pad nền trắng, không kéo giãn sản phẩm.",
+  },
+  {
+    id: "edit",
+    path: "/edit",
+    title: "Edit",
+    short: "Edit",
+    blurb: "Chỉnh ảnh trực tiếp: chữ, logo, hình, sticker, nét vẽ, template.",
+    accept: "image/*",
+    group: "basic",
+    clientPage: "compose",
+    controls: [],
+    note: "Chạy trên trình duyệt, 0 lượt. Lớp được làm phẳng khi bấm Lưu; Undo để quay lại.",
+  },
+  {
+    id: "image-to-pdf",
+    path: "/image-to-pdf",
+    title: "Ghép ảnh thành PDF",
+    short: "Ảnh → PDF",
+    blurb: "Ghép nhiều ảnh thành một file PDF A4, mỗi ảnh một trang.",
+    accept: "image/*",
+    group: "docs",
+    clientPage: "pdf",
+    controls: [],
+    note: "Chạy hoàn toàn trong trình duyệt — không dùng lượt xử lý nào.",
+  },
+  {
+    id: "face-blur",
+    path: "/face-blur",
+    title: "Làm mờ khuôn mặt",
+    short: "Mờ khuôn mặt",
+    blurb: "Tự phát hiện và làm mờ khuôn mặt trước khi chia sẻ ảnh. Chạy trên máy bạn.",
+    accept: "image/*",
+    group: "special",
+    clientPage: "face-blur",
+    controls: [],
+    note: "Dùng MediaPipe chạy trong trình duyệt — ảnh không rời máy, không tốn lượt.",
+  },
+  {
+    id: "redact",
+    path: "/redact",
+    title: "Che thông tin",
+    short: "Che thông tin",
+    blurb: "Che mặt, biển số, số điện thoại bằng hộp đen, mosaic hoặc làm mờ.",
+    accept: "image/*",
+    group: "special",
+    clientPage: "redact",
+    controls: [],
+    note: "Kéo trực tiếp trên ảnh. Chạy trên máy — không gửi ảnh, không tốn lượt.",
+  },
+  {
+    id: "canvas",
+    path: "/canvas",
+    title: "Nền & khung",
+    short: "Nền",
+    blurb: "Thêm nền, lề, đổi tỉ lệ khung cho ảnh sản phẩm hoặc ảnh social.",
+    accept: "image/*",
+    group: "special",
+    clientPage: "canvas",
+    controls: [],
+    note: "Chạy trên máy — 0 lượt, ảnh không rời trình duyệt.",
+  },
+  {
+    id: "ocr",
+    path: "/ocr",
+    title: "Trích chữ (OCR)",
+    short: "Trích chữ",
+    blurb: "Đọc chữ trong ảnh chụp hoá đơn, giấy tờ, ảnh màn hình. Hỗ trợ tiếng Việt.",
+    accept: "image/*",
+    group: "docs",
+    clientPage: "ocr",
+    controls: [],
+    note: "Tesseract.js chạy trong trình duyệt — lần đầu tải ~10MB dữ liệu ngôn ngữ.",
+  },
+  {
+    id: "icon-export",
+    path: "/icon-export",
+    title: "Xuất ICO / BMP",
+    short: "ICO / BMP",
+    blurb: "Tạo favicon .ico nhiều kích thước hoặc ảnh .bmp từ ảnh bất kỳ.",
+    accept: "image/*",
+    group: "utils",
+    clientPage: "icon",
+    controls: [],
+    note: "Cloudflare Images không xuất được ICO/BMP nên phần này làm ở trình duyệt.",
+  },
+  {
+    id: "grid-split",
+    path: "/grid-split",
+    title: "Tách lưới",
+    short: "Tách lưới",
+    blurb: "Cắt ảnh thành lưới ô đều nhau để đăng carousel Instagram.",
+    accept: "image/*",
+    group: "utils",
+    clientPage: "grid",
+    controls: [],
+    note: "Tải về file ZIP gồm các ô đã cắt.",
+  },
+  {
+    id: "collage",
+    path: "/collage",
+    title: "Ghép ảnh",
+    short: "Ghép ảnh",
+    blurb: "Xếp nhiều ảnh thành một bức theo lưới, có khoảng cách và nền tuỳ chọn.",
+    accept: "image/*",
+    group: "utils",
+    clientPage: "collage",
+    controls: [],
+    note: "Chạy ở trình duyệt — không tốn lượt.",
+  },
+  {
+    id: "inpaint",
+    path: "/inpaint",
+    title: "Xoá vật thể",
+    short: "Xoá vật thể",
+    blurb: "Tô vùng cần xoá, AI lấp đầy bằng nội dung xung quanh.",
+    accept: "image/*",
+    group: "ai",
+    badge: "Thử nghiệm",
+    clientPage: "inpaint",
+    controls: [],
+    note: "Thử nghiệm: model MI-GAN chạy trong trình duyệt, cần tải ~27MB lần đầu.",
+  },
+  {
+    id: "pipeline",
+    path: "/pipeline",
+    title: "Quy trình nhanh",
+    short: "Quy trình",
+    blurb: "Một chạm: ảnh thẻ, ảnh sản phẩm, social, story hoặc ảnh web nhẹ.",
+    accept: "image/*",
+    group: "special",
+    clientPage: "pipeline",
+    controls: [],
+    note: "Chạy hoàn toàn trong trình duyệt — không tốn lượt, không gửi ảnh lên máy chủ.",
   },
 ];
 
@@ -187,15 +533,25 @@ export const PRESETS: { label: string; width: number; height: number }[] = [
 ];
 
 export function toolByPath(path: string): ToolDef | undefined {
-  return TOOLS.find((t) => t.path === path);
+  const alias: Record<string, string> = {
+    "/watermark": "edit",
+    "/watermark-logo": "edit",
+    "/compose": "edit",
+  };
+  const id = alias[path] ?? path;
+  return TOOLS.find((t) => t.id === id || t.path === path);
 }
 
 export function toolLabel(id: string): string {
   return TOOLS.find((t) => t.id === id)?.short ?? id;
 }
 
+export function toolsByGroup(group: ToolGroup): ToolDef[] {
+  return TOOLS.filter((tool) => tool.group === group);
+}
+
 export function defaultParams(tool: ToolDef): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const c of tool.controls) out[c.name] = c.default;
+  for (const control of tool.controls) out[control.name] = control.default;
   return out;
 }

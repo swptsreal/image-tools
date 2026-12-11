@@ -1,0 +1,316 @@
+/** Model lớp dùng chung cho mọi tool trong editor. */
+
+export interface BackgroundLayer {
+  id: string;
+  type: "raster";
+  name: string;
+  file: File;
+  url: string;
+  hidden: boolean;
+  locked: boolean;
+  groupId: null;
+  isBackground: true;
+  /** Alpha mask data URL (xoá nền non-destructive). */
+  maskUrl?: string;
+}
+
+/** Text / shape / sticker / logo / brush được lưu dạng object tự do. */
+export type OverlayLayer = Record<string, unknown> & {
+  id: string;
+  type: "text" | "shape" | "sticker" | "logo" | "brush";
+  hidden: boolean;
+  locked: boolean;
+  groupId?: string | null;
+};
+
+export type Layer = BackgroundLayer | OverlayLayer;
+
+export interface LayerGroup {
+  id: string;
+  name: string;
+  collapsed: boolean;
+  hidden: boolean;
+  locked: boolean;
+}
+
+export function isBackground(layer: Layer): layer is BackgroundLayer {
+  return layer.type === "raster";
+}
+
+export function overlayName(layer: Layer): string {
+  if (isBackground(layer)) return "Background";
+  const value = layer as Record<string, unknown>;
+  if (layer.type === "text") {
+    const text = String(value.text ?? "").split("\n")[0];
+    return text || "Chữ";
+  }
+  if (layer.type === "logo") return String(value.name ?? "Logo");
+  if (layer.type === "shape") return String(value.shape ?? "Hình");
+  if (layer.type === "sticker") return String(value.icon ?? "Sticker");
+  return "Nét vẽ";
+}
+
+export function layerTypeLabel(layer: Layer): string {
+  if (isBackground(layer)) return "Ảnh gốc";
+  if (layer.type === "text") return "Chữ";
+  if (layer.type === "logo") return "Logo";
+  if (layer.type === "shape") return "Hình";
+  if (layer.type === "sticker") return "Sticker";
+  return "Nét";
+}
+
+/** Bỏ file/url khỏi background trước khi lưu JSON. */
+export function serializeLayers(layers: Layer[]): string {
+  return JSON.stringify(
+    layers.map((layer) =>
+      isBackground(layer)
+        ? {
+            id: layer.id,
+            type: "raster",
+            name: layer.name,
+            hidden: layer.hidden,
+            locked: layer.locked,
+            groupId: null,
+            isBackground: true,
+            maskUrl: layer.maskUrl,
+          }
+        : layer,
+    ),
+  );
+}
+
+export function parseLayers(raw: string | undefined | null): OverlayLayer[] {
+  if (!raw) return [];
+  try {
+    const data = JSON.parse(raw) as Layer[];
+    return data.filter((layer): layer is OverlayLayer => !isBackground(layer));
+  } catch {
+    return [];
+  }
+}
+
+export function parseGroups(raw: string | undefined | null): LayerGroup[] {
+  if (!raw) return [];
+  try {
+    const data = JSON.parse(raw) as LayerGroup[];
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+export function parseBackgroundMask(raw: string | undefined | null): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const data = JSON.parse(raw) as { type?: string; maskUrl?: string }[];
+    const background = data.find((layer) => layer.type === "raster");
+    return background?.maskUrl;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Biến đổi toạ độ/kích thước layer khi crop, thêm khung hoặc resize. */
+export interface LayerTransform {
+  dx?: number;
+  dy?: number;
+  sx?: number;
+  sy?: number;
+  /** Xoay cả document: 90 / -90 / 180 độ. */
+  rotate?: number;
+  width?: number;
+  height?: number;
+  flipX?: boolean;
+  flipY?: boolean;
+}
+
+const FONT_STACK = '"Be Vietnam Pro", "Segoe UI", sans-serif';
+const LINE_HEIGHT = 1.24;
+let measureCtx: CanvasRenderingContext2D | null = null;
+
+function textBounds(layer: OverlayLayer) {
+  const fontSize = Number(layer.fontSize ?? 32);
+  const lines = String(layer.text ?? "").split("\n");
+  const x = Number(layer.x ?? 0);
+  const y = Number(layer.y ?? 0);
+  let width = 0;
+  try {
+    if (!measureCtx && typeof document !== "undefined") {
+      measureCtx = document.createElement("canvas").getContext("2d");
+    }
+    if (measureCtx) {
+      measureCtx.font = `${layer.italic ? "italic " : ""}${
+        layer.bold ? "700" : "400"
+      } ${fontSize}px ${FONT_STACK}`;
+      for (const line of lines) {
+        width = Math.max(width, measureCtx.measureText(line || " ").width);
+      }
+    }
+  } catch {
+    /* dùng ước lượng bên dưới */
+  }
+  if (width <= 0) {
+    width = Math.max(...lines.map((line) => line.length), 1) * fontSize * 0.56;
+  }
+  return {
+    x,
+    y,
+    w: width,
+    h: Math.max(1, lines.length) * fontSize * LINE_HEIGHT,
+  };
+}
+
+function overlayBox(layer: OverlayLayer) {
+  if (layer.type === "text") return textBounds(layer);
+  if (layer.type === "brush") {
+    const points = (layer.points ?? []) as { x: number; y: number }[];
+    if (points.length === 0) {
+      return { x: Number(layer.x ?? 0), y: Number(layer.y ?? 0), w: 0, h: 0 };
+    }
+    const pad = Number(layer.width ?? 4) / 2;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const point of points) {
+      minX = Math.min(minX, point.x);
+      minY = Math.min(minY, point.y);
+      maxX = Math.max(maxX, point.x);
+      maxY = Math.max(maxY, point.y);
+    }
+    return {
+      x: minX - pad,
+      y: minY - pad,
+      w: Math.max(1, maxX - minX + pad * 2),
+      h: Math.max(1, maxY - minY + pad * 2),
+    };
+  }
+  return {
+    x: Number(layer.x ?? 0),
+    y: Number(layer.y ?? 0),
+    w: Number(layer.width ?? 0),
+    h: Number(layer.height ?? 0),
+  };
+}
+
+export function transformLayers(layers: Layer[], t: LayerTransform): Layer[] {
+  const dx = t.dx ?? 0;
+  const dy = t.dy ?? 0;
+  const sx = t.sx ?? 1;
+  const sy = t.sy ?? 1;
+  const rotate = t.rotate ?? 0;
+  const docW = t.width ?? 0;
+  const docH = t.height ?? 0;
+  const rotating = rotate !== 0 || Boolean(t.flipX) || Boolean(t.flipY);
+
+  return layers.map((layer) => {
+    if (isBackground(layer)) return layer;
+    let next: OverlayLayer = {
+      ...layer,
+      x: Number(layer.x ?? 0) * sx + dx,
+      y: Number(layer.y ?? 0) * sy + dy,
+    };
+    if (typeof layer.width === "number") next.width = layer.width * sx;
+    if (typeof layer.height === "number") next.height = layer.height * sy;
+    if (typeof layer.fontSize === "number") {
+      next.fontSize = layer.fontSize * Math.min(sx, sy);
+    }
+    if (typeof layer.radius === "number") next.radius = layer.radius * Math.min(sx, sy);
+    if (typeof layer.strokeWidth === "number") {
+      next.strokeWidth = layer.strokeWidth * Math.min(sx, sy);
+    }
+    if (Array.isArray(layer.points)) {
+      next.points = (layer.points as { x: number; y: number }[]).map((point) => ({
+        x: point.x * sx + dx,
+        y: point.y * sy + dy,
+      }));
+    }
+
+    if (!rotating) return next;
+
+    if (next.type === "brush") {
+      next.points = ((next.points ?? []) as { x: number; y: number }[]).map((point) => {
+        let x = point.x;
+        let y = point.y;
+        if (rotate === 90) {
+          const nx = docH - y;
+          y = x;
+          x = nx;
+        } else if (rotate === -90) {
+          const ny = docW - x;
+          x = y;
+          y = ny;
+        } else if (rotate === 180) {
+          x = docW - x;
+          y = docH - y;
+        }
+        if (t.flipX) x = docW - x;
+        if (t.flipY) y = docH - y;
+        return { x, y };
+      });
+      return next;
+    }
+
+    const box = overlayBox(next);
+    const localW = box.w;
+    const localH = box.h;
+    let rotation = normalizeAngle(Number(layer.rotation ?? 0));
+    let mirror =
+      typeof layer.mirror === "boolean"
+        ? layer.mirror
+        : Boolean(layer.flipX) !== Boolean(layer.flipY);
+    let rotation90 = rotation === 90 || rotation === 270;
+    let vw = rotation90 ? localH : localW;
+    let vh = rotation90 ? localW : localH;
+    let vx = box.x + localW / 2 - vw / 2;
+    let vy = box.y + localH / 2 - vh / 2;
+
+    if (rotate === 90) {
+      const nx = docH - (vy + vh);
+      const ny = vx;
+      const nw = vh;
+      const nh = vw;
+      vx = nx;
+      vy = ny;
+      vw = nw;
+      vh = nh;
+    } else if (rotate === -90) {
+      const nx = vy;
+      const ny = docW - (vx + vw);
+      const nw = vh;
+      const nh = vw;
+      vx = nx;
+      vy = ny;
+      vw = nw;
+      vh = nh;
+    } else if (rotate === 180) {
+      vx = docW - (vx + vw);
+      vy = docH - (vy + vh);
+    }
+    if (t.flipX) {
+      vx = docW - (vx + vw);
+      rotation = normalizeAngle(-rotation);
+      mirror = !mirror;
+    }
+    if (t.flipY) {
+      vy = docH - (vy + vh);
+      rotation = normalizeAngle(180 - rotation);
+      mirror = !mirror;
+    }
+
+    if (rotate !== 0) rotation = normalizeAngle(rotation + rotate);
+    // Text/shape/logo giữ kích thước local; chỉ đặt lại tâm theo hộp visual.
+    next.x = vx + vw / 2 - localW / 2;
+    next.y = vy + vh / 2 - localH / 2;
+    next.rotation = rotation;
+    next.mirror = mirror;
+    delete next.flipX;
+    delete next.flipY;
+    return next;
+  });
+}
+
+function normalizeAngle(value: number): number {
+  const angle = value % 360;
+  return angle < 0 ? angle + 360 : angle;
+}

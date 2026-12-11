@@ -1,0 +1,305 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { Maximize2, Minus, Plus } from "lucide-react";
+import { getCachedImage, loadImage } from "../lib/image-cache";
+import { useShortcuts } from "../shortcuts-context";
+import DocumentOverlay from "./DocumentOverlay";
+
+interface Props {
+  src: string | null;
+  alt?: string;
+  /** Mask alpha áp lên ảnh nền (xoá nền non-destructive). */
+  maskSrc?: string | null;
+  overlaySrc?: string | null;
+  processing?: boolean;
+  onDropFiles?: (files: FileList) => void;
+  onPick?: () => void;
+  /** Báo kích thước ảnh thật để panel vẽ lớp phủ đúng toạ độ. */
+  onImageSize?: (size: { w: number; h: number }) => void;
+  /** Lớp phủ vẽ trong cùng khung ảnh (mask, box, grid…). */
+  children?: ReactNode;
+  /** Tắt lớp vẽ layer toàn cục khi preview đã là bản tổng hợp. */
+  showDocumentOverlay?: boolean;
+}
+
+const MIN_SCALE = 0.05;
+const MAX_SCALE = 8;
+
+function clampScale(value: number): number {
+  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
+}
+
+export default function EditorCanvas({
+  src,
+  alt,
+  maskSrc,
+  overlaySrc,
+  processing = false,
+  onDropFiles,
+  onPick,
+  onImageSize,
+  children,
+  showDocumentOverlay = true,
+}: Props) {
+  const shellRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const overlayRef = useRef<HTMLCanvasElement>(null);
+  const drag = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
+
+  const [scale, setScale] = useState(1);
+  const [pos, setPos] = useState({ x: 0, y: 0 });
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+  const [over, setOver] = useState(false);
+  // Có ảnh ngay từ khung hình đầu để không nháy màn "Chưa có ảnh"
+  // khi mở tool mới nhưng danh sách ảnh đã có sẵn.
+  const [hasImage, setHasImage] = useState(Boolean(src));
+  const autoFit = useRef(true);
+
+  const fitWith = useCallback((size: { w: number; h: number } | null) => {
+    const shell = shellRef.current;
+    if (!shell || !size) return;
+    const pad = 56;
+    const next = Math.min(
+      (shell.clientWidth - pad) / size.w,
+      (shell.clientHeight - pad) / size.h,
+      1,
+    );
+    setScale(clampScale(next));
+    setPos({ x: 0, y: 0 });
+  }, []);
+
+  const fit = useCallback(() => {
+    autoFit.current = true;
+    fitWith(natural);
+  }, [fitWith, natural]);
+
+  // Vẽ ảnh trực tiếp lên canvas. Ảnh đã decode được cache nên đổi tool
+  // vẽ ngay trong layout effect, không nháy khung trắng.
+  useLayoutEffect(() => {
+    let cancelled = false;
+
+    if (!src) {
+      setHasImage(false);
+      setNatural(null);
+      return;
+    }
+
+    setHasImage(true);
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const draw = async (image: HTMLImageElement) => {
+      if (cancelled || !image.naturalWidth) return;
+      if (canvas.width !== image.naturalWidth || canvas.height !== image.naturalHeight) {
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+      }
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(image, 0, 0);
+
+      if (maskSrc) {
+        try {
+          const mask = await loadImage(maskSrc);
+          if (cancelled) return;
+          ctx.globalCompositeOperation = "destination-in";
+          ctx.drawImage(mask, 0, 0, canvas.width, canvas.height);
+          ctx.globalCompositeOperation = "source-over";
+        } catch {
+          /* mask lỗi thì giữ ảnh gốc */
+        }
+      }
+
+      const size = { w: image.naturalWidth, h: image.naturalHeight };
+      setNatural(size);
+      onImageSize?.(size);
+      if (autoFit.current) fitWith(size);
+    };
+
+    const cached = getCachedImage(src);
+    if (cached && cached.complete && cached.naturalWidth > 0) {
+      void draw(cached);
+      return;
+    }
+
+    loadImage(src)
+      .then((image) => void draw(image))
+      .catch(() => {
+        if (!cancelled) setHasImage(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [src, maskSrc, fitWith]);
+
+  // Lớp so sánh (ảnh gốc chồng lên kết quả).
+  useEffect(() => {
+    const canvas = overlayRef.current;
+    if (!canvas || !overlaySrc || !natural) return;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const image = await loadImage(overlaySrc);
+        if (cancelled) return;
+        canvas.width = natural.w;
+        canvas.height = natural.h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(image, 0, 0, natural.w, natural.h);
+      } catch {
+        /* bỏ qua */
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [overlaySrc, natural]);
+
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!shell) return;
+    const observer = new ResizeObserver(() => {
+      if (autoFit.current) fitWith(natural);
+    });
+    observer.observe(shell);
+    return () => observer.disconnect();
+  }, [fitWith, natural]);
+
+  const zoomBy = useCallback((factor: number) => {
+    autoFit.current = false;
+    setScale((current) => clampScale(current * factor));
+  }, []);
+
+  useShortcuts(
+    "canvas",
+    [
+      { keys: "plus", label: "Phóng to", handler: () => zoomBy(1.25) },
+      { keys: "equal", label: "Phóng to", handler: () => zoomBy(1.25) },
+      { keys: "minus", label: "Thu nhỏ", handler: () => zoomBy(1 / 1.25) },
+      { keys: "0", label: "Vừa khung", handler: () => fit() },
+    ],
+    1,
+  );
+
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!shell) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      zoomBy(event.deltaY < 0 ? 1.12 : 1 / 1.12);
+    };
+    shell.addEventListener("wheel", onWheel, { passive: false });
+    return () => shell.removeEventListener("wheel", onWheel);
+  }, [zoomBy]);
+
+  return (
+    <div
+      className={`canvas-shell${over ? " over" : ""}${hasImage ? "" : " empty"}`}
+      ref={shellRef}
+      onPointerDown={(e) => {
+        if (!hasImage) return;
+        drag.current = { x: e.clientX, y: e.clientY, startX: pos.x, startY: pos.y };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        const start = drag.current;
+        if (!start) return;
+        autoFit.current = false;
+        setPos({
+          x: start.startX + (e.clientX - start.x),
+          y: start.startY + (e.clientY - start.y),
+        });
+      }}
+      onPointerUp={() => {
+        drag.current = null;
+      }}
+      onPointerLeave={() => {
+        drag.current = null;
+      }}
+      onDoubleClick={() => fit()}
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (onDropFiles) setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        if (onDropFiles && e.dataTransfer.files.length > 0) onDropFiles(e.dataTransfer.files);
+      }}
+    >
+      <div
+        className="canvas-inner"
+        style={{ opacity: hasImage ? 1 : 0, pointerEvents: hasImage ? "auto" : "none" }}
+      >
+        <div
+          className={`canvas-frame${processing ? " processing" : ""}`}
+          style={{ transform: `translate(${pos.x}px, ${pos.y}px) scale(${scale})` }}
+        >
+          {overlaySrc && <canvas className="canvas-overlay" ref={overlayRef} />}
+          <canvas ref={canvasRef} aria-label={alt ?? "Ảnh đang chỉnh sửa"} />
+          {showDocumentOverlay && <DocumentOverlay />}
+          {children}
+        </div>
+      </div>
+
+      {!hasImage && (
+        <div className="canvas-empty">
+          <div className="canvas-empty-title">Chưa có ảnh</div>
+          <div className="canvas-empty-sub">Kéo ảnh vào đây, dán bằng Ctrl/Cmd + V</div>
+          {onPick && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={onPick}
+              style={{ marginTop: 14 }}
+            >
+              Chọn ảnh
+            </button>
+          )}
+        </div>
+      )}
+
+      <div
+        className="zoom-bar"
+        onPointerDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          className="zoom-btn"
+          onClick={() => zoomBy(1 / 1.25)}
+          aria-label="Thu nhỏ"
+          title="Thu nhỏ"
+        >
+          <Minus size={14} />
+        </button>
+        <span className="zoom-value">{Math.round(scale * 100)}%</span>
+        <button
+          type="button"
+          className="zoom-btn"
+          onClick={() => zoomBy(1.25)}
+          aria-label="Phóng to"
+          title="Phóng to"
+        >
+          <Plus size={14} />
+        </button>
+        <button
+          type="button"
+          className="zoom-btn"
+          onClick={() => fit()}
+          aria-label="Vừa khung"
+          title="Vừa khung"
+        >
+          <Maximize2 size={13} />
+        </button>
+      </div>
+    </div>
+  );
+}

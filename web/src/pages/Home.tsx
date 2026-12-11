@@ -1,18 +1,16 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
 import { api, formatBytes, type ApiJob } from "../api";
-import { TOOLS, toolLabel } from "../tools";
-
-const ICONS: Record<string, string> = {
-  compress: "🗜",
-  convert: "⇄",
-  "remove-bg": "✂",
-  resize: "⤢",
-  crop: "⛶",
-};
+import { useFiles } from "../files";
+import { useEditor } from "../editor-context";
+import { GROUP_LABELS, GROUP_ORDER, TOOLS, toolLabel, toolsByGroup, type ToolDef } from "../tools";
+import { ToolIcon } from "../icons";
 
 export default function Home() {
   const [jobs, setJobs] = useState<ApiJob[] | null>(null);
+  const [over, setOver] = useState(false);
+  const { openTool } = useEditor();
+  const { addFiles } = useFiles();
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     api
@@ -21,30 +19,101 @@ export default function Home() {
       .catch(() => setJobs([]));
   }, []);
 
+  function open(tool: ToolDef) {
+    openTool(tool.id);
+  }
+
+  function ingest(files: FileList | File[] | null) {
+    if (!files || files.length === 0) return;
+    addFiles(files);
+    openTool("compress");
+  }
+
   return (
-    <>
-      <div className="page-head">
-        <h1>Công cụ xử lý ảnh</h1>
-        <p>
-          Mọi thao tác chạy trên Cloudflare Images. Không cần cài đặt, không giới hạn số lần cho
-          các công cụ cơ bản.
-        </p>
+    <div className="launcher">
+      <div className="launcher-hero">
+        <div>
+          <h1>
+            {TOOLS.length} công cụ ảnh,
+            <br />
+            chạy ngay trên trình duyệt
+          </h1>
+          <p>
+            Miễn phí, không cần đăng nhập. Phần lớn công cụ xử lý tại máy bạn; các công cụ cần
+            GPU mới gửi ảnh tới Cloudflare và xoá sau 24 giờ.
+          </p>
+        </div>
+
+        <div
+          className={`dropzone${over ? " over" : ""}`}
+          role="button"
+          tabIndex={0}
+          onClick={() => inputRef.current?.click()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") inputRef.current?.click();
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setOver(false);
+            ingest(e.dataTransfer.files);
+          }}
+        >
+          <input
+            ref={inputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="sr-only"
+            onChange={(e) => {
+              ingest(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          <div className="dropzone-title">Thả ảnh để bắt đầu</div>
+          <div className="dropzone-sub">Mở editor với ảnh của bạn</div>
+        </div>
       </div>
 
-      <div className="tool-grid">
-        {TOOLS.map((tool) => (
-          <Link key={tool.id} to={tool.path} className="tool-card">
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span aria-hidden="true">{ICONS[tool.id] ?? "•"}</span>
-              <h3>{tool.title}</h3>
-              {tool.badge && <span className="badge">{tool.badge}</span>}
+      {GROUP_ORDER.map((group) => {
+        const tools = toolsByGroup(group);
+        if (tools.length === 0) return null;
+        return (
+          <section key={group}>
+            <div className="cat-head">
+              <span className="cat-title">{GROUP_LABELS[group]}</span>
+              <span className="cat-count">{tools.length} công cụ</span>
             </div>
-            <p>{tool.blurb}</p>
-          </Link>
-        ))}
-      </div>
+            <div className="tool-grid">
+              {tools.map((tool) => (
+                <button
+                  key={tool.id}
+                  type="button"
+                  className="tool-card"
+                  onClick={() => open(tool)}
+                >
+                  <span className="tool-card-icon">
+                    <ToolIcon id={tool.id} size={16} />
+                  </span>
+                  <span style={{ minWidth: 0, textAlign: "left" }}>
+                    <h3>
+                      {tool.title}
+                      {tool.badge && <span className="badge">{tool.badge}</span>}
+                    </h3>
+                    <p>{tool.blurb}</p>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        );
+      })}
 
-      <div className="card" style={{ marginTop: 20 }}>
+      <div className="card">
         <div className="card-title">Gần đây</div>
         {jobs === null && <div className="empty">Đang tải…</div>}
         {jobs !== null && jobs.length === 0 && (
@@ -55,7 +124,9 @@ export default function Home() {
             {jobs.map((job) => (
               <div className="list-row" key={job.id}>
                 <span className="badge">{toolLabel(job.tool)}</span>
-                <span className="grow mono muted">{new Date(job.createdAt).toLocaleString("vi-VN")}</span>
+                <span className="grow mono muted">
+                  {new Date(job.createdAt).toLocaleString("vi-VN")}
+                </span>
                 <span className="mono muted">
                   {formatBytes(job.inBytes)} → {formatBytes(job.outBytes)}
                 </span>
@@ -67,6 +138,6 @@ export default function Home() {
           </div>
         )}
       </div>
-    </>
+    </div>
   );
 }

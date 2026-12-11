@@ -1,4 +1,4 @@
-import type { Env } from "./types";
+import type { Env, ImagesLike } from "./types";
 import { mimeOf } from "./format";
 import { ToolError, type Spec } from "./tools";
 
@@ -7,18 +7,67 @@ export interface TransformOut {
   contentType: string;
 }
 
-const IMAGE_OPTS = ["width", "height", "fit", "gravity", "zoom", "background", "segment"] as const;
+const IMAGE_OPTS = [
+  "width",
+  "height",
+  "fit",
+  "gravity",
+  "zoom",
+  "background",
+  "segment",
+  "rotate",
+  "flip",
+  "trim",
+  "brightness",
+  "contrast",
+  "saturation",
+  "gamma",
+  "sharpen",
+] as const;
 
 function buildOptions(spec: Spec): Record<string, unknown> {
   const source = spec as unknown as Record<string, unknown>;
   const opts: Record<string, unknown> = {};
+
   for (const key of IMAGE_OPTS) {
     const value = source[key];
     if (value === undefined) continue;
-    opts[key] = key === "segment" && value === true ? "foreground" : value;
+    if (key === "segment" && value === true) {
+      opts.segment = "foreground";
+      continue;
+    }
+    if (key === "trim" && value === true) {
+      opts.trim = "color";
+      continue;
+    }
+    opts[key] = value;
   }
+
   if (!spec.keepMetadata) opts.metadata = "none";
   return opts;
+}
+
+function drawOptions(spec: Spec, images: ImagesLike): { overlay: unknown; options: Record<string, unknown> } | null {
+  const text = spec.drawText;
+  if (!text) return null;
+
+  const handle = images.text(text.text, {
+    color: text.color,
+    size: text.size,
+    ...(text.fontUrl ? { font: { url: text.fontUrl } } : {}),
+  });
+
+  if (text.position === "tile") {
+    return { overlay: handle, options: { repeat: true, opacity: text.opacity } };
+  }
+
+  const offsets: Record<string, number> = {};
+  if (text.position.startsWith("top")) offsets.top = text.padding;
+  if (text.position.startsWith("bottom")) offsets.bottom = text.padding;
+  if (text.position.endsWith("left")) offsets.left = text.padding;
+  if (text.position.endsWith("right")) offsets.right = text.padding;
+
+  return { overlay: handle, options: { ...offsets, opacity: text.opacity } };
 }
 
 /**
@@ -35,12 +84,16 @@ export async function transformImage(
     return { body: input, contentType: mimeOf(spec.format) };
   }
 
+  const images = env.IMAGES;
   const opts = buildOptions(spec);
 
   try {
-    const transformed = await env.IMAGES.input(input)
-      .transform(opts)
-      .output({ format: mimeOf(spec.format), quality: spec.quality });
+    let chain = images.input(input).transform(opts);
+
+    const draw = drawOptions(spec, images);
+    if (draw) chain = chain.draw(draw.overlay, draw.options);
+
+    const transformed = await chain.output({ format: mimeOf(spec.format), quality: spec.quality });
 
     const res = transformed.response();
     if (!res.ok) {

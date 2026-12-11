@@ -52,7 +52,6 @@ export default function History() {
       <div className="card">
         {jobs === null && <div className="empty">Đang tải…</div>}
         {jobs !== null && jobs.length === 0 && <div className="empty">Chưa có kết quả nào.</div>}
-
         {jobs !== null && jobs.length > 0 && (
           <div className="list">
             {jobs.map((job) => {
@@ -95,6 +94,15 @@ export default function History() {
           </div>
         )}
       </div>
+
+      <footer className="page-footer">
+        <span>Image Tools · miễn phí, không tài khoản</span>
+        <span className="footer-links">
+          <a href="/privacy">Chính sách dữ liệu</a>
+          <span aria-hidden="true">·</span>
+          <a href="/licenses">Giấy phép</a>
+        </span>
+      </footer>
     </>
   );
 }

@@ -7,7 +7,7 @@
     "assets": {
         "directory": "./web/dist",
         "binding": "ASSETS",
-        "not_found_handling": "single-page-application",
+        "not_found_handling": "none",
     },
     "observability": {
         "enabled": true,
@@ -32,11 +32,14 @@
         },
     ],
     "vars": {
-        "DAILY_LIMIT": "20",
+        "DAILY_LIMIT": "100",
+        "MONTHLY_LIMIT": "4500",
+        "IP_DAILY_LIMIT": "60",
         "FILE_TTL_HOURS": "24",
         "MAX_UPLOAD_MB": "25",
         "MAX_PIXELS": "40000000",
         "AVIF_MAX_DIM": "1200",
+        "WATERMARK_FONT_URL": "https://image-tools.sonpt.dev/fonts/BeVietnamPro-Regular.ttf",
     },
     "triggers": {
         "crons": ["17 3 * * *"],

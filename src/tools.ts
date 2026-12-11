@@ -10,25 +10,99 @@ export class ToolError extends Error {
   }
 }
 
-export type ToolId = "compress" | "convert" | "resize" | "crop" | "remove-bg";
+export type ToolId =
+  | "compress"
+  | "convert"
+  | "resize"
+  | "crop"
+  | "remove-bg"
+  | "upscale"
+  | "rotate"
+  | "trim"
+  | "adjust"
+  | "watermark"
+  | "id-photo"
+  | "product-photo";
 
-export const TOOL_IDS: ToolId[] = ["compress", "convert", "resize", "crop", "remove-bg"];
+export const TOOL_IDS: ToolId[] = [
+  "compress",
+  "convert",
+  "resize",
+  "crop",
+  "remove-bg",
+  "upscale",
+  "rotate",
+  "trim",
+  "adjust",
+  "watermark",
+  "id-photo",
+  "product-photo",
+];
 
 export function isToolId(value: unknown): value is ToolId {
   return typeof value === "string" && (TOOL_IDS as string[]).includes(value);
 }
+
+export type FitMode =
+  | "scale-down"
+  | "contain"
+  | "cover"
+  | "crop"
+  | "pad"
+  | "aspect-crop"
+  | "scale-up"
+  | "squeeze";
+
+export interface FitOption {
+  mode: FitMode;
+  upscale?: "generate" | "interpolate";
+}
+
+export type TextPosition =
+  | "top-left"
+  | "top-right"
+  | "bottom-left"
+  | "bottom-right"
+  | "center"
+  | "tile";
+
+export interface DrawTextSpec {
+  text: string;
+  color: string;
+  size: number;
+  opacity: number;
+  position: TextPosition;
+  padding: number;
+  fontUrl?: string;
+}
+
+export type TrimOption = true | { mode: "color"; tolerance?: number; keep?: number };
 
 export interface Spec {
   format: OutputFormat;
   quality?: number;
   width?: number;
   height?: number;
-  fit?: "scale-down" | "contain" | "cover" | "crop" | "pad";
+  fit?: FitMode | FitOption;
   gravity?: string;
   zoom?: number;
   background?: string;
   segment?: boolean;
   keepMetadata?: boolean;
+  rotate?: 90 | 180 | 270;
+  flip?: "h" | "v" | "hv";
+  trim?: TrimOption;
+  brightness?: number;
+  contrast?: number;
+  saturation?: number;
+  gamma?: number;
+  sharpen?: number;
+  drawText?: DrawTextSpec;
+}
+
+export interface BuildContext {
+  avifMaxDim: number;
+  watermarkFontUrl?: string;
 }
 
 export interface BuildResult {
@@ -39,18 +113,26 @@ export interface BuildResult {
 type Params = Record<string, unknown>;
 
 function str(p: Params, key: string): string | undefined {
-  const v = p[key];
-  return typeof v === "string" && v.length > 0 ? v : undefined;
+  const value = p[key];
+  return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
 function int(p: Params, key: string): number | undefined {
-  const v = Number(p[key]);
-  if (!Number.isFinite(v)) return undefined;
-  return Math.round(v);
+  const value = Number(p[key]);
+  return Number.isFinite(value) ? Math.round(value) : undefined;
+}
+
+function flt(p: Params, key: string): number | undefined {
+  const value = Number(p[key]);
+  return Number.isFinite(value) ? value : undefined;
 }
 
 function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
 }
 
 function baseFormat(inputFormat: string): OutputFormat {
@@ -59,22 +141,63 @@ function baseFormat(inputFormat: string): OutputFormat {
 
 const HEX = /^#?[0-9a-fA-F]{6}$/;
 
+function normalizeColor(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  if (!HEX.test(value)) return undefined;
+  return value.startsWith("#") ? value.toUpperCase() : `#${value.toUpperCase()}`;
+}
+
 function normalizeBackground(value: string | undefined): string | undefined {
   if (!value || value === "transparent") return undefined;
   if (value === "white") return "#FFFFFF";
   if (value === "blue") return "#2E5CFF";
   if (value === "lightblue") return "#B7D6F5";
   if (value === "red") return "#D92D20";
-  if (HEX.test(value)) return value.startsWith("#") ? value.toUpperCase() : `#${value.toUpperCase()}`;
-  return undefined;
+  return normalizeColor(value);
 }
+
+const FIT_MODES: FitMode[] = [
+  "scale-down",
+  "contain",
+  "cover",
+  "crop",
+  "pad",
+  "aspect-crop",
+  "scale-up",
+  "squeeze",
+];
+
+const GRAVITIES = ["auto", "face", "center", "left", "right", "top", "bottom"];
+
+const TEXT_POSITIONS: TextPosition[] = [
+  "top-left",
+  "top-right",
+  "bottom-left",
+  "bottom-right",
+  "center",
+  "tile",
+];
+
+const ID_SIZES: Record<string, { width: number; height: number }> = {
+  "3x4": { width: 354, height: 472 },
+  "4x6": { width: 472, height: 709 },
+  "2x3": { width: 236, height: 354 },
+  passport: { width: 413, height: 531 },
+};
+
+const PLATFORMS: Record<string, number> = {
+  shopee: 1000,
+  lazada: 1000,
+  tiki: 1000,
+  tiktok: 1080,
+};
 
 export function buildSpec(
   tool: ToolId,
   params: Params,
   inputFormat: string,
   source: { width: number; height: number } | null,
-  avifMaxDim: number,
+  ctx: BuildContext,
 ): BuildResult {
   const warnings: string[] = [];
 
@@ -93,8 +216,7 @@ export function buildSpec(
       if (!wanted || !isOutputFormat(wanted)) {
         throw new ToolError("INVALID_PARAMS", "Thiếu định dạng đích hợp lệ (jpeg/png/webp/avif).");
       }
-      const keepMetadata = params.keepExif === true;
-      return { spec: { format: wanted, keepMetadata }, warnings };
+      return { spec: { format: wanted, keepMetadata: params.keepExif === true }, warnings };
     }
 
     case "resize": {
@@ -104,9 +226,7 @@ export function buildSpec(
         throw new ToolError("INVALID_PARAMS", "Cần ít nhất một trong hai: width hoặc height.");
       }
       const fitRaw = str(params, "fit");
-      const fit = (["scale-down", "contain", "cover", "crop", "pad"] as const).find(
-        (f) => f === fitRaw,
-      ) ?? "scale-down";
+      const fit = FIT_MODES.find((mode) => mode === fitRaw) ?? "scale-down";
       return {
         spec: {
           format: baseFormat(inputFormat),
@@ -126,9 +246,7 @@ export function buildSpec(
         throw new ToolError("INVALID_PARAMS", "Crop cần cả width và height.");
       }
       const gravityRaw = str(params, "gravity") ?? "auto";
-      const gravity = ["auto", "face", "center", "left", "right", "top", "bottom"].includes(gravityRaw)
-        ? gravityRaw
-        : "auto";
+      const gravity = GRAVITIES.includes(gravityRaw) ? gravityRaw : "auto";
       const zoom = int(params, "zoom");
       return {
         spec: {
@@ -137,7 +255,7 @@ export function buildSpec(
           height: clamp(height, 1, 12_000),
           fit: "crop",
           gravity,
-          zoom: zoom ? clamp(zoom, 10, 100) / 100 : undefined,
+          zoom: zoom ? clamp(zoom, 0, 100) / 100 : undefined,
           keepMetadata: false,
         },
         warnings,
@@ -147,10 +265,165 @@ export function buildSpec(
     case "remove-bg": {
       const background = normalizeBackground(str(params, "background"));
       return {
+        spec: { format: "png", segment: true, background, keepMetadata: false },
+        warnings,
+      };
+    }
+
+    case "upscale": {
+      const factor = int(params, "factor") === 4 ? 4 : 2;
+      if (!source) {
+        throw new ToolError(
+          "INVALID_PARAMS",
+          "Không đọc được kích thước ảnh gốc (WebP/AVIF). Hãy dùng JPG hoặc PNG.",
+        );
+      }
+      const width = Math.round(source.width * factor);
+      const height = Math.round(source.height * factor);
+      if (width > 8192 || height > 8192) {
+        throw new ToolError(
+          "INVALID_PARAMS",
+          `Kết quả ${width}×${height} vượt giới hạn 8192px. Thử ảnh nhỏ hơn hoặc mức 2x.`,
+        );
+      }
+      return {
         spec: {
-          format: "png",
+          format: baseFormat(inputFormat),
+          width,
+          height,
+          fit: { mode: "contain", upscale: "generate" },
+          keepMetadata: false,
+        },
+        warnings: [`Phóng ${factor}× bằng AI (ESRGAN), có thể mất vài giây.`],
+      };
+    }
+
+    case "rotate": {
+      const rotateRaw = int(params, "rotate") ?? 0;
+      const rotate = ([90, 180, 270] as const).find((value) => value === rotateRaw);
+      const flipRaw = str(params, "flip");
+      const flip = (["h", "v", "hv"] as const).find((value) => value === flipRaw);
+      if (!rotate && !flip) {
+        throw new ToolError("INVALID_PARAMS", "Chọn ít nhất một phép xoay hoặc lật.");
+      }
+      return {
+        spec: { format: baseFormat(inputFormat), rotate, flip, keepMetadata: false },
+        warnings,
+      };
+    }
+
+    case "trim": {
+      const tolerance = clamp(int(params, "tolerance") ?? 10, 0, 255);
+      const keep = clamp(int(params, "keep") ?? 0, 0, 50);
+      return {
+        spec: {
+          format: baseFormat(inputFormat),
+          trim: { mode: "color", tolerance, keep },
+          keepMetadata: false,
+        },
+        warnings,
+      };
+    }
+
+    case "adjust": {
+      const brightness = clamp(flt(params, "brightness") ?? 1, 0.2, 3);
+      const contrast = clamp(flt(params, "contrast") ?? 1, 0.2, 3);
+      const saturation = clamp(flt(params, "saturation") ?? 1, 0, 3);
+      const gamma = clamp(flt(params, "gamma") ?? 1, 0.2, 3);
+      const sharpen = clamp(flt(params, "sharpen") ?? 0, 0, 10);
+
+      const spec: Spec = { format: baseFormat(inputFormat), keepMetadata: false };
+      if (round2(brightness) !== 1) spec.brightness = round2(brightness);
+      if (round2(contrast) !== 1) spec.contrast = round2(contrast);
+      if (round2(saturation) !== 1) spec.saturation = round2(saturation);
+      if (round2(gamma) !== 1) spec.gamma = round2(gamma);
+      if (round2(sharpen) > 0) spec.sharpen = round2(sharpen);
+
+      if (
+        spec.brightness === undefined &&
+        spec.contrast === undefined &&
+        spec.saturation === undefined &&
+        spec.gamma === undefined &&
+        spec.sharpen === undefined
+      ) {
+        throw new ToolError("INVALID_PARAMS", "Chưa thay đổi thông số nào.");
+      }
+      return { spec, warnings };
+    }
+
+    case "watermark": {
+      const text = (str(params, "text") ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+      if (!text) throw new ToolError("INVALID_PARAMS", "Nhập nội dung watermark.");
+
+      const positionRaw = str(params, "position") ?? "bottom-right";
+      const position = TEXT_POSITIONS.find((value) => value === positionRaw) ?? "bottom-right";
+      const level = str(params, "size") ?? "medium";
+      const factor = level === "small" ? 0.03 : level === "large" ? 0.08 : 0.05;
+
+      const baseWidth = source?.width ?? 1000;
+      const baseHeight = source?.height ?? 1000;
+      const minSide = Math.min(baseWidth, baseHeight);
+
+      const size = clamp(Math.round(minSide * factor), 10, 400);
+      const padding = Math.max(4, Math.round(minSide * 0.02));
+
+      return {
+        spec: {
+          format: baseFormat(inputFormat),
+          keepMetadata: false,
+          drawText: {
+            text,
+            color: normalizeColor(str(params, "color")) ?? "#FFFFFF",
+            size,
+            opacity: clamp(flt(params, "opacity") ?? 0.85, 0.05, 1),
+            position,
+            padding,
+            fontUrl: ctx.watermarkFontUrl,
+          },
+        },
+        warnings,
+      };
+    }
+
+    case "id-photo": {
+      const key = str(params, "size") ?? "3x4";
+      const dims = ID_SIZES[key] ?? ID_SIZES["3x4"]!;
+      const backgroundRaw = str(params, "background") ?? "white";
+      const background = normalizeBackground(backgroundRaw);
+      const transparent = backgroundRaw === "transparent";
+      const zoom = clamp(int(params, "zoom") ?? 40, 0, 100) / 100;
+
+      return {
+        spec: {
+          format: transparent ? "png" : "jpeg",
+          quality: 92,
+          width: dims.width,
+          height: dims.height,
+          fit: "cover",
+          gravity: "face",
+          zoom,
           segment: true,
-          background,
+          background: transparent ? undefined : (background ?? "#FFFFFF"),
+          keepMetadata: false,
+        },
+        warnings: [
+          `${dims.width}×${dims.height}px. Khi in, dùng chức năng "Khổ in PDF" để có đúng 300 DPI.`,
+        ],
+      };
+    }
+
+    case "product-photo": {
+      const key = str(params, "platform") ?? "shopee";
+      const size = PLATFORMS[key] ?? 1000;
+      return {
+        spec: {
+          format: "jpeg",
+          quality: 92,
+          width: size,
+          height: size,
+          fit: "pad",
+          background: "#FFFFFF",
+          segment: true,
           keepMetadata: false,
         },
         warnings,
@@ -170,13 +443,13 @@ export function applyAvifLimit(
 ): string[] {
   if (spec.format !== "avif" || !source) return [];
 
-  const w = spec.width ?? source.width;
-  const h = spec.height ?? source.height;
-  if (w <= avifMaxDim && h <= avifMaxDim) return [];
+  const width = spec.width ?? source.width;
+  const height = spec.height ?? source.height;
+  if (width <= avifMaxDim && height <= avifMaxDim) return [];
 
-  const scale = Math.min(avifMaxDim / w, avifMaxDim / h);
-  spec.width = Math.floor(w * scale);
-  spec.height = Math.floor(h * scale);
+  const scale = Math.min(avifMaxDim / width, avifMaxDim / height);
+  spec.width = Math.floor(width * scale);
+  spec.height = Math.floor(height * scale);
   if (!spec.fit) spec.fit = "scale-down";
 
   return [

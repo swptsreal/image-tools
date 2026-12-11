@@ -128,6 +128,14 @@ export const api = {
     }
     return new Uint8Array(await res.arrayBuffer());
   },
+
+  async fetchBlob(url: string): Promise<Blob> {
+    const res = await fetch(url, { headers: { "x-client-id": clientId() } });
+    if (!res.ok) {
+      throw new ApiError("DOWNLOAD_FAILED", `Không tải được file (${res.status}).`, res.status);
+    }
+    return res.blob();
+  },
 };
 
 export function formatBytes(bytes: number | null | undefined): string {
@@ -150,4 +158,36 @@ export function savedPercent(before: number | null, after: number | null): numbe
 
 export function hoursUntil(epochMs: number): number {
   return Math.max(0, Math.ceil((epochMs - Date.now()) / 3_600_000));
+}
+
+const reported = new Set<string>();
+
+/**
+ * Gửi lỗi phía trình duyệt về Worker để hiện trong Workers Logs.
+ * Không lưu database, không gửi nội dung ảnh. Mỗi thông điệp chỉ gửi một lần
+ * trong một phiên để tránh làm ngập log.
+ */
+export function reportError(tool: string, error: unknown): void {
+  try {
+    const message =
+      error instanceof Error ? `${error.name}: ${error.message}` : String(error ?? "unknown");
+    const key = `${tool}|${message}`;
+    if (reported.has(key)) return;
+    reported.add(key);
+    if (reported.size > 50) reported.clear();
+
+    const payload = JSON.stringify({ tool, message: message.slice(0, 300) });
+    const blob = new Blob([payload], { type: "application/json" });
+
+    if (navigator.sendBeacon && navigator.sendBeacon("/api/report", blob)) return;
+
+    void fetch("/api/report", {
+      method: "POST",
+      body: blob,
+      keepalive: true,
+      headers: { "content-type": "application/json" },
+    }).catch(() => undefined);
+  } catch {
+    /* không được để việc báo lỗi tự gây lỗi */
+  }
 }
