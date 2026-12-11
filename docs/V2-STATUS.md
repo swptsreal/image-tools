@@ -1,6 +1,6 @@
 # V2.0 — Trạng thái triển khai
 
-Cập nhật: bản local — **chưa deploy prod** (prod gần nhất `8ceed530-164b-4a23-9e71-fb5d3e95f38b`).
+Cập nhật: bản deploy prod `1ac13f0f-99f9-4999-90a5-c2a773b291b4`.
 
 ## Đã xong
 
@@ -101,7 +101,7 @@ Cập nhật: bản local — **chưa deploy prod** (prod gần nhất `8ceed530
 
 ## Kiểm thử
 
-Đã pass trên bản local (Vite) sau khi kiểm tra lại toàn bộ:
+Đã pass trên bản deploy prod `1ac13f0f-99f9-4999-90a5-c2a773b291b4`:
 
 ```
 check-crop        2/2  crop 1:1 + kéo tự do đúng pixel

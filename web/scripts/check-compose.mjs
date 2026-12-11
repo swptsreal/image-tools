@@ -178,7 +178,7 @@ try {
   });
   await page3.waitForTimeout(900);
   await page3.waitForFunction(() => {
-    const button = document.querySelector('button[aria-label="Thêm hình"]');
+    const button = document.querySelector('button[aria-label="Thêm hình dạng"]');
     return button instanceof HTMLButtonElement && !button.disabled;
   }, undefined, { timeout: 15000 });
   await page3.getByRole("button", { name: /Thêm hình/i }).click();
