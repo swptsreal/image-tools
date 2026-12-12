@@ -6,6 +6,7 @@ import EditorCanvas from "../components/EditorCanvas";
 import Filmstrip from "../components/Filmstrip";
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
 import { formatBytes } from "../api";
+import { usePanelStatus } from "../status-context";
 import { ClientToolbar, NumberField, toFilmItems, useActiveImage, useFilePicker } from "./common";
 
 interface Result {
@@ -24,6 +25,12 @@ export default function GridPanel() {
   const [result, setResult] = useState<Result | null>(null);
   const resultRef = useRef<Result | null>(null);
   const picker = useFilePicker(image.addFiles);
+  usePanelStatus({
+    busy,
+    busyMessage: "Đang tách lưới…",
+    error,
+    message: result ? `Đã tách ${result.tiles} ô.` : null,
+  });
 
   useEffect(() => {
     setResult((prev) => {
@@ -175,7 +182,6 @@ src={image.active?.url ?? null}
             <div className="notice">
               Sẽ tạo {cols * rows} ô. Bấm tách để xem kết quả, sau đó tải ZIP khi sẵn sàng.
             </div>
-            {error && <div className="notice error">{error}</div>}
           </div>
 
           <div className="inspector-actions">

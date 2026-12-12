@@ -2,21 +2,35 @@ import { useEffect, useRef, useState } from "react";
 import { api, formatBytes, type ApiJob } from "../api";
 import { useFiles } from "../files";
 import { useEditor } from "../editor-context";
+import { usePanelStatus } from "../status-context";
 import { GROUP_LABELS, GROUP_ORDER, TOOLS, toolLabel, toolsByGroup, type ToolDef } from "../tools";
 import { ToolIcon } from "../icons";
 
 export default function Home() {
   const [jobs, setJobs] = useState<ApiJob[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const { openTool } = useEditor();
   const { addFiles } = useFiles();
   const inputRef = useRef<HTMLInputElement>(null);
 
+  usePanelStatus({
+    busy: jobs === null,
+    busyMessage: "Đang tải ảnh gần đây…",
+    error,
+  });
+
   useEffect(() => {
     api
       .listJobs(6)
-      .then(setJobs)
-      .catch(() => setJobs([]));
+      .then((next) => {
+        setJobs(next);
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        setJobs([]);
+        setError(err instanceof Error ? err.message : "Không tải được ảnh gần đây.");
+      });
   }, []);
 
   function open(tool: ToolDef) {
@@ -115,7 +129,7 @@ export default function Home() {
 
       <div className="card">
         <div className="card-title">Gần đây</div>
-        {jobs === null && <div className="empty">Đang tải…</div>}
+        {jobs === null && <div className="empty" aria-hidden="true">&nbsp;</div>}
         {jobs !== null && jobs.length === 0 && (
           <div className="empty">Chưa có ảnh nào. Chọn một công cụ ở trên để bắt đầu.</div>
         )}

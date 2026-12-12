@@ -1,6 +1,6 @@
-import { KIND_LABELS, LICENSES, type LicenseKind } from "../data/licenses";
+import { KIND_LABELS, LICENSES, type LicenseKind } from '../data/licenses';
 
-const ORDER: LicenseKind[] = ["runtime", "asset", "build"];
+const ORDER: LicenseKind[] = ['runtime', 'asset', 'build'];
 
 export default function LicensesPage() {
   return (
@@ -8,8 +8,8 @@ export default function LicensesPage() {
       <div className="page-head">
         <h1>Giấy phép bên thứ ba</h1>
         <p>
-          Dự án dùng các thư viện và model mã nguồn mở dưới đây. Cảm ơn các tác giả đã phát hành
-          chúng.
+          Dự án dùng các thư viện và model mã nguồn mở dưới đây. Cảm ơn các tác
+          giả đã phát hành chúng.
         </p>
       </div>
 
@@ -48,8 +48,14 @@ export default function LicensesPage() {
       })}
 
       <div className="notice" style={{ marginTop: 16 }}>
-        Font Be Vietnam Pro được phát hành theo SIL Open Font License 1.1. Bản giấy phép đầy đủ:{" "}
-        <a href="/fonts/OFL.txt" target="_blank" rel="noreferrer noopener" style={{ textDecoration: "underline" }}>
+        Font Be Vietnam Pro được phát hành theo SIL Open Font License 1.1. Bản
+        giấy phép đầy đủ:{' '}
+        <a
+          href="/fonts/OFL.txt"
+          target="_blank"
+          rel="noreferrer noopener"
+          style={{ textDecoration: 'underline' }}
+        >
           /fonts/OFL.txt
         </a>
         .

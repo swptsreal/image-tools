@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useFiles, type PendingFile } from "../files";
+import { usePanelStatus } from "../status-context";
 import type { FilmItem } from "../components/Filmstrip";
 import QuickToolbar from "../components/QuickToolbar";
 import { isBackground, isImageLayer } from "../lib/layers";
@@ -129,6 +130,7 @@ export function useActiveImage(options: { layerTarget?: boolean } = {}) {
 export function ClientToolbar() {
   const { active, replacePending } = useFiles();
   const [busy, setBusy] = useState(false);
+  usePanelStatus({ busy, busyMessage: "Đang xoay/lật ảnh…" });
 
   async function run(kind: RotateKind) {
     if (!active || busy) return;

@@ -3,6 +3,7 @@ import EditorShell from "../components/EditorShell";
 import EditorCanvas from "../components/EditorCanvas";
 import Filmstrip from "../components/Filmstrip";
 import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
+import { usePanelStatus } from "../status-context";
 import { reportError } from "../api";
 
 export default function OcrPanel() {
@@ -15,6 +16,14 @@ export default function OcrPanel() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const picker = useFilePicker(image.addFiles);
+  usePanelStatus({
+    busy,
+    busyMessage: "Đang đọc chữ…",
+    progress,
+    error,
+    warning: done && text === "" ? "Không tìm thấy chữ trong ảnh." : null,
+    message: done && text ? `Đã đọc xong ${text.length.toLocaleString("vi-VN")} ký tự.` : null,
+  });
 
   async function run() {
     if (!image.active) return;
@@ -104,17 +113,6 @@ src={image.active?.url ?? null}
                 <option value="vie+eng">Việt + Anh</option>
               </select>
             </div>
-
-            {progress && (
-              <div className="notice">
-                <span className="spin" aria-hidden="true" />
-                {progress}
-              </div>
-            )}
-            {error && <div className="notice error">{error}</div>}
-            {done && text === "" && (
-              <div className="notice warn">Không tìm thấy chữ trong ảnh.</div>
-            )}
 
             {text && (
               <>

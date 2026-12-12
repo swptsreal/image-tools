@@ -10,39 +10,39 @@ Giới hạn mềm **100 lượt/ngày cho toàn server** (đặt lại 00:00 UT
 
 ## Tính năng
 
-| Công cụ                    | Cơ chế                                                                                               |
-| -------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Nén ảnh                    | Cloudflare Images (`quality`, `format`)                                                              |
-| **Nén theo KB**            | Binary search trên trình duyệt, preview dung lượng — 0đ                                              |
-| Đổi định dạng              | JPG / PNG / WebP / AVIF, hỗ trợ HEIC đầu vào                                                         |
-| Resize                     | `width`, `height`, `fit` (scale-down/contain/cover/pad)                                              |
-| Crop                       | `fit=crop` + `gravity` (auto/face/center)                                                            |
-| Xoay & lật                 | `rotate` + `flip`                                                                                    |
-| Cắt viền trắng             | `trim=mode:color`                                                                                    |
-| **Chỉnh màu & filter**     | Slider + preset + auto-enhance chạy trên trình duyệt — 0đ                                            |
-| Xoá nền                    | `segment=foreground` (BiRefNet) + nền màu                                                            |
-| **Tăng độ nét AI**         | `fit.upscale=generate` (ESRGAN của Cloudflare)                                                       |
-| **Ảnh thẻ**                | 2 tab: `segment` + `gravity=face` + `zoom` (AI), và Cắt nhanh client-side từ ảnh gốc, kèm khổ in PDF |
-| **Ảnh sản phẩm**           | `segment` + `background` + `fit=pad` theo chuẩn sàn                                                  |
-| **Edit** (mặc định)        | Chữ, logo, hình, sticker, nét vẽ, mũi tên, template — kéo trực tiếp trên canvas, 0đ                  |
-| **Layer ảnh**              | Kéo ảnh từ filmstrip vào canvas; di chuyển, resize, độ mờ riêng từng layer — 0đ                      |
+| Công cụ                    | Cơ chế                                                                                                   |
+| -------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Nén ảnh                    | Cloudflare Images (`quality`, `format`)                                                                  |
+| **Nén theo KB**            | Binary search trên trình duyệt, preview dung lượng — 0đ                                                  |
+| Đổi định dạng              | JPG / PNG / WebP / AVIF, hỗ trợ HEIC đầu vào                                                             |
+| Resize                     | `width`, `height`, `fit` (scale-down/contain/cover/pad)                                                  |
+| Crop                       | `fit=crop` + `gravity` (auto/face/center)                                                                |
+| Xoay & lật                 | `rotate` + `flip`                                                                                        |
+| Cắt viền trắng             | `trim=mode:color`                                                                                        |
+| **Chỉnh màu & filter**     | Slider + preset + auto-enhance chạy trên trình duyệt — 0đ                                                |
+| Xoá nền                    | `segment=foreground` (BiRefNet) + nền màu                                                                |
+| **Tăng độ nét AI**         | `fit.upscale=generate` (ESRGAN của Cloudflare)                                                           |
+| **Ảnh thẻ**                | 2 tab: `segment` + `gravity=face` + `zoom` (AI), và Cắt nhanh client-side từ ảnh gốc, kèm khổ in PDF     |
+| **Ảnh sản phẩm**           | `segment` + `background` + `fit=pad` theo chuẩn sàn                                                      |
+| **Edit** (mặc định)        | Chữ, logo, hình, sticker, nét vẽ, mũi tên, template — kéo trực tiếp trên canvas, 0đ                      |
+| **Layer ảnh**              | Kéo ảnh từ filmstrip vào canvas; di chuyển, resize, độ mờ riêng từng layer — 0đ                          |
 | **Chuột phải**             | Context menu layer/group/filmstrip/canvas/history: multi-select, opacity, export layer, truncate history |
-| **Layer style**            | Blend mode 8 chế độ, text outline, bóng đổ/viền ảnh, bóng shape, xoay tự do |
-| **Smart guides**           | Snap cạnh + tâm canvas/layer, tắt bằng Ctrl/Cmd+; |
-| **Group isolation**        | Opacity/blend nhóm áp lên composite offscreen, không nhân từng layer |
-| **Nhóm layer**             | Chọn nhiều layer → nhóm; chuyển layer vào/ra nhóm bằng menu hoặc kéo-thả |
-| **Align & export**         | Căn/phân bố nhiều layer, gộp layer hiện, xuất tất cả layer ZIP |
-| **Template nhanh**         | Sale, Quote, Story, Sản phẩm, Minimal — thêm lớp chữ/hình có sẵn — 0đ                                |
-| **Che thông tin**          | Hộp đen / mosaic / blur vẽ trực tiếp trên canvas — 0đ                                                |
-| **Nền & khung**            | Nền màu, lề, tỉ lệ, viền, bo góc, bóng đổ — 0đ                                                       |
-| **Ảnh → PDF**              | Tạo **ở trình duyệt** bằng `pdf-lib` — không tốn lượt                                                |
-| **Làm mờ khuôn mặt & chữ** | MediaPipe Face Detector + Tesseract OCR (trình duyệt) — 0đ                                           |
-| **Trích chữ (OCR)**        | Tesseract.js, hỗ trợ tiếng Việt — 0đ                                                                 |
-| **Xuất ICO / BMP**         | Tự đóng gói ở trình duyệt — 0đ                                                                       |
-| **Tách lưới**              | Canvas + ZIP ở trình duyệt — 0đ                                                                      |
-| **Ghép ảnh**               | Canvas ở trình duyệt — 0đ, áp mask + layer                                                           |
-| **Xoá vật thể**            | MI-GAN ONNX qua onnxruntime-web — 0đ (thử nghiệm)                                                    |
-| ZIP nhiều ảnh              | Tạo **ở trình duyệt** bằng `fflate`                                                                  |
+| **Layer style**            | Blend mode 8 chế độ, text outline, bóng đổ/viền ảnh, bóng shape, xoay tự do                              |
+| **Smart guides**           | Snap cạnh + tâm canvas/layer, tắt bằng Ctrl/Cmd+;                                                        |
+| **Group isolation**        | Opacity/blend nhóm áp lên composite offscreen, không nhân từng layer                                     |
+| **Nhóm layer**             | Chọn nhiều layer → nhóm; chuyển layer vào/ra nhóm bằng menu hoặc kéo-thả                                 |
+| **Align & export**         | Căn/phân bố nhiều layer, gộp layer hiện, xuất tất cả layer ZIP                                           |
+| **Template nhanh**         | Sale, Quote, Story, Sản phẩm, Minimal — thêm lớp chữ/hình có sẵn — 0đ                                    |
+| **Che thông tin**          | Hộp đen / mosaic / blur vẽ trực tiếp trên canvas — 0đ                                                    |
+| **Nền & khung**            | Nền màu, lề, tỉ lệ, viền, bo góc, bóng đổ — 0đ                                                           |
+| **Ảnh → PDF**              | Tạo **ở trình duyệt** bằng `pdf-lib` — không tốn lượt                                                    |
+| **Làm mờ khuôn mặt & chữ** | MediaPipe Face Detector + Tesseract OCR (trình duyệt) — 0đ                                               |
+| **Trích chữ (OCR)**        | Tesseract.js, hỗ trợ tiếng Việt — 0đ                                                                     |
+| **Xuất ICO / BMP**         | Tự đóng gói ở trình duyệt — 0đ                                                                           |
+| **Tách lưới**              | Canvas + ZIP ở trình duyệt — 0đ                                                                          |
+| **Ghép ảnh**               | Canvas ở trình duyệt — 0đ, áp mask + layer                                                               |
+| **Xoá vật thể**            | MI-GAN ONNX qua onnxruntime-web — 0đ (thử nghiệm)                                                        |
+| ZIP nhiều ảnh              | Tạo **ở trình duyệt** bằng `fflate`                                                                      |
 
 Mặc định loại bỏ EXIF (kể cả GPS), trừ khi chọn "Giữ metadata".
 
@@ -247,7 +247,7 @@ npx wrangler secret put QUOTA_BYPASS_KEY     # đặt một chuỗi bí mật
 Rồi trong trình duyệt (DevTools → Console):
 
 ```js
-localStorage.setItem("it_bypass_key", "<chuỗi đó>");
+localStorage.setItem('it_bypass_key', '<chuỗi đó>');
 ```
 
 Các request có key này không bị trừ lượt. **Xoá secret khi mở công khai thật.**

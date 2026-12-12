@@ -5,6 +5,7 @@ import Filmstrip from "../components/Filmstrip";
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
 import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
 import { reportError } from "../api";
+import { usePanelStatus } from "../status-context";
 
 interface Box {
   x: number;
@@ -181,6 +182,24 @@ export default function BlurPanel() {
   const faces = boxes?.filter((box) => box.kind === "face").length ?? 0;
   const texts = boxes?.filter((box) => box.kind === "text").length ?? 0;
 
+  usePanelStatus({
+    busy,
+    progress: status,
+    error,
+    message:
+      boxes && boxes.length === 0
+        ? "Không tìm thấy gì để làm mờ."
+        : boxes
+          ? `Đã phát hiện ${faces} khuôn mặt, ${texts} vùng chữ.`
+          : done
+            ? "Đã làm mờ và áp dụng vào ảnh đang chọn."
+            : null,
+    warning:
+      boxes && boxes.length > 0
+        ? "AI có thể bỏ sót — kiểm tra lại trước khi chia sẻ."
+        : null,
+  });
+
   return (
     <EditorShell
       toolbar={<ClientToolbar />}
@@ -251,24 +270,6 @@ src={image.targetImage?.url ?? image.active?.url ?? null}
                 <option value={22}>Mạnh</option>
               </select>
             </div>
-
-            {status && (
-              <div className="notice">
-                <span className="spin" aria-hidden="true" />
-                {status}
-              </div>
-            )}
-            {error && <div className="notice error">{error}</div>}
-            {boxes && (
-              <div className="notice">
-                {boxes.length === 0
-                  ? "Không tìm thấy gì để làm mờ."
-                  : `${faces} khuôn mặt, ${texts} vùng chữ. Khung đỏ = mặt, vàng = chữ.`}
-              </div>
-            )}
-            {boxes && boxes.length > 0 && (
-              <div className="notice warn">AI có thể bỏ sót — kiểm tra lại trước khi chia sẻ.</div>
-            )}
           </div>
 
           <div className="inspector-actions">

@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, formatBytes, savedPercent, type ApiJob } from "../api";
+import { usePanelStatus } from "../status-context";
 import { toolLabel } from "../tools";
 
 export default function History() {
   const [jobs, setJobs] = useState<ApiJob[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  usePanelStatus({
+    busy: jobs === null || Boolean(busyId),
+    busyMessage: jobs === null ? "Đang tải lịch sử…" : "Đang xoá kết quả…",
+    error,
+    message: notice,
+  });
 
   const load = useCallback(() => {
     api
@@ -27,6 +35,7 @@ export default function History() {
     try {
       await api.deleteJob(id);
       setJobs((prev) => (prev ? prev.filter((job) => job.id !== id) : prev));
+      setNotice("Đã xoá kết quả khỏi lịch sử.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Xoá thất bại.");
     } finally {
@@ -43,14 +52,8 @@ export default function History() {
         </p>
       </div>
 
-      {error && (
-        <div className="notice error" style={{ marginBottom: 12 }}>
-          {error}
-        </div>
-      )}
-
       <div className="card">
-        {jobs === null && <div className="empty">Đang tải…</div>}
+        {jobs === null && <div className="empty" aria-hidden="true">&nbsp;</div>}
         {jobs !== null && jobs.length === 0 && <div className="empty">Chưa có kết quả nào.</div>}
         {jobs !== null && jobs.length > 0 && (
           <div className="list">

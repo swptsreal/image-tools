@@ -5,6 +5,7 @@ import Filmstrip from "../components/Filmstrip";
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
 import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
 import { reportError } from "../api";
+import { usePanelStatus } from "../status-context";
 
 const MODEL_URL = "https://huggingface.co/andraniksargsyan/migan/resolve/main/migan_pipeline_v2.onnx";
 const ORT_VERSION = "1.31.1";
@@ -72,6 +73,15 @@ export default function InpaintPanel() {
   const [error, setError] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
   const [done, setDone] = useState(false);
+  usePanelStatus({
+    busy,
+    progress: status,
+    error,
+    message: done ? "Đã xoá vật thể và áp dụng vào ảnh đang chọn." : null,
+    warning: !error
+      ? "Model chạy WASM, tải từ Hugging Face (~27MB). Chỉ vùng tô mới thay đổi."
+      : null,
+  });
 
   const maskRef = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
@@ -440,12 +450,6 @@ src={image.targetImage?.url ?? image.active?.url ?? null}
               </button>
             </div>
 
-            {status && (
-              <div className="notice">
-                <span className="spin" aria-hidden="true" />
-                {status}
-              </div>
-            )}
             {diagnostics.length > 0 && (
               <div className="notice">
                 <strong>Model:</strong>
@@ -454,13 +458,6 @@ src={image.targetImage?.url ?? image.active?.url ?? null}
                     {line}
                   </div>
                 ))}
-              </div>
-            )}
-            {error && <div className="notice error">{error}</div>}
-            {!error && (
-              <div className="notice warn">
-                Chỉ vùng được tô mới thay đổi — phần còn lại giữ nguyên độ phân giải gốc. Model
-                tải từ Hugging Face (~27MB) và chạy bằng WASM.
               </div>
             )}
           </div>

@@ -5,6 +5,7 @@ import EditorCanvas from '../components/EditorCanvas';
 import Filmstrip from '../components/Filmstrip';
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
 import { usePreview } from '../preview-context';
+import { usePanelStatus } from '../status-context';
 import {
   ClientToolbar,
   toFilmItems,
@@ -85,6 +86,12 @@ export default function RedactPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [applied, setApplied] = useState(false);
+  usePanelStatus({
+    busy,
+    busyMessage: 'Đang che thông tin…',
+    error,
+    message: applied ? 'Đã áp dụng lên ảnh đang chọn.' : null,
+  });
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewBlob, setPreviewBlob] = useState<Blob | null>(null);
 
@@ -439,10 +446,6 @@ export default function RedactPanel() {
                 Xoá tất cả vùng
               </button>
             )}
-            {applied && (
-              <div className="notice">Đã áp dụng lên ảnh đang chọn.</div>
-            )}
-            {error && <div className="notice error">{error}</div>}
           </div>
 
           <div className="inspector-actions">

@@ -10,6 +10,7 @@ import {
 } from '../lib/canvas';
 import { encodeToTarget } from '../lib/encode';
 import { formatBytes } from '../api';
+import { usePanelStatus } from '../status-context';
 
 type Fit = 'contain' | 'cover';
 
@@ -119,6 +120,14 @@ export default function IdPhotoQuick() {
   const [busy, setBusy] = useState<string | null>(null);
   const [applied, setApplied] = useState<Applied | null>(null);
   const [error, setError] = useState<string | null>(null);
+  usePanelStatus({
+    busy: Boolean(busy),
+    busyMessage: 'Đang cắt ảnh thẻ…',
+    error,
+    message: applied
+      ? `Đã áp dụng ${applied.label} ${applied.width}×${applied.height}.`
+      : null,
+  });
   const token = useRef(0);
 
   async function run(preset: Preset) {
@@ -227,7 +236,6 @@ export default function IdPhotoQuick() {
           <span>{formatBytes(applied.size)}</span>
         </div>
       )}
-      {error && <div className="notice error">{error}</div>}
     </div>
   );
 }

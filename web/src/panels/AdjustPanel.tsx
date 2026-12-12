@@ -5,6 +5,7 @@ import Filmstrip from '../components/Filmstrip';
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
 import { formatBytes } from '../api';
 import { usePreview } from '../preview-context';
+import { usePanelStatus } from '../status-context';
 import {
   ClientToolbar,
   toFilmItems,
@@ -246,6 +247,12 @@ export default function AdjustPanel() {
   const [previewBlob, setPreviewBlob] = useState<Blob | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [applied, setApplied] = useState(false);
+  usePanelStatus({
+    busy,
+    busyMessage: 'Đang chỉnh màu…',
+    error,
+    message: applied ? 'Đã áp dụng. Ảnh có thể đi tiếp sang tool khác.' : null,
+  });
 
   const urlRef = useRef<string | null>(null);
   const token = useRef(0);
@@ -556,13 +563,6 @@ export default function AdjustPanel() {
               onChange={(v) => setValue('sharpen', v)}
               format={(v) => v.toFixed(1)}
             />
-
-            {applied && (
-              <div className="notice">
-                Đã áp dụng. Ảnh có thể đi tiếp sang tool khác.
-              </div>
-            )}
-            {error && <div className="notice error">{error}</div>}
           </div>
 
           <div className="inspector-actions">

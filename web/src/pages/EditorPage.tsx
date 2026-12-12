@@ -9,23 +9,18 @@ import {
   type Control,
 } from '../tools';
 import { useAppState } from '../state';
+import { useStatus } from '../status-context';
 import { useEditor } from '../editor-context';
 import { useFiles, type PendingFile } from '../files';
-import { isBackground, isImageLayer } from '../lib/layers';
-import { backgroundFile, flattenDocument } from '../lib/render-layers';
-import { fileFromUrl } from '../lib/data-url';
+import { runServerTool } from '../lib/run-tool';
 import EditorCanvas from '../components/EditorCanvas';
 import QuickToolbar from '../components/QuickToolbar';
 import LayerDock from '../components/LayerDock';
+import CompressTabs from '../components/CompressTabs';
 import IdPhotoQuick from '../panels/IdPhotoQuick';
 import ContextMenu from '../components/ContextMenu';
 
 const WORK_KEY = 'it_editor_work';
-
-function outputType(job: ApiJob, fallback: string): string {
-  if (job.outFormat) return `image/${job.outFormat}`;
-  return fallback || 'image/png';
-}
 
 export default function EditorPage() {
   const { toolId } = useEditor();
@@ -35,6 +30,7 @@ export default function EditorPage() {
     TOOLS[0]!;
 
   const { state, applyUsage } = useAppState();
+  const { setProgress: setGlobalProgress, notify, clearProgress } = useStatus();
   const {
     pending,
     activeKey,
@@ -145,6 +141,25 @@ export default function EditorPage() {
     };
   }, []);
 
+  useEffect(() => {
+    if (progress) setGlobalProgress(progress);
+    else clearProgress();
+  }, [progress, setGlobalProgress, clearProgress]);
+
+  useEffect(() => {
+    if (error) notify(error, "error");
+  }, [error, notify]);
+
+  useEffect(() => {
+    if (exhausted) {
+      notify(
+        `Đã dùng hết ${state.usage.limit} lượt miễn phí hôm nay. Lượt đặt lại lúc 00:00 UTC.`,
+        "warn",
+        0,
+      );
+    }
+  }, [exhausted, state.usage.limit, notify]);
+
   function setParam(name: string, value: unknown) {
     setParams((prev) => ({ ...prev, [name]: value }));
     setDirty(true);
@@ -202,56 +217,18 @@ export default function EditorPage() {
         : `Đang xử lý — ${item.file.name}`
     );
 
-    const background = item.layers.find(isBackground);
-    const selected = item.layers.find((layer) => layer.id === item.activeLayerId);
-    const imageTarget = selected && isImageLayer(selected) ? selected : null;
-    const backgroundTarget = Boolean(
-      background && item.activeLayerId === background.id
-    );
-    const input = imageTarget
-      ? await fileFromUrl(imageTarget.url, imageTarget.name)
-      : backgroundTarget || !background
-        ? await backgroundFile(item)
-        : await flattenDocument(item);
-
-    const { job, usage } = await api.createJob(input, tool.id, params);
-    applyUsage(usage);
-
-    // Tải kết quả về máy để bước sau dùng chính bản vừa xử lý.
-    const blob = await api.fetchBlob(job.fileUrl);
-    const type = blob.type || outputType(job, item.file.type);
-    const name = job.fileName || item.file.name;
-    const file = new File([blob], name, { type, lastModified: Date.now() });
+    const job = await runServerTool({
+      item,
+      toolId: tool.id,
+      params,
+      label: tool.title,
+      applyUsage,
+      setMask,
+      replacePending,
+      replaceLayer,
+    });
 
     if (!aliveRef.current) return;
-
-    // Xoá nền trong suốt trên Background: lưu mask non-destructive,
-    // giữ nguyên ảnh gốc để có thể hoàn tác hoặc đổi nền sau.
-    if (
-      tool.id === 'remove-bg' &&
-      backgroundTarget &&
-      !imageTarget &&
-      params.background === 'transparent'
-    ) {
-      const maskUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(reader.error);
-        reader.readAsDataURL(blob);
-      });
-      if (!aliveRef.current) return;
-      setMask(item.key, maskUrl, 'Xoá nền');
-      setLastJob({ key: item.key, job });
-      return;
-    }
-
-    if (imageTarget) {
-      await replaceLayer(item.key, imageTarget.id, file, tool.title);
-      setLastJob({ key: item.key, job });
-      return;
-    }
-
-    replacePending(item.key, file, !backgroundTarget, tool.title);
     setLastJob({ key: item.key, job });
   }
 
@@ -267,6 +244,7 @@ export default function EditorPage() {
       await runOne(active, 0, 1);
       if (token !== runToken.current) return false;
       setDirty(false);
+      notify('Đã xử lý ảnh.', 'success');
       return true;
     } catch (err) {
       if (token !== runToken.current) return false;
@@ -358,13 +336,17 @@ export default function EditorPage() {
   async function quickEdit(kind: 'rotL' | 'rotR' | 'flipH' | 'flipV') {
     if (!active || busy) return;
 
+    setGlobalProgress('Đang xoay/lật ảnh…');
     try {
       const { rotateDocument } = await import('../lib/rotate');
       const { file, transform } = await rotateDocument(active, kind);
       replacePending(active.key, file, false, 'Xoay/Lật', transform);
       setDirty(true);
+      notify('Đã xoay/lật ảnh.', 'success');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không chỉnh được ảnh.');
+    } finally {
+      clearProgress();
     }
   }
 
@@ -373,6 +355,7 @@ export default function EditorPage() {
 
     setZipping(true);
     setError(null);
+    setGlobalProgress('Đang tạo ZIP…');
     try {
       const { buildZip, downloadBytes } = await import('../lib/zip');
       const bytes = await buildZip(
@@ -380,10 +363,12 @@ export default function EditorPage() {
         (url) => api.fetchBytes(url)
       );
       downloadBytes(bytes, `image-tools-${Date.now()}.zip`);
+      notify(`Đã tạo ZIP ${pending.length} ảnh.`, 'success');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không tạo được ZIP.');
     } finally {
       setZipping(false);
+      clearProgress();
     }
   }
 
@@ -391,6 +376,7 @@ export default function EditorPage() {
     if (!active) return;
     setSheetBusy(true);
     setError(null);
+    setGlobalProgress('Đang tạo khổ in PDF…');
     try {
       const [{ photoSheet }, { downloadBytes }] = await Promise.all([
         import('../lib/pdf'),
@@ -403,10 +389,12 @@ export default function EditorPage() {
       });
 
       downloadBytes(sheet.bytes, `kho-in-${Date.now()}.pdf`);
+      notify('Đã tạo khổ in PDF.', 'success');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không tạo được khổ in.');
     } finally {
       setSheetBusy(false);
+      clearProgress();
     }
   }
 
@@ -564,21 +552,8 @@ export default function EditorPage() {
           onToggleCompare={() => setCompare((value) => !value)}
         />
 
-        {(exhausted || progress || error || batchConfirm) && (
+        {batchConfirm && (
           <div className="editor-alerts">
-            {exhausted && (
-              <div className="notice warn">
-                Đã dùng hết {state.usage.limit} lượt miễn phí hôm nay. Lượt đặt
-                lại lúc 00:00 UTC.
-              </div>
-            )}
-            {progress && (
-              <div className="notice">
-                <span className="spin" aria-hidden="true" />
-                {progress}
-              </div>
-            )}
-            {error && <div className="notice error">{error}</div>}
             {batchConfirm && (
               <div className="notice batch-confirm">
                 <span>
@@ -757,6 +732,7 @@ export default function EditorPage() {
             {tool.badge && <span className="badge">{tool.badge}</span>}
           </div>
           <div className="inspector-sub">{tool.blurb}</div>
+          {tool.id === 'compress' && <CompressTabs />}
         </div>
 
         <div className="inspector-body">

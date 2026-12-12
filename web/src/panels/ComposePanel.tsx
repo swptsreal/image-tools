@@ -44,6 +44,7 @@ import {
 } from '../lib/render-layers';
 import type { PendingFile } from '../files';
 import { usePreview } from '../preview-context';
+import { usePanelStatus } from '../status-context';
 import { useToolMode } from '../tool-mode-context';
 import { useShortcuts } from '../shortcuts-context';
 import {
@@ -675,6 +676,7 @@ export default function ComposePanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  usePanelStatus({ error });
   const [tick, setTick] = useState(0);
   const [canvasMenu, setCanvasMenu] = useState<{
     x: number;
@@ -758,7 +760,7 @@ export default function ComposePanel() {
     overlays.find((overlay) => overlay.id === selected) ?? null;
   const selectedGroupMembers = selectedGroup
     ? overlays.filter(
-        (overlay) => overlay.groupId === selectedGroup && !groupHidden(overlay),
+        (overlay) => overlay.groupId === selectedGroup && !groupHidden(overlay)
       )
     : [];
   const menuOverlay = canvasMenu?.id
@@ -851,7 +853,7 @@ export default function ComposePanel() {
           maxY = Math.max(maxY, memberBox.y + memberBox.h);
         }
         ctx.save();
-        ctx.strokeStyle = "#22c55e";
+        ctx.strokeStyle = '#22c55e';
         ctx.lineWidth = Math.max(1.5, natural.w / 600);
         ctx.setLineDash([10, 6]);
         ctx.strokeRect(minX, minY, maxX - minX, maxY - minY);
@@ -1390,7 +1392,7 @@ export default function ComposePanel() {
             .map((overlay) => [
               overlay.id,
               { x: Number(overlay.x ?? 0), y: Number(overlay.y ?? 0) },
-            ]),
+            ])
         ),
       };
       return;
@@ -1434,7 +1436,7 @@ export default function ComposePanel() {
           return origin
             ? { ...overlay, x: origin.x + dx, y: origin.y + dy }
             : overlay;
-        }),
+        })
       );
       return;
     }
@@ -2442,13 +2444,6 @@ export default function ComposePanel() {
                   </div>
                 </>
               )}
-
-              {error && <div className="notice error">{error}</div>}
-            </div>
-
-            <div className="inspector-actions">
-              <div className="quota-note">Đã tự lưu · Ctrl+S</div>
-              {picker.input}
             </div>
           </>
         }

@@ -13,6 +13,7 @@ import {
   toBlob,
 } from "../lib/canvas";
 import { formatBytes } from "../api";
+import { usePanelStatus } from "../status-context";
 import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
 
 const ICO_SIZES = [16, 32, 48, 64, 128, 256];
@@ -31,6 +32,12 @@ export default function IconPanel() {
   const [result, setResult] = useState<Result | null>(null);
   const resultRef = useRef<Result | null>(null);
   const picker = useFilePicker(image.addFiles);
+  usePanelStatus({
+    busy,
+    busyMessage: "Đang tạo file icon…",
+    error,
+    message: result ? `Đã tạo ${result.name}.` : null,
+  });
 
   useEffect(() => {
     setResult((prev) => {
@@ -170,7 +177,6 @@ src={image.active?.url ?? null}
               </div>
             </div>
 
-            {error && <div className="notice error">{error}</div>}
             <div className="notice">
               Ảnh nên vuông và có nền trong suốt nếu làm favicon. Kết quả hiện bên dưới filmstrip
               để bạn tải khi sẵn sàng.

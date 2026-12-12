@@ -4,6 +4,7 @@ import EditorCanvas from '../components/EditorCanvas';
 import Filmstrip from '../components/Filmstrip';
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
 import { usePreview } from '../preview-context';
+import { usePanelStatus } from '../status-context';
 import {
   ClientToolbar,
   NumberField,
@@ -133,6 +134,12 @@ export default function CanvasPanel() {
   );
   const [error, setError] = useState<string | null>(null);
   const [applied, setApplied] = useState(false);
+  usePanelStatus({
+    busy,
+    busyMessage: 'Đang tạo khung…',
+    error,
+    message: applied ? 'Đã áp dụng lên ảnh đang chọn.' : null,
+  });
 
   const urlRef = useRef<string | null>(null);
   const token = useRef(0);
@@ -550,10 +557,6 @@ export default function CanvasPanel() {
                 Kích thước sau khi áp dụng: {dimensions.w}×{dimensions.h}
               </div>
             )}
-            {applied && (
-              <div className="notice">Đã áp dụng lên ảnh đang chọn.</div>
-            )}
-            {error && <div className="notice error">{error}</div>}
           </div>
 
           <div className="inspector-actions">

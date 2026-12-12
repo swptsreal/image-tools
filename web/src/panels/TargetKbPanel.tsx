@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import EditorShell from '../components/EditorShell';
 import EditorCanvas from '../components/EditorCanvas';
 import Filmstrip from '../components/Filmstrip';
+import CompressTabs from '../components/CompressTabs';
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
 import { encodeToTarget } from '../lib/encode';
 import { formatBytes, savedPercent } from '../api';
 import { usePreview } from '../preview-context';
+import { usePanelStatus } from '../status-context';
 import {
   ClientToolbar,
   NumberField,
@@ -38,6 +40,21 @@ export default function TargetKbPanel() {
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [applied, setApplied] = useState(false);
+
+  usePanelStatus({
+    busy,
+    busyMessage: 'Đang nén ảnh…',
+    error,
+    message: result
+      ? `Kết quả: ${formatBytes(result.blob.size)} · ${result.width}×${result.height}`
+      : applied
+        ? 'Đã áp dụng ảnh đã nén vào ảnh đang chọn.'
+        : null,
+    warning:
+      result && result.blob.size > target * 1024
+        ? 'Không đạt mục tiêu dù đã thu nhỏ — hãy tăng KB hoặc giảm chiều rộng.'
+        : null,
+  });
 
   const urlRef = useRef<string | null>(null);
   const token = useRef(0);
@@ -215,6 +232,7 @@ export default function TargetKbPanel() {
               Đặt dung lượng mong muốn. Ảnh được nén nhiều lần trên máy để tìm
               chất lượng cao nhất còn nằm dưới mức đó.
             </div>
+            <CompressTabs />
           </div>
 
           <div className="inspector-body">
@@ -264,25 +282,6 @@ export default function TargetKbPanel() {
               step={100}
               onChange={setMaxWidth}
             />
-
-            {result && (
-              <div className="notice">
-                <div>
-                  Kết quả: <b>{formatBytes(result.blob.size)}</b> ·{' '}
-                  {result.width}×{result.height}
-                </div>
-                {result.blob.size > target * 1024 && (
-                  <div className="hint">
-                    Không đạt mục tiêu dù đã thu nhỏ — hãy tăng KB hoặc giảm
-                    chiều rộng.
-                  </div>
-                )}
-              </div>
-            )}
-            {applied && (
-              <div className="notice">Đã áp dụng vào ảnh đang chọn.</div>
-            )}
-            {error && <div className="notice error">{error}</div>}
           </div>
 
           <div className="inspector-actions">

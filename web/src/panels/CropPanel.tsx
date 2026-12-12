@@ -9,6 +9,7 @@ import {
   useActiveImage,
   useFilePicker,
 } from './common';
+import { usePanelStatus } from '../status-context';
 
 interface CropRect {
   x: number;
@@ -51,6 +52,12 @@ export default function CropPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [applied, setApplied] = useState(false);
+  usePanelStatus({
+    busy,
+    busyMessage: 'Đang cắt ảnh…',
+    error,
+    message: applied ? 'Đã cắt. Ảnh có thể đi tiếp tool khác.' : null,
+  });
 
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{
@@ -487,12 +494,6 @@ export default function CropPanel() {
                 </div>
               </div>
             )}
-            {applied && (
-              <div className="notice">
-                Đã cắt. Ảnh có thể đi tiếp tool khác.
-              </div>
-            )}
-            {error && <div className="notice error">{error}</div>}
           </div>
 
           <div className="inspector-actions">

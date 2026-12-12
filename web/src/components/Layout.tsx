@@ -3,9 +3,9 @@ import { History, Infinity as InfinityIcon, Keyboard, ListRestart } from "lucide
 import { useEffect, useState } from "react";
 import { useAppState } from "../state";
 import { useEditor } from "../editor-context";
-import { useFiles } from "../files";
+import { useFiles, type PendingFile } from "../files";
 import { isBackground } from "../lib/layers";
-import { backgroundFile } from "../lib/render-layers";
+import { backgroundFile, flattenDocument } from "../lib/render-layers";
 import { usePreview } from "../preview-context";
 import { useShortcuts } from "../shortcuts-context";
 import { useToolMode } from "../tool-mode-context";
@@ -14,6 +14,9 @@ import { ToolIcon } from "../icons";
 import DownloadButton from "./DownloadButton";
 import ShortcutHelp from "./ShortcutHelp";
 import HistoryPanel from "./HistoryPanel";
+import AgentPanel from "../agent/AgentPanel";
+import { useAgent } from "../agent/agent-context";
+import StatusFooter from "./StatusFooter";
 import { saveAll, saveFile } from "../lib/download";
 
 const PAGE_TITLES: Record<string, string> = {
@@ -28,6 +31,7 @@ export default function Layout() {
   const { pending, active, undoPending, redoPending, setActiveKey } = useFiles();
   const { previewFile } = usePreview();
   const { setMode } = useToolMode();
+  const { toggle: toggleAgent } = useAgent();
   const location = useLocation();
   const [helpOpen, setHelpOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -66,6 +70,14 @@ export default function Layout() {
         keys: "mod+shift+s",
         label: "Tải tất cả (.zip)",
         handler: () => void saveAll(pending.map((item) => item.file)),
+      },
+      {
+        keys: "mod+k",
+        label: "Mở/đóng trợ lý AI",
+        allowInInput: true,
+        handler: () => {
+          if (location.pathname === "/editor") toggleAgent();
+        },
       },
       {
         keys: "alt+arrowleft",
@@ -129,37 +141,46 @@ export default function Layout() {
   const remainingLabel =
     usage.remaining === null ? "Không giới hạn" : `${usage.remaining}/${usage.limit} lượt`;
 
-  // Header tải đúng ảnh đã áp mask xoá nền, kể cả khi chưa commit.
-  const [maskedActive, setMaskedActive] = useState<File | null>(null);
-  const [maskedAll, setMaskedAll] = useState<{ blob: Blob; name: string }[]>([]);
+  // Header tải đúng ảnh đã áp mask / layer (kể cả kết quả AI), không chỉ file gốc.
+  const [exportActive, setExportActive] = useState<File | null>(null);
+  const [exportAll, setExportAll] = useState<{ blob: Blob; name: string }[]>([]);
   useEffect(() => {
     let cancelled = false;
-    const bg = active?.layers.find(isBackground);
-    if (!active || !bg?.maskUrl) {
-      setMaskedActive(null);
+
+    async function exportFile(item: PendingFile): Promise<File> {
+      const background = item.layers.find(isBackground);
+      if (!background) return item.file;
+      const hasVisibleOverlay = item.layers.some(
+        (layer) => !isBackground(layer) && !layer.hidden,
+      );
+      if (hasVisibleOverlay) return flattenDocument(item);
+      if (background.maskUrl) return backgroundFile(item);
+      return item.file;
+    }
+
+    if (!active) {
+      setExportActive(null);
     } else {
-      backgroundFile(active)
+      exportFile(active)
         .then((file) => {
-          if (!cancelled) setMaskedActive(file);
+          if (!cancelled) setExportActive(file);
         })
         .catch(() => {
-          if (!cancelled) setMaskedActive(null);
+          if (!cancelled) setExportActive(null);
         });
     }
 
     Promise.all(
       pending.map(async (item) => {
-        const itemBg = item.layers.find(isBackground);
-        if (!itemBg?.maskUrl) return { blob: item.file, name: item.file.name };
         try {
-          const file = await backgroundFile(item);
+          const file = await exportFile(item);
           return { blob: file, name: file.name };
         } catch {
           return { blob: item.file, name: item.file.name };
         }
       }),
     ).then((items) => {
-      if (!cancelled) setMaskedAll(items);
+      if (!cancelled) setExportAll(items);
     });
 
     return () => {
@@ -238,8 +259,8 @@ export default function Layout() {
             </button>
             {isEditor && active && (
               <DownloadButton
-                file={previewFile ?? maskedActive ?? active.file}
-                all={maskedAll.length > 0 ? maskedAll : pending.map((item) => ({ blob: item.file, name: item.file.name }))}
+                file={previewFile ?? exportActive ?? active.file}
+                all={exportAll.length > 0 ? exportAll : pending.map((item) => ({ blob: item.file, name: item.file.name }))}
                 compact
                 placement="down"
               />
@@ -254,10 +275,13 @@ export default function Layout() {
         <div className={`page-area${isEditor ? " flush" : ""}`}>
           <Outlet />
         </div>
+
+        <StatusFooter />
       </div>
 
       <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
       <HistoryPanel open={historyOpen} onClose={() => setHistoryOpen(false)} />
+      {isEditor && <AgentPanel />}
     </div>
   );
 }

@@ -50,7 +50,7 @@ export interface PendingFile {
   activeLayerId: string | null;
 }
 
-interface FilesContextValue {
+export interface FilesContextValue {
   pending: PendingFile[];
   activeKey: string | null;
   active: PendingFile | null;
@@ -73,6 +73,9 @@ interface FilesContextValue {
   setLayers: (key: string, overlays: OverlayLayer[]) => void;
   setGroups: (key: string, groups: LayerGroup[]) => void;
   setActiveLayerId: (key: string, id: string | null) => void;
+  /** Gom nhiều mutation của agent thành 1 snapshot history. */
+  beginBatch: (key: string, label: string) => void;
+  endBatch: (key: string, label?: string) => void;
   setMask: (key: string, maskUrl: string | undefined, label?: string) => void;
   /** Ghi ảnh kết quả vào một layer ảnh (không đụng Background). */
   replaceLayer: (
@@ -204,6 +207,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
   const recent = useRef<Map<string, number>>(new Map());
   const savedSig = useRef<Map<string, string>>(new Map());
   const hydrated = useRef(false);
+  const batch = useRef<{ key: string; label: string; startCursor: number } | null>(null);
 
   const release = useCallback((url: string) => {
     if (owned.current.delete(url)) URL.revokeObjectURL(url);
@@ -212,6 +216,27 @@ export function FilesProvider({ children }: { children: ReactNode }) {
   const active = pending.find((item) => item.key === activeKey) ?? pending[0] ?? null;
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
+
+  /** Trong batch của agent, không push snapshot trung gian. */
+  const commit = useCallback(
+    (
+      item: PendingFile,
+      next: {
+        file: File;
+        layers: Layer[];
+        groups: LayerGroup[];
+        activeLayerId: string | null;
+      },
+      label: string,
+      coalesceMs = 0,
+    ) => {
+      if (batch.current?.key === item.key) {
+        return { history: item.history, cursor: item.cursor };
+      }
+      return commitSnapshot(item, next, label, coalesceMs);
+    },
+    [],
+  );
 
   // Ảnh đang chọn dùng chung cho mọi panel và header.
   useEffect(() => {
@@ -475,7 +500,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
               ? { ...layer, hidden: true }
               : layer,
         );
-        const pushed = commitSnapshot(
+        const pushed = commit(
           target,
           {
             file,
@@ -519,7 +544,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
             );
             return { ...layer, url: dataUrl, width, height };
           });
-          const pushed = commitSnapshot(
+          const pushed = commit(
             item,
             {
               file: item.file,
@@ -704,7 +729,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
         const bg =
           item.layers.find(isBackground) ?? backgroundLayer(item.file, item.url);
         const layers = [bg, ...overlays] as Layer[];
-        const pushed = commitSnapshot(
+        const pushed = commit(
           item,
           {
             file: item.file,
@@ -729,7 +754,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
     setPending((prev) =>
       prev.map((item) => {
         if (item.key !== key) return item;
-        const pushed = commitSnapshot(
+        const pushed = commit(
           item,
           {
             file: item.file,
@@ -756,6 +781,46 @@ export function FilesProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
+  const beginBatch = useCallback((key: string, label: string) => {
+    if (batch.current) return;
+    const item = pendingRef.current.find((entry) => entry.key === key);
+    if (!item) return;
+    batch.current = { key, label, startCursor: item.cursor };
+  }, []);
+
+  const endBatch = useCallback((key: string, label?: string) => {
+    const current = batch.current;
+    if (!current || current.key !== key) return;
+    batch.current = null;
+    setPending((prev) =>
+      prev.map((item) => {
+        if (item.key !== key) return item;
+        const start = item.history[current.startCursor];
+        if (
+          start &&
+          start.file === item.file &&
+          serializeLayers(start.layers) === serializeLayers(item.layers) &&
+          JSON.stringify(start.groups) === JSON.stringify(item.groups) &&
+          start.activeLayerId === item.activeLayerId
+        ) {
+          return item;
+        }
+        const history = item.history.slice(0, current.startCursor + 1);
+        history.push(
+          snapshotOf(
+            item.file,
+            item.layers,
+            item.groups,
+            item.activeLayerId,
+            label ?? current.label,
+          ),
+        );
+        while (history.length > 10) history.shift();
+        return { ...item, history, cursor: history.length - 1 };
+      }),
+    );
+  }, []);
+
   const setMask = useCallback(
     (key: string, maskUrl: string | undefined, label = "Xoá nền") => {
       setPending((prev) =>
@@ -764,7 +829,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
           const layers = item.layers.map((layer) =>
             isBackground(layer) ? { ...layer, maskUrl } : layer,
           );
-          const pushed = commitSnapshot(
+          const pushed = commit(
             item,
             {
               file: item.file,
@@ -871,6 +936,8 @@ export function FilesProvider({ children }: { children: ReactNode }) {
         setLayers,
         setGroups,
         setActiveLayerId,
+        beginBatch,
+        endBatch,
         setMask,
         replaceLayer,
         flush,

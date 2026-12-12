@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, type AppState } from "./api";
 import { StateContext } from "./state";
+import { StatusProvider } from "./status-context";
 import { FilesProvider } from "./files";
 import { PreviewProvider } from "./preview-context";
 import { ShortcutsProvider } from "./shortcuts-context";
 import { ToolModeProvider } from "./tool-mode-context";
 import { EditorProvider, useEditor } from "./editor-context";
+import { AgentProvider } from "./agent/agent-context";
 import { DEFAULT_TOOL_ID, TOOLS, toolByPath } from "./tools";
 import Layout from "./components/Layout";
 import Home from "./pages/Home";
@@ -84,26 +86,30 @@ export default function App() {
 
   return (
     <StateContext.Provider value={{ state, refresh: load, applyUsage }}>
-      <EditorProvider>
-        <FilesProvider>
-          <PreviewProvider>
-            <ShortcutsProvider>
-              <ToolModeProvider>
-                <Routes>
-                  <Route element={<Layout />}>
-                    <Route index element={<Home />} />
-                    <Route path="/editor" element={<EditorRoute />} />
-                    <Route path="/history" element={<History />} />
-                    <Route path="/privacy" element={<PrivacyPage />} />
-                    <Route path="/licenses" element={<LicensesPage />} />
-                    <Route path="*" element={<LegacyRoute />} />
-                  </Route>
-                </Routes>
-              </ToolModeProvider>
-            </ShortcutsProvider>
-          </PreviewProvider>
-        </FilesProvider>
-      </EditorProvider>
+      <StatusProvider>
+        <EditorProvider>
+          <FilesProvider>
+            <PreviewProvider>
+              <ShortcutsProvider>
+                <ToolModeProvider>
+                  <AgentProvider>
+                    <Routes>
+                      <Route element={<Layout />}>
+                        <Route index element={<Home />} />
+                        <Route path="/editor" element={<EditorRoute />} />
+                        <Route path="/history" element={<History />} />
+                        <Route path="/privacy" element={<PrivacyPage />} />
+                        <Route path="/licenses" element={<LicensesPage />} />
+                        <Route path="*" element={<LegacyRoute />} />
+                      </Route>
+                    </Routes>
+                  </AgentProvider>
+                </ToolModeProvider>
+              </ShortcutsProvider>
+            </PreviewProvider>
+          </FilesProvider>
+        </EditorProvider>
+      </StatusProvider>
     </StateContext.Provider>
   );
 }

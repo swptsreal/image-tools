@@ -6,10 +6,12 @@ import {
   MousePointer2,
   RotateCcw,
   RotateCw,
+  Sparkles,
 } from "lucide-react";
 import { QUICK_TOOL_IDS, TOOLS } from "../tools";
 import { useEditor } from "../editor-context";
 import { useToolMode } from "../tool-mode-context";
+import { useAgent } from "../agent/agent-context";
 import { ToolIcon } from "../icons";
 
 const QUICK_IDS = QUICK_TOOL_IDS;
@@ -35,6 +37,7 @@ export default function QuickToolbar({
 }: Props) {
   const { toolId, openTool } = useEditor();
   const { mode, setMode } = useToolMode();
+  const { toggle: toggleAgent } = useAgent();
   const quick = QUICK_IDS.map((id) => TOOLS.find((tool) => tool.id === id)).filter(
     (tool): tool is NonNullable<typeof tool> => Boolean(tool),
   );
@@ -58,6 +61,18 @@ export default function QuickToolbar({
       </nav>
 
       <div className="toolbar-right">
+        <button
+          type="button"
+          className="zoom-btn agent-launch"
+          onClick={toggleAgent}
+          title="Trợ lý AI (Ctrl/Cmd+K)"
+          aria-label="Trợ lý AI"
+        >
+          <Sparkles size={15} />
+        </button>
+
+        <span className="toolbar-sep" aria-hidden="true" />
+
         <div className="editor-tools" role="group" aria-label="Chế độ chỉnh">
           <button
             type="button"

@@ -66,6 +66,8 @@ export interface ToolDef {
   blurb: string;
   accept: string;
   group: ToolGroup;
+  /** Ẩn khỏi rail/home; vẫn dùng được qua route hoặc tab nội bộ. */
+  hidden?: boolean;
   controls: Control[];
   badge?: string;
   note?: string;
@@ -83,11 +85,9 @@ export const GROUP_LABELS: Record<ToolGroup, string> = {
 
 export const GROUP_ORDER: ToolGroup[] = ["basic", "ai", "special", "docs", "utils"];
 
-/** 7–8 tool nhanh nằm ở toolbar ngang, không lặp lại ở rail dọc. */
+/** 5 tool nhanh nằm ở toolbar ngang, không lặp lại ở rail dọc. */
 export const QUICK_TOOL_IDS = [
   "compress",
-  "target-kb",
-  "convert",
   "resize",
   "crop",
   "trim",
@@ -141,6 +141,7 @@ export const TOOLS: ToolDef[] = [
     blurb: "Đặt dung lượng mục tiêu (ví dụ 200 KB) và nén ngay trên trình duyệt.",
     accept: "image/*",
     group: "basic",
+    hidden: true,
     clientPage: "target-kb",
     controls: [],
     note: "Chạy hoàn toàn trong trình duyệt — không gửi ảnh, không tốn lượt.",
@@ -153,6 +154,7 @@ export const TOOLS: ToolDef[] = [
     blurb: "Chuyển giữa JPG, PNG, WebP, AVIF. Ảnh HEIC từ iPhone được hỗ trợ.",
     accept: "image/*,.heic,.heif",
     group: "basic",
+    hidden: true,
     controls: [
       {
         kind: "select",
@@ -500,7 +502,7 @@ export function toolLabel(id: string): string {
 }
 
 export function toolsByGroup(group: ToolGroup): ToolDef[] {
-  return TOOLS.filter((tool) => tool.group === group);
+  return TOOLS.filter((tool) => tool.group === group && !tool.hidden);
 }
 
 export function defaultParams(tool: ToolDef): Record<string, unknown> {

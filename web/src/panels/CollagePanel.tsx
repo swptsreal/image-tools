@@ -3,6 +3,7 @@ import EditorShell from "../components/EditorShell";
 import EditorCanvas from "../components/EditorCanvas";
 import Filmstrip from "../components/Filmstrip";
 import { ctx2d, downloadBlob, drawContain, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
+import { usePanelStatus } from "../status-context";
 import { ClientToolbar, NumberField, toFilmItems, useActiveImage, useFilePicker } from "./common";
 
 export default function CollagePanel() {
@@ -16,6 +17,12 @@ export default function CollagePanel() {
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const picker = useFilePicker(image.addFiles);
+  usePanelStatus({
+    busy,
+    busyMessage: "Đang ghép ảnh…",
+    error,
+    message: result ? `Đã ghép ${image.pending.length} ảnh.` : null,
+  });
 
   useEffect(() => {
     setResult((prev) => {
@@ -137,8 +144,6 @@ export default function CollagePanel() {
                 <option value="png">PNG</option>
               </select>
             </div>
-
-            {error && <div className="notice error">{error}</div>}
           </div>
 
           <div className="inspector-actions">

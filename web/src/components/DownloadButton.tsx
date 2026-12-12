@@ -2,15 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Download } from "lucide-react";
 import { zip } from "fflate";
 import { ctx2d, downloadBlob, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
-import { formatBytes } from "../api";
+import { api, formatBytes } from "../api";
+import { useAppState } from "../state";
+import { useStatus } from "../status-context";
 
-type Format = "current" | "image/jpeg" | "image/png" | "image/webp";
+type Format = "current" | "image/jpeg" | "image/png" | "image/webp" | "image/avif";
 
 const FORMATS: { value: Format; label: string; ext: string }[] = [
   { value: "current", label: "Giữ định dạng", ext: "" },
   { value: "image/jpeg", label: "JPEG", ext: "jpg" },
   { value: "image/png", label: "PNG", ext: "png" },
   { value: "image/webp", label: "WebP", ext: "webp" },
+  { value: "image/avif", label: "AVIF (Cloudflare · 1 lượt)", ext: "avif" },
 ];
 
 function extFor(type: string): string {
@@ -39,8 +42,9 @@ export default function DownloadButton({
   const [format, setFormat] = useState<Format>("current");
   const [quality, setQuality] = useState(0.9);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const { applyUsage } = useAppState();
+  const { setProgress: setStatusProgress, notify, clearProgress } = useStatus();
 
   useEffect(() => {
     if (!open) return;
@@ -62,11 +66,18 @@ export default function DownloadButton({
 
   const down = async () => {
     setBusy(true);
-    setError(null);
+    setStatusProgress("Đang tạo file tải xuống…");
     try {
       const base = file.name.replace(/\.[^.]+$/, "");
       if (format === "current" || format === file.type) {
         downloadBlob(file, file.name);
+      } else if (format === "image/avif") {
+        // Canvas không encode AVIF → dùng Cloudflare Images (tốn 1 lượt).
+        setStatusProgress("Đang chuyển sang AVIF…");
+        const { job, usage } = await api.createJob(file, "convert", { format: "avif" });
+        applyUsage(usage);
+        const blob = await api.fetchBlob(job.fileUrl);
+        downloadBlob(blob, `${base}.avif`);
       } else {
         const bitmap = await loadBitmap(file);
         const canvas = makeCanvas(bitmap.width, bitmap.height);
@@ -84,10 +95,13 @@ export default function DownloadButton({
         );
         downloadBlob(blob, `${base}.${extFor(format)}`);
       }
+      notify("Đã tạo file tải xuống.", "success");
       setOpen(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không tải được ảnh.");
+      const message = err instanceof Error ? err.message : "Không tải được ảnh.";
+      notify(message, "error");
     } finally {
+      clearProgress();
       setBusy(false);
     }
   };
@@ -95,7 +109,7 @@ export default function DownloadButton({
   const downAll = async () => {
     if (!all || all.length === 0) return;
     setBusy(true);
-    setError(null);
+    setStatusProgress("Đang tạo ZIP…");
     try {
       const files: Record<string, Uint8Array> = {};
       const taken = new Set<string>();
@@ -116,10 +130,13 @@ export default function DownloadButton({
         new Blob([zipped.slice().buffer as ArrayBuffer], { type: "application/zip" }),
         `image-tools-${Date.now()}.zip`,
       );
+      notify(`Đã tạo ZIP ${all.length} ảnh.`, "success");
       setOpen(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không tạo được ZIP.");
+      const message = err instanceof Error ? err.message : "Không tạo được ZIP.";
+      notify(message, "error");
     } finally {
+      clearProgress();
       setBusy(false);
     }
   };
@@ -141,7 +158,7 @@ export default function DownloadButton({
       {open && (
         <div className={`download-pop${placement === "down" ? " down" : ""}`} role="dialog" aria-label="Tuỳ chọn tải xuống">
           <div className="download-title">Tải ảnh xuống</div>
-          <div className="hint" style={{ marginBottom: 8 }}>
+          <div className="hint download-file-hint" style={{ marginBottom: 8 }}>
             {file.name} · {formatBytes(file.size)}
           </div>
 
@@ -162,6 +179,16 @@ export default function DownloadButton({
             ))}
           </select>
 
+          <div className="hint" style={{ marginTop: 4 }}>
+            Chọn định dạng khác để chuyển đổi ngay khi tải.
+          </div>
+          {format === "image/avif" && (
+            <div className="hint" style={{ color: "var(--warn)" }}>
+              AVIF dùng Cloudflare Images, tốn 1 lượt xử lý. ZIP vẫn giữ định
+              dạng hiện tại.
+            </div>
+          )}
+
           {(format === "image/jpeg" || format === "image/webp") && (
             <div className="field" style={{ marginTop: 10 }}>
               <label htmlFor="dl-quality">Chất lượng — {Math.round(quality * 100)}%</label>
@@ -177,7 +204,6 @@ export default function DownloadButton({
             </div>
           )}
 
-          {error && <div className="notice error">{error}</div>}
 
           <button
             type="button"

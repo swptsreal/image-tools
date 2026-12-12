@@ -4,6 +4,7 @@ import EditorShell from "../components/EditorShell";
 import EditorCanvas from "../components/EditorCanvas";
 import Filmstrip from "../components/Filmstrip";
 import { formatBytes } from "../api";
+import { usePanelStatus } from "../status-context";
 import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
 
 interface Result {
@@ -20,6 +21,12 @@ export default function PdfPanel() {
   const [result, setResult] = useState<Result | null>(null);
   const resultRef = useRef<Result | null>(null);
   const picker = useFilePicker(image.addFiles);
+  usePanelStatus({
+    busy,
+    busyMessage: "Đang tạo PDF…",
+    error,
+    message: result ? `Đã tạo PDF ${result.pages} trang.` : null,
+  });
 
   useEffect(
     () => () => {
@@ -108,7 +115,6 @@ export default function PdfPanel() {
               Chạy hoàn toàn trong trình duyệt — không gửi ảnh lên máy chủ, không tốn lượt.
               PDF chỉ được tải khi bạn bấm nút.
             </div>
-            {error && <div className="notice error">{error}</div>}
           </div>
 
           <div className="inspector-actions">

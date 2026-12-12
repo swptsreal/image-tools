@@ -66,6 +66,30 @@ export default function PrivacyPage() {
       </div>
 
       <div className="card">
+        <div className="card-title">Trợ lý AI (Gemini)</div>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Khi bạn dùng trợ lý AI, ứng dụng gọi <strong>Google Gemini API trực tiếp</strong>{" "}
+          bằng API key của bạn. Key được mã hoá bằng passphrase và lưu trong IndexedDB
+          trên máy; key không được gửi về server của Image Tools.
+        </p>
+        <ul style={{ margin: "10px 0 0", paddingLeft: 20, lineHeight: 1.9 }}>
+          <li>
+            Gửi <strong>ảnh thu nhỏ ≤1536px</strong> + mô tả document (kích thước, layer,
+            nhóm) để lập kế hoạch.
+          </li>
+          <li>
+            Gửi <strong>ảnh gốc</strong> chỉ khi bạn yêu cầu sửa pixel bằng model ảnh.
+          </li>
+          <li>Gửi nội dung prompt của bạn.</li>
+          <li>
+            Gemini trả phí không dùng dữ liệu để huấn luyện, lưu request khoảng 55 ngày.
+            Free tier có thể dùng dữ liệu để cải thiện sản phẩm và không có quyền tạo ảnh.
+          </li>
+          <li>Ảnh do Gemini tạo có SynthID (watermark vô hình).</li>
+        </ul>
+      </div>
+
+      <div className="card">
         <div className="card-title">Chúng tôi không làm gì</div>
         <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.9 }}>
           <li>Không dùng ảnh của bạn để huấn luyện model.</li>
