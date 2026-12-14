@@ -6,6 +6,7 @@ import {
   MousePointer2,
   RotateCcw,
   RotateCw,
+  Shapes,
   Sparkles,
 } from "lucide-react";
 import { QUICK_TOOL_IDS, TOOLS } from "../tools";
@@ -85,16 +86,28 @@ export default function QuickToolbar({
             <MousePointer2 size={15} />
           </button>
           {toolId === "edit" && (
-            <button
-              type="button"
-              className={`zoom-btn${mode === "brush" ? " active" : ""}`}
-              onClick={() => setMode("brush")}
-              title="Vẽ tay (B)"
-              aria-label="Vẽ tay"
-              aria-pressed={mode === "brush"}
-            >
-              <Brush size={15} />
-            </button>
+            <>
+              <button
+                type="button"
+                className={`zoom-btn${mode === "brush" ? " active" : ""}`}
+                onClick={() => setMode("brush")}
+                title="Vẽ tay (B)"
+                aria-label="Vẽ tay"
+                aria-pressed={mode === "brush"}
+              >
+                <Brush size={15} />
+              </button>
+              <button
+                type="button"
+                className={`zoom-btn${mode === "shape" ? " active" : ""}`}
+                onClick={() => setMode("shape")}
+                title="Vẽ hình (S)"
+                aria-label="Vẽ hình"
+                aria-pressed={mode === "shape"}
+              >
+                <Shapes size={15} />
+              </button>
+            </>
           )}
           <button
             type="button"

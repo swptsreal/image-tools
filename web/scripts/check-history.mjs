@@ -31,11 +31,22 @@ await page.locator('.inspector-actions input[type="file"]').last().setInputFiles
 await page.waitForTimeout(1200);
 
 const layers = () => page.locator(".layers-panel .layer-row").count();
+const canvasBox = await page.locator(".canvas-layer").first().boundingBox();
+async function addShapeByDrag() {
+  if (!canvasBox) throw new Error("không có canvas");
+  await page.getByRole("button", { name: /^Chữ nhật$/ }).click();
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.2, canvasBox.y + canvasBox.height * 0.2);
+  await page.mouse.down();
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.6, canvasBox.y + canvasBox.height * 0.6, {
+    steps: 10,
+  });
+  await page.mouse.up();
+}
 
 await page.getByRole("button", { name: /Thêm chữ/i }).click();
 await page.waitForTimeout(900);
 const afterText = await layers();
-await page.getByRole("button", { name: /Thêm hình/i }).click();
+await addShapeByDrag();
 await page.waitForTimeout(900);
 const afterShape = await layers();
 
@@ -68,7 +79,7 @@ log(
 // F5 vẫn giữ lịch sử và undo được.
 await page.getByRole("button", { name: /Thêm chữ/i }).click();
 await page.waitForTimeout(700);
-await page.getByRole("button", { name: /Thêm hình/i }).click();
+await addShapeByDrag();
 await page.waitForTimeout(1400);
 await page.reload({ waitUntil: "domcontentloaded" });
 await page.waitForSelector(".canvas-shell");

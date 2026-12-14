@@ -24,7 +24,7 @@ Giới hạn mềm **100 lượt/ngày cho toàn server** (đặt lại 00:00 UT
 | **Tăng độ nét AI**         | `fit.upscale=generate` (ESRGAN của Cloudflare)                                                           |
 | **Ảnh thẻ**                | 2 tab: `segment` + `gravity=face` + `zoom` (AI), và Cắt nhanh client-side từ ảnh gốc, kèm khổ in PDF     |
 | **Ảnh sản phẩm**           | `segment` + `background` + `fit=pad` theo chuẩn sàn                                                      |
-| **Edit** (mặc định)        | Chữ, logo, hình, sticker, nét vẽ, mũi tên, template — kéo trực tiếp trên canvas, 0đ                      |
+| **Edit** (mặc định)        | Chữ, logo, sticker, 4 loại bút (cọ/mực/dạ/chì), Tẩy, hình dựng sẵn (mũi tên, đường thẳng, đường cong, chữ nhật, vuông, tròn, ellipse, tam giác, sao), template — kéo trực tiếp trên canvas, 0đ |
 | **Layer ảnh**              | Kéo ảnh từ filmstrip vào canvas; di chuyển, resize, độ mờ riêng từng layer — 0đ                          |
 | **Chuột phải**             | Context menu layer/group/filmstrip/canvas/history: multi-select, opacity, export layer, truncate history |
 | **Layer style**            | Blend mode 8 chế độ, text outline, bóng đổ/viền ảnh, bóng shape, xoay tự do                              |
@@ -73,9 +73,23 @@ chung một màn hình editor. Không tool nào có giao diện riêng hay route
   có thêm **Tải tất cả ảnh (.zip)**. Chỉ tải khi bấm.
 - **Pipeline:** ảnh sau mỗi lần áp dụng trở thành bản hiện tại để đi tiếp tool
   khác; có Undo/Redo trong filmstrip.
-- **Edit là tool mặc định:** mở editor là vào Edit; chế độ Chọn / Vẽ tay / Di chuyển
-  nằm cố định bên phải toolbar ngang; layer list kiểu Photoshop (eye, thumbnail,
-  tên, lock, nhóm lớp) ghim ở cuối inspector.
+- **Edit là tool mặc định:** mở editor là vào Edit; chế độ Chọn / Vẽ tay / Vẽ
+  hình / Di chuyển nằm cố định bên phải toolbar ngang; layer list kiểu Photoshop
+  (eye, thumbnail, tên, lock, nhóm lớp) ghim ở cuối inspector.
+- **Vẽ tay mượt:** nét đang kéo chỉ render trên canvas preview, nhả chuột mới ghi
+  vào document (1 lần cập nhật + 1 bước undo), nên nét dài không giật.
+- **Chọn/kéo/resize/xoay mượt:** thao tác trên layer cũng preview trực tiếp trên
+  canvas, chỉ commit khi nhả chuột — không tạo snapshot history mỗi frame. Khung
+  chọn + đường căn chỉnh chỉ hiện ở chế độ **Chọn (V)**; click vùng nền ngoài ảnh
+  để bỏ chọn.
+- **Tay nắm xoay:** chọn layer sẽ thấy tay nắm xoay ở góc trên phải và ô resize ở
+  góc dưới phải; giữ Shift khi xoay để bám mốc 15°.
+- **Tẩy:** chọn Tẩy rồi kéo/chạm lên vùng cần xoá — khoét đúng theo nét kéo trên
+  nét vẽ, hình và sticker (không xoá toàn bộ object, không đụng ảnh/chữ/logo).
+- **Một layer vẽ tay:** mọi nét brush/pen/marker/pencil gộp vào layer “Vẽ tay”;
+  hình dựng sẵn vẫn là layer riêng để chỉnh độ dày, độ mờ, màu, xoay.
+- **Bố cục inspector:** Template nằm trong nhóm “Thêm lớp” dạng select; sticker
+  nằm chung nhóm “Hình dạng”; bỏ nút thêm hình dạng trùng lặp.
 - **Target rõ ràng:** chọn layer `Background` trong LayerDock để chỉ sửa ảnh gốc,
   hoặc chọn layer text/logo/hình để tool tác động lên bản đã ghép. Kết quả tổng hợp
   sẽ ẩn các layer nguồn.
@@ -101,7 +115,7 @@ chung một màn hình editor. Không tool nào có giao diện riêng hay route
 - **Canvas cố định:** canvas, inspector bên phải và filmstrip bên dưới có kích
   thước cố định theo viewport, không co giãn khi đổi tool.
 - **Phím tắt:** `?` mở bảng phím tắt; `Ctrl/Cmd+Z` hoàn tác, `Ctrl/Cmd+S` tải ảnh,
-  `Ctrl/Cmd+Shift+S` tải tất cả ZIP, `Alt+1…8` mở tool nhanh, `V/B/H` đổi chế độ,
+  `Ctrl/Cmd+Shift+S` tải tất cả ZIP, `Alt+1…8` mở tool nhanh, `V/B/S/H` đổi chế độ,
   `T` thêm chữ, `Delete` xoá lớp, `+/-/0` zoom.
 - **F5 không mất việc:** danh sách ảnh đang chỉnh lưu ở IndexedDB; tool, thông số,
   ảnh đang chọn và kết quả lưu ở localStorage.
@@ -315,6 +329,7 @@ node scripts/check-persist.mjs    # F5 giữ ảnh đang chỉnh + kết quả �
 node scripts/check-pipeline.mjs   # nén KB → chỉnh màu → undo/redo, route không đổi
 node scripts/check-crop.mjs       # crop 1:1 + kéo tự do
 node scripts/check-compose.mjs    # chữ, logo, hình khối; áp dụng vào ảnh
+node scripts/check-draw.mjs       # bút/nét gộp layer, hình dựng sẵn, tẩy, kéo + xoay, F5
 node scripts/check-image-layer.mjs # ảnh khay, snap, blend, style, opacity, F5
 node scripts/check-context-menu.mjs # chuột phải, Shift+F10, multi-select, history
 node scripts/check-groups.mjs    # nhóm nhiều layer, chọn nhóm, kéo cả nhóm

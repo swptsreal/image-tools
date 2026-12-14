@@ -31,6 +31,7 @@ import {
   type LayerGroup,
   type OverlayLayer,
 } from "../lib/layers";
+import { translateStrokes, type DrawStroke } from "../lib/strokes";
 
 /** Layer panel dùng chung cho mọi tool. */
 const BLEND_MODES = [
@@ -420,6 +421,9 @@ export default function LayerDock() {
         x: point.x + 12,
         y: point.y + 12,
       }));
+    }
+    if (overlay.type === "draw" && Array.isArray(overlay.strokes)) {
+      copy.strokes = translateStrokes(overlay.strokes as DrawStroke[], 12, 12);
     }
     setLayers(
       active!.key,
@@ -1085,6 +1089,17 @@ export default function LayerDock() {
             <span
               className="layer-swatch"
               style={{ background: String(overlay.color ?? "#f97316") }}
+            />
+          )}
+          {overlay?.type === "draw" && (
+            <span
+              className="layer-swatch"
+              style={{
+                background: String(
+                  (overlay.strokes as DrawStroke[] | undefined)?.[0]?.color ??
+                    "#f97316",
+                ),
+              }}
             />
           )}
         </span>

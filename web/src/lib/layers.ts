@@ -1,5 +1,8 @@
 /** Model lớp dùng chung cho mọi tool trong editor. */
 
+import { SHAPE_LABELS, type ShapeKind } from "./shapes";
+import { strokesBounds, type DrawStroke } from "./strokes";
+
 export interface BackgroundLayer {
   id: string;
   type: "raster";
@@ -14,13 +17,15 @@ export interface BackgroundLayer {
   maskUrl?: string;
 }
 
-/** Text / shape / sticker / logo / brush / ảnh chèn được lưu dạng object tự do. */
+/** Text / shape / sticker / logo / brush / draw / ảnh chèn lưu dạng object tự do. */
 export type OverlayLayer = Record<string, unknown> & {
   id: string;
-  type: "text" | "shape" | "sticker" | "logo" | "brush" | "image";
+  type: "text" | "shape" | "sticker" | "logo" | "brush" | "draw" | "image";
   hidden: boolean;
   locked: boolean;
   groupId?: string | null;
+  /** Các lỗ tẩy đã khoét trên object (hình/sticker). */
+  eraseHoles?: EraseHole[];
 };
 
 export type ImageLayer = OverlayLayer & {
@@ -36,6 +41,16 @@ export type ImageLayer = OverlayLayer & {
 };
 
 export type Layer = BackgroundLayer | OverlayLayer;
+
+/** Lỗ tẩy trên một object (toạ độ chuẩn hoá theo hộp bao của object). */
+export interface EraseHole {
+  /** Tâm theo 0..1 của chiều rộng hộp. */
+  x: number;
+  /** Tâm theo 0..1 của chiều cao hộp. */
+  y: number;
+  /** Bán kính theo 0..1 của cạnh nhỏ hộp. */
+  r: number;
+}
 
 export interface LayerGroup {
   id: string;
@@ -65,8 +80,12 @@ export function overlayName(layer: Layer): string {
     return text || "Chữ";
   }
   if (layer.type === "logo") return String(value.name ?? "Logo");
-  if (layer.type === "shape") return String(value.shape ?? "Hình");
+  if (layer.type === "shape") {
+    const kind = String(value.shape ?? "rect") as ShapeKind;
+    return SHAPE_LABELS[kind] ?? "Hình";
+  }
   if (layer.type === "sticker") return String(value.icon ?? "Sticker");
+  if (layer.type === "draw") return String(value.name ?? "Vẽ tay");
   return "Nét vẽ";
 }
 
@@ -77,6 +96,7 @@ export function layerTypeLabel(layer: Layer): string {
   if (layer.type === "logo") return "Logo";
   if (layer.type === "shape") return "Hình";
   if (layer.type === "sticker") return "Sticker";
+  if (layer.type === "draw") return "Vẽ";
   return "Nét";
 }
 
@@ -183,6 +203,13 @@ function textBounds(layer: OverlayLayer) {
 
 function overlayBox(layer: OverlayLayer) {
   if (layer.type === "text") return textBounds(layer);
+  if (layer.type === "draw") {
+    const strokes = (layer.strokes ?? []) as DrawStroke[];
+    if (strokes.length === 0) {
+      return { x: Number(layer.x ?? 0), y: Number(layer.y ?? 0), w: 0, h: 0 };
+    }
+    return strokesBounds(strokes);
+  }
   if (layer.type === "brush") {
     const points = (layer.points ?? []) as { x: number; y: number }[];
     if (points.length === 0) {
@@ -250,29 +277,49 @@ export function transformLayers(layers: Layer[], t: LayerTransform): Layer[] {  
         y: point.y * sy + dy,
       }));
     }
+    if (Array.isArray(layer.strokes)) {
+      const strokeScale = Math.min(sx, sy);
+      next.strokes = (layer.strokes as DrawStroke[]).map((stroke) => ({
+        ...stroke,
+        width: stroke.width * strokeScale,
+        points: stroke.points.map((point) => ({
+          x: point.x * sx + dx,
+          y: point.y * sy + dy,
+        })),
+      }));
+    }
 
     if (!rotating) return next;
 
-    if (next.type === "brush") {
-      next.points = ((next.points ?? []) as { x: number; y: number }[]).map((point) => {
-        let x = point.x;
-        let y = point.y;
-        if (rotate === 90) {
-          const nx = docH - y;
-          y = x;
-          x = nx;
-        } else if (rotate === -90) {
-          const ny = docW - x;
-          x = y;
-          y = ny;
-        } else if (rotate === 180) {
-          x = docW - x;
-          y = docH - y;
-        }
-        if (t.flipX) x = docW - x;
-        if (t.flipY) y = docH - y;
-        return { x, y };
-      });
+    const rotatePoint = (point: { x: number; y: number }) => {
+      let x = point.x;
+      let y = point.y;
+      if (rotate === 90) {
+        const nx = docH - y;
+        y = x;
+        x = nx;
+      } else if (rotate === -90) {
+        const ny = docW - x;
+        x = y;
+        y = ny;
+      } else if (rotate === 180) {
+        x = docW - x;
+        y = docH - y;
+      }
+      if (t.flipX) x = docW - x;
+      if (t.flipY) y = docH - y;
+      return { x, y };
+    };
+
+    if (next.type === "brush" || next.type === "draw") {
+      if (next.type === "brush") {
+        next.points = ((next.points ?? []) as { x: number; y: number }[]).map(rotatePoint);
+      } else {
+        next.strokes = ((next.strokes ?? []) as DrawStroke[]).map((stroke) => ({
+          ...stroke,
+          points: stroke.points.map(rotatePoint),
+        }));
+      }
       return next;
     }
 

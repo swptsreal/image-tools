@@ -177,11 +177,14 @@ try {
     buffer: Buffer.from(dataUrl.split(",")[1], "base64"),
   });
   await page3.waitForTimeout(900);
-  await page3.waitForFunction(() => {
-    const button = document.querySelector('button[aria-label="Thêm hình dạng"]');
-    return button instanceof HTMLButtonElement && !button.disabled;
-  }, undefined, { timeout: 15000 });
-  await page3.getByRole("button", { name: /Thêm hình/i }).click();
+  await page3.waitForFunction(() => Boolean(document.querySelector('.canvas-layer')), undefined, { timeout: 15000 });
+  const box3 = await page3.locator(".canvas-layer").first().boundingBox();
+  if (!box3) throw new Error("không có canvas");
+  await page3.getByRole("button", { name: /^Chữ nhật$/ }).click();
+  await page3.mouse.move(box3.x + box3.width * 0.25, box3.y + box3.height * 0.25);
+  await page3.mouse.down();
+  await page3.mouse.move(box3.x + box3.width * 0.7, box3.y + box3.height * 0.7, { steps: 10 });
+  await page3.mouse.up();
   await page3.waitForTimeout(300);
 
   const hasLayer = (await page3.locator(".layer-row").count()) >= 1;
@@ -220,8 +223,10 @@ try {
   });
   await page4.waitForTimeout(900);
 
-  await page4.getByRole("button", { name: /^Sale$/ }).click();
-  await page4.waitForTimeout(200);
+  await page4
+    .locator('select[aria-label="Chèn template"]')
+    .selectOption("sale");
+  await page4.waitForTimeout(250);
   await page4.getByRole("button", { name: /Thêm sticker Sao/i }).click();
   await page4.waitForTimeout(300);
 
@@ -235,8 +240,11 @@ try {
   await page4.waitForTimeout(300);
 
   await page4.getByRole("button", { name: /^Chọn$/ }).click();
-  await page4.getByRole("button", { name: /Thêm hình/i }).click();
   await page4.getByRole("button", { name: /^Mũi tên$/ }).click();
+  await page4.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.2);
+  await page4.mouse.down();
+  await page4.mouse.move(box.x + box.width * 0.65, box.y + box.height * 0.35, { steps: 10 });
+  await page4.mouse.up();
   await page4.waitForTimeout(300);
 
   const layers = await page4.locator(".layers-panel .layer-row").count();

@@ -108,6 +108,13 @@ export default function Layout() {
           if (toolId === "edit") setMode("brush");
         },
       },
+      {
+        keys: "s",
+        label: "Chế độ vẽ hình (Edit)",
+        handler: () => {
+          if (toolId === "edit") setMode("shape");
+        },
+      },
       { keys: "h", label: "Chế độ di chuyển", handler: () => setMode("pan") },
       ...QUICK_TOOL_IDS.map((id, index) => ({
         keys: `alt+${index + 1}`,

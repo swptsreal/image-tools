@@ -358,7 +358,7 @@ export const TOOLS: ToolDef[] = [
     path: "/edit",
     title: "Edit",
     short: "Edit",
-    blurb: "Chỉnh ảnh trực tiếp: chữ, logo, hình, sticker, nét vẽ, template.",
+    blurb: "Chỉnh ảnh trực tiếp: chữ, logo, hình, sticker, 4 loại bút, tẩy, template.",
     accept: "image/*",
     group: "basic",
     clientPage: "compose",

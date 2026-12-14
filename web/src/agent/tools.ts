@@ -18,6 +18,7 @@ import { ctx2d, drawCover, loadBitmap, makeCanvas, toBlob } from "../lib/canvas"
 import { fileToDataUrl } from "../lib/data-url";
 import { loadImage } from "../lib/image-cache";
 import { isBackground, isImageLayer, overlayName, type OverlayLayer } from "../lib/layers";
+import { isClosedShape, type ShapeKind } from "../lib/shapes";
 import { flattenDocument } from "../lib/render-layers";
 import { rotateDocument, type RotateKind } from "../lib/rotate";
 import { runServerTool } from "../lib/run-tool";
@@ -132,11 +133,25 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "add_shape_layer",
-    description: "Thêm hình chữ nhật/ellipse/đường/mũi tên.",
+    description:
+      "Thêm hình: chữ nhật/vuông/ellipse/tròn/đường thẳng/đường cong/mũi tên/tam giác/ngôi sao.",
     parameters: {
       type: "OBJECT",
       properties: {
-        shape: { type: "STRING", enum: ["rect", "ellipse", "line", "arrow"] },
+        shape: {
+          type: "STRING",
+          enum: [
+            "rect",
+            "square",
+            "ellipse",
+            "circle",
+            "line",
+            "arrow",
+            "curve",
+            "triangle",
+            "star",
+          ],
+        },
         x: { type: "NUMBER" },
         y: { type: "NUMBER" },
         width: { type: "NUMBER" },
@@ -484,12 +499,28 @@ export async function executeTool(
 
       case "add_shape_layer": {
         const size = await docSize(doc);
-        const shape = asString(args.shape, "rect");
-        if (!["rect", "ellipse", "line", "arrow"].includes(shape)) {
+        const shape = asString(args.shape, "rect") as ShapeKind;
+        if (
+          ![
+            "rect",
+            "square",
+            "ellipse",
+            "circle",
+            "line",
+            "arrow",
+            "curve",
+            "triangle",
+            "star",
+          ].includes(shape)
+        ) {
           return { ok: false, error: "Shape không hợp lệ." };
         }
+        const closed = isClosedShape(shape);
         const width = asNumber(args.width, Math.round(size.width * 0.28), 1, size.width * 2);
-        const height = asNumber(args.height, Math.round(size.height * 0.2), 1, size.height * 2);
+        const height =
+          shape === "square" || shape === "circle"
+            ? width
+            : asNumber(args.height, Math.round(size.height * 0.2), 1, size.height * 2);
         const layer = {
           id: crypto.randomUUID(),
           type: "shape",
@@ -498,8 +529,10 @@ export async function executeTool(
           y: asNumber(args.y, Math.round((size.height - height) / 2), -size.height, size.height * 2),
           width,
           height,
-          fill: shape === "line" || shape === "arrow" ? null : asString(args.fill, "#5b8cff"),
-          stroke: shape === "line" || shape === "arrow" ? asString(args.stroke, "#ffffff") : asString(args.stroke) || null,
+          fill: closed ? asString(args.fill, "#5b8cff") : null,
+          stroke: closed
+            ? asString(args.stroke) || null
+            : asString(args.stroke, "#ffffff"),
           strokeWidth: asNumber(args.strokeWidth, Math.max(2, Math.round(size.width * 0.006)), 0, 100),
           radius: asNumber(args.radius, shape === "rect" ? Math.round(size.width * 0.02) : 0, 0, 500),
           rotation: asNumber(args.rotation, 0, -180, 180),

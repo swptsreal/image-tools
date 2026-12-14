@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
-export type ToolMode = "select" | "brush" | "pan";
+export type ToolMode = "select" | "brush" | "shape" | "pan";
 
 interface ToolModeContextValue {
   mode: ToolMode;

@@ -453,6 +453,135 @@ code {
   z-index: 1;
 }
 
+/* Nét đang vẽ: vẽ bằng canvas riêng để không phải render lại cả document. */
+.canvas-live {
+  z-index: 2;
+  pointer-events: none;
+}
+
+.measure-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.draw-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.measure-row .input {
+  flex: 0 0 84px;
+}
+
+.measure-row .select {
+  flex: 1;
+  min-width: 0;
+}
+
+.paint-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.paint-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  min-width: 0;
+  padding: 0 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+
+.paint-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paint-btn:hover {
+  color: var(--text);
+  border-color: var(--border-2);
+}
+
+.paint-btn.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.shape-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.shape-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+
+.shape-btn:hover {
+  color: var(--text);
+  border-color: var(--border-2);
+}
+
+.shape-btn.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.sticker-row {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 2px;
+  margin-top: 6px;
+}
+
+.sticker-row .shape-btn {
+  height: 26px;
+}
+
+.swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+  padding: 0;
+}
+
+.swatch.active {
+  border-color: var(--accent);
+}
+
 .canvas-frame.processing {
   filter: blur(7px);
   opacity: 0.7;
@@ -829,6 +958,13 @@ code {
   font-size: 11.5px;
   font-weight: 500;
   color: var(--muted);
+}
+
+.field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .field .hint {

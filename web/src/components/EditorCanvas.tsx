@@ -16,6 +16,8 @@ interface Props {
   onDropFiles?: (files: FileList) => void;
   /** Nhận key ảnh kéo từ filmstrip vào canvas. */
   onDropFilmKey?: (key: string) => void;
+  /** Click ra ngoài khung ảnh (vùng nền canvas). */
+  onEmptyClick?: () => void;
   onPick?: () => void;
   /** Báo kích thước ảnh thật để panel vẽ lớp phủ đúng toạ độ. */
   onImageSize?: (size: { w: number; h: number }) => void;
@@ -40,6 +42,7 @@ export default function EditorCanvas({
   processing = false,
   onDropFiles,
   onDropFilmKey,
+  onEmptyClick,
   onPick,
   onImageSize,
   children,
@@ -209,6 +212,9 @@ export default function EditorCanvas({
       ref={shellRef}
       onPointerDown={(e) => {
         if (!hasImage) return;
+        // Click ra vùng nền ngoài khung ảnh → bỏ chọn layer.
+        const target = e.target as Element | null;
+        if (!target?.closest(".canvas-frame")) onEmptyClick?.();
         drag.current = { x: e.clientX, y: e.clientY, startX: pos.x, startY: pos.y };
         e.currentTarget.setPointerCapture(e.pointerId);
       }}

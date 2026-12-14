@@ -1,6 +1,8 @@
 import { ctx2d, makeCanvas, toBlob } from "./canvas";
 import { loadImage } from "./image-cache";
-import { isBackground, type Layer, type LayerGroup } from "./layers";
+import { drawShape, type ShapeKind } from "./shapes";
+import { drawStroke, type DrawStroke } from "./strokes";
+import { isBackground, type EraseHole, type Layer, type LayerGroup } from "./layers";
 
 const LINE = 1.24;
 const FONT = '"Be Vietnam Pro", "Segoe UI", sans-serif';
@@ -88,6 +90,27 @@ function boxOf(
     }
     return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
   }
+  if (overlay.type === "draw") {
+    const strokes = (overlay.strokes ?? []) as DrawStroke[];
+    if (strokes.length === 0) {
+      return { x: Number(overlay.x ?? 0), y: Number(overlay.y ?? 0), w: 0, h: 0 };
+    }
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let pad = 0;
+    for (const stroke of strokes) {
+      pad = Math.max(pad, stroke.width * scale * 0.8);
+      for (const point of stroke.points) {
+        minX = Math.min(minX, point.x * scale);
+        minY = Math.min(minY, point.y * scale);
+        maxX = Math.max(maxX, point.x * scale);
+        maxY = Math.max(maxY, point.y * scale);
+      }
+    }
+    return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
+  }
   return {
     x: Number(overlay.x ?? 0),
     y: Number(overlay.y ?? 0),
@@ -119,19 +142,11 @@ function orient(
   ctx.translate(-cx, -cy);
 }
 
-async function drawOverlay(
+async function drawOverlayContent(
   ctx: CanvasRenderingContext2D,
   overlay: Record<string, unknown>,
   scale = 1,
 ) {
-  if (overlay.hidden) return;
-  ctx.save();
-  ctx.globalAlpha = Number(overlay.opacity ?? 1);
-  const blend = String(overlay.blendMode ?? "normal");
-  ctx.globalCompositeOperation =
-    blend === "normal" ? "source-over" : (blend as GlobalCompositeOperation);
-  orient(ctx, overlay, scale);
-
   if (overlay.type === "text") {
     const box = textBox(ctx, overlay, scale);
     const x = Number(overlay.x ?? 0);
@@ -159,58 +174,38 @@ async function drawOverlay(
       }
       ctx.fillText(line, x, y + index * fontSize * LINE);
     });
-    ctx.restore();
     return;
   }
 
   if (overlay.type === "shape") {
-    const x = Number(overlay.x ?? 0);
-    const y = Number(overlay.y ?? 0);
-    const w = Number(overlay.width ?? 0) * scale;
-    const h = Number(overlay.height ?? 0) * scale;
-    const radius = Math.min(Number(overlay.radius ?? 0) * scale, w / 2, h / 2);
-    if (overlay.shadow) {
-      ctx.shadowColor = String(overlay.shadowColor ?? "rgba(0,0,0,0.45)");
-      ctx.shadowBlur = Number(overlay.shadowBlur ?? 18) * scale;
-      ctx.shadowOffsetY = Number(overlay.shadowOffsetY ?? 8) * scale;
+    drawShape(
+      ctx,
+      {
+        shape: String(overlay.shape ?? "rect") as ShapeKind,
+        x: Number(overlay.x ?? 0),
+        y: Number(overlay.y ?? 0),
+        width: Number(overlay.width ?? 0),
+        height: Number(overlay.height ?? 0),
+        fill: overlay.fill ? String(overlay.fill) : null,
+        stroke: overlay.stroke ? String(overlay.stroke) : null,
+        strokeWidth: Number(overlay.strokeWidth ?? 2),
+        radius: Number(overlay.radius ?? 0),
+        invertX: Boolean(overlay.invertX),
+        invertY: Boolean(overlay.invertY),
+        shadow: Boolean(overlay.shadow),
+        shadowBlur: Number(overlay.shadowBlur ?? 18),
+        shadowColor: overlay.shadowColor ? String(overlay.shadowColor) : undefined,
+        shadowOffsetY: Number(overlay.shadowOffsetY ?? 8),
+      },
+      scale,
+    );
+    return;
+  }
+
+  if (overlay.type === "draw") {
+    for (const stroke of (overlay.strokes ?? []) as DrawStroke[]) {
+      drawStroke(ctx, stroke, scale);
     }
-    ctx.beginPath();
-    if (overlay.shape === "rect") {
-      if (radius > 0) ctx.roundRect(x, y, w, h, radius);
-      else ctx.rect(x, y, w, h);
-    } else if (overlay.shape === "ellipse") {
-      ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
-    } else {
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + w, y + h);
-    }
-    if (overlay.fill && overlay.shape !== "line" && overlay.shape !== "arrow") {
-      ctx.fillStyle = String(overlay.fill);
-      ctx.fill();
-    }
-    if (overlay.stroke) {
-      ctx.strokeStyle = String(overlay.stroke);
-      ctx.lineWidth = Math.max(1, Number(overlay.strokeWidth ?? 2) * scale);
-      ctx.stroke();
-    }
-    if (overlay.shape === "arrow") {
-      const angle = Math.atan2(h, w);
-      const head = Math.max(10, Number(overlay.strokeWidth ?? 2) * scale * 4);
-      ctx.beginPath();
-      ctx.moveTo(x + w, y + h);
-      ctx.lineTo(
-        x + w - head * Math.cos(angle - Math.PI / 7),
-        y + h - head * Math.sin(angle - Math.PI / 7),
-      );
-      ctx.lineTo(
-        x + w - head * Math.cos(angle + Math.PI / 7),
-        y + h - head * Math.sin(angle + Math.PI / 7),
-      );
-      ctx.closePath();
-      ctx.fillStyle = String(overlay.stroke ?? "#ffffff");
-      ctx.fill();
-    }
-    ctx.restore();
     return;
   }
 
@@ -228,7 +223,6 @@ async function drawOverlay(
       ctx.lineJoin = "round";
       ctx.stroke();
     }
-    ctx.restore();
     return;
   }
 
@@ -258,10 +252,107 @@ async function drawOverlay(
       }
     }
   }
+}
 
+/** Hình/sticker có lỗ tẩy: render ra offscreen rồi khoét lỗ trước khi ghép. */
+async function drawMaskedOverlay(
+  ctx: CanvasRenderingContext2D,
+  overlay: Record<string, unknown>,
+  holes: EraseHole[],
+  scale = 1,
+) {
+  const box = boxOf(ctx, overlay, 1);
+  const shadowPad = overlay.shadow
+    ? (Number(overlay.shadowBlur ?? 18) +
+        Math.abs(Number(overlay.shadowOffsetY ?? 8))) *
+      1.15
+    : 0;
+  const pad = Math.max(6, shadowPad);
+  const width = Math.max(1, Math.ceil(box.w + pad * 2));
+  const height = Math.max(1, Math.ceil(box.h + pad * 2));
+  const offscreen = makeCanvas(width, height);
+  const octx = ctx2d(offscreen);
+  octx.save();
+  octx.translate(-(box.x - pad), -(box.y - pad));
+  await drawOverlayContent(
+    octx,
+    {
+      ...overlay,
+      rotation: 0,
+      mirror: false,
+      flipX: false,
+      flipY: false,
+      opacity: 1,
+      eraseHoles: [],
+    },
+    1,
+  );
+  octx.restore();
+
+  octx.globalCompositeOperation = "destination-out";
+  const minSide = Math.max(1, Math.min(box.w, box.h));
+  for (const hole of holes) {
+    const cx = pad + box.w * hole.x;
+    const cy = pad + box.h * hole.y;
+    const radius = Math.max(0.5, hole.r * minSide);
+    const gradient = octx.createRadialGradient(
+      cx,
+      cy,
+      radius * 0.45,
+      cx,
+      cy,
+      radius,
+    );
+    gradient.addColorStop(0, "rgba(0,0,0,1)");
+    gradient.addColorStop(1, "rgba(0,0,0,0)");
+    octx.fillStyle = gradient;
+    octx.beginPath();
+    octx.arc(cx, cy, radius, 0, Math.PI * 2);
+    octx.fill();
+  }
+  octx.globalCompositeOperation = "source-over";
+
+  ctx.save();
+  ctx.globalAlpha = Number(overlay.opacity ?? 1);
+  const blend = String(overlay.blendMode ?? "normal");
+  ctx.globalCompositeOperation =
+    blend === "normal" ? "source-over" : (blend as GlobalCompositeOperation);
+  orient(ctx, overlay, scale);
+  ctx.drawImage(
+    offscreen,
+    box.x - pad,
+    box.y - pad,
+    (box.w + pad * 2) * scale,
+    (box.h + pad * 2) * scale,
+  );
   ctx.restore();
 }
 
+async function drawOverlay(
+  ctx: CanvasRenderingContext2D,
+  overlay: Record<string, unknown>,
+  scale = 1,
+) {
+  if (overlay.hidden) return;
+  const holes =
+    (overlay.type === "shape" || overlay.type === "sticker") &&
+    Array.isArray(overlay.eraseHoles)
+      ? (overlay.eraseHoles as EraseHole[])
+      : [];
+  if (holes.length > 0) {
+    await drawMaskedOverlay(ctx, overlay, holes, scale);
+    return;
+  }
+
+  ctx.save();
+  ctx.globalAlpha = Number(overlay.opacity ?? 1);
+  const blend = String(overlay.blendMode ?? "normal");
+  ctx.globalCompositeOperation =
+    blend === "normal" ? "source-over" : (blend as GlobalCompositeOperation);
+  orient(ctx, overlay, scale);
+  await drawOverlayContent(ctx, overlay, scale);
+  ctx.restore();
+}
 export interface LayerOverride {
   url: string;
   width?: number;
