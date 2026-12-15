@@ -59,17 +59,33 @@ await page.waitForTimeout(250);
 const after = await page.locator(".layer-row").count();
 log("T thêm chữ", after === before + 1, `${before} → ${after}`);
 
-// Ctrl+S lưu trong Edit, không tải file
+// Ctrl+S lưu trong Edit (flush IndexedDB), không tải file
 let downloads = 0;
 page.on("download", () => downloads++);
 await page.keyboard.press("Control+s");
 await page.waitForTimeout(900);
-const saved = await page.locator(".inspector-actions .quota-note").innerText().catch(() => "");
-log("Ctrl+S lưu", saved.includes("Đã tự lưu") && downloads === 0, saved.replace(/\s+/g, " ").trim());
+const savedInIdb = await page.evaluate(
+  () =>
+    new Promise((resolve) => {
+      const req = indexedDB.open("image-tools", 1);
+      req.onerror = () => resolve(0);
+      req.onsuccess = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains("pending")) return resolve(0);
+        const tx = db.transaction("pending", "readonly");
+        const get = tx.objectStore("pending").getAll();
+        tx.oncomplete = () => resolve(get.result?.length ?? 0);
+        tx.onerror = () => resolve(0);
+      };
+    }),
+);
+log("Ctrl+S lưu", savedInIdb >= 1 && downloads === 0, `idb=${savedInIdb} downloads=${downloads}`);
 
-// Ctrl+Z hoàn tác một bước raster (Nén KB)
-await page.locator('.quick-tool[title="Nén theo KB"]').click();
-await page.waitForTimeout(1200);
+// Ctrl+Z hoàn tác một bước raster (Nén theo KB trong tab Nén ảnh)
+await page.locator('.quick-tool[title="Nén ảnh"]').click();
+await page.waitForTimeout(400);
+await page.getByRole("tab", { name: "Nén theo KB" }).click();
+await page.waitForTimeout(1000);
 await page.locator(".inspector-actions").getByRole("button", { name: /^Nén ảnh$/i }).click();
 await page.waitForTimeout(1200);
 await page.keyboard.press("Control+z");

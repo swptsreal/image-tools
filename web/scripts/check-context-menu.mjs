@@ -64,12 +64,15 @@ log(
   "Chuột phải layer",
   layerMenu.some((item) => item.includes("Nhân bản")) &&
     layerMenu.some((item) => item.includes("Đổi tên")) &&
-    layerMenu.some((item) => item.includes("Độ mờ 50%")) &&
+    layerMenu.some((item) => item.includes("Độ mờ")) &&
+    layerMenu.some((item) => item.includes("Hoà trộn")) &&
     layerMenu.some((item) => item.includes("Xuất layer PNG")) &&
     layerMenu.some((item) => item.includes("Xoá lớp")),
   layerMenu.join(" | "),
 );
 
+await page.getByRole("menuitem", { name: /^Độ mờ$/i }).hover();
+await page.waitForSelector(".context-submenu");
 await page.getByRole("menuitem", { name: /Độ mờ 50%/i }).click();
 await page.waitForTimeout(800);
 const opacity = (await readLayers()).find((layer) => layer.type === "text")?.opacity;
@@ -213,11 +216,15 @@ const box = await canvas.boundingBox();
 await page.mouse.click(box.x + 8, box.y + 8, { button: "right" });
 await page.waitForSelector(".context-menu");
 const canvasMenu = await page.locator(".context-menu-item").allTextContents();
+await page.getByRole("menuitem", { name: /Thêm ảnh từ khay/i }).hover();
+await page.waitForSelector(".context-submenu");
+const traySub = await page.locator(".context-submenu .context-menu-item").allTextContents();
 log(
   "Chuột phải canvas trống",
   canvasMenu.some((item) => item.includes("Dán ảnh từ clipboard")) &&
-    canvasMenu.some((item) => item.includes("Thêm context.png")),
-  canvasMenu.join(" | "),
+    canvasMenu.some((item) => item.includes("Thêm ảnh từ khay")) &&
+    traySub.some((item) => item.includes("context.png")),
+  `${canvasMenu.join(" | ")} -> [${traySub.join(", ")}]`,
 );
 
 await browser.close();

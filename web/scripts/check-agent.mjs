@@ -228,7 +228,7 @@ try {
   );
   log(
     "Agent thêm shape layer",
-    layerNames.some((name) => name.toLowerCase() === "rect"),
+    layerNames.some((name) => /chữ nhật|rect/i.test(name)),
     layerNames.join(" | ").slice(0, 120),
   );
   await page.waitForFunction(

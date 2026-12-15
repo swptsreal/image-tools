@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { History, Infinity as InfinityIcon, Keyboard, ListRestart } from "lucide-react";
+import { Command, History, Infinity as InfinityIcon, Keyboard, ListRestart } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAppState } from "../state";
 import { useEditor } from "../editor-context";
@@ -14,6 +14,7 @@ import { ToolIcon } from "../icons";
 import DownloadButton from "./DownloadButton";
 import ShortcutHelp from "./ShortcutHelp";
 import HistoryPanel from "./HistoryPanel";
+import CommandPalette from "./CommandPalette";
 import AgentPanel from "../agent/AgentPanel";
 import { useAgent } from "../agent/agent-context";
 import StatusFooter from "./StatusFooter";
@@ -35,6 +36,7 @@ export default function Layout() {
   const location = useLocation();
   const [helpOpen, setHelpOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const { usage } = state;
 
@@ -80,6 +82,12 @@ export default function Layout() {
         },
       },
       {
+        keys: "mod+shift+p",
+        label: "Mở bảng lệnh nhanh",
+        allowInInput: true,
+        handler: () => setPaletteOpen((value) => !value),
+      },
+      {
         keys: "alt+arrowleft",
         label: "Ảnh trước",
         handler: () => {
@@ -113,6 +121,13 @@ export default function Layout() {
         label: "Chế độ vẽ hình (Edit)",
         handler: () => {
           if (toolId === "edit") setMode("shape");
+        },
+      },
+      {
+        keys: "i",
+        label: "Hút màu (Edit)",
+        handler: () => {
+          if (toolId === "edit") setMode("eyedropper");
         },
       },
       { keys: "h", label: "Chế độ di chuyển", handler: () => setMode("pan") },
@@ -249,6 +264,15 @@ export default function Layout() {
             <button
               type="button"
               className="zoom-btn"
+              onClick={() => setPaletteOpen(true)}
+              title="Bảng lệnh nhanh (Ctrl/Cmd+Shift+P)"
+              aria-label="Bảng lệnh nhanh"
+            >
+              <Command size={15} />
+            </button>
+            <button
+              type="button"
+              className="zoom-btn"
               onClick={() => setHistoryOpen(true)}
               title="Lịch sử chỉnh sửa"
               aria-label="Lịch sử chỉnh sửa"
@@ -288,6 +312,13 @@ export default function Layout() {
 
       <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
       <HistoryPanel open={historyOpen} onClose={() => setHistoryOpen(false)} />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onOpenHistory={() => setHistoryOpen(true)}
+        onOpenHelp={() => setHelpOpen(true)}
+        activeExportFile={previewFile ?? exportActive ?? active?.file ?? null}
+      />
       {isEditor && <AgentPanel />}
     </div>
   );

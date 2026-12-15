@@ -2,7 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import EditorShell from '../components/EditorShell';
 import EditorCanvas from '../components/EditorCanvas';
 import Filmstrip from '../components/Filmstrip';
+import Histogram from '../components/Histogram';
+import PaletteStrip from '../components/PaletteStrip';
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
+import {
+  computeHistogram,
+  extractPaletteFromImageData,
+  type HistogramData,
+  type PaletteSwatch,
+} from '../lib/color-analysis';
 import { formatBytes } from '../api';
 import { usePreview } from '../preview-context';
 import { usePanelStatus } from '../status-context';
@@ -247,6 +255,9 @@ export default function AdjustPanel() {
   const [previewBlob, setPreviewBlob] = useState<Blob | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [applied, setApplied] = useState(false);
+  const [histogram, setHistogram] = useState<HistogramData | null>(null);
+  const [baseHistogram, setBaseHistogram] = useState<HistogramData | null>(null);
+  const [palette, setPalette] = useState<PaletteSwatch[]>([]);
   usePanelStatus({
     busy,
     busyMessage: 'Đang chỉnh màu…',
@@ -275,6 +286,42 @@ export default function AdjustPanel() {
     setPreviewBlob(null);
   }, [image.activeId]);
 
+  // Tính histogram gốc và bảng màu chủ đạo ngay khi mở ảnh hoặc đổi ảnh.
+  useEffect(() => {
+    if (!image.active) {
+      setBaseHistogram(null);
+      setHistogram(null);
+      setPalette([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const source = await image.targetFile();
+        if (!source || cancelled) return;
+        const bitmap = await loadBitmap(source);
+        const scale = Math.min(1, 360 / Math.max(bitmap.width, bitmap.height));
+        const width = Math.max(1, Math.round(bitmap.width * scale));
+        const height = Math.max(1, Math.round(bitmap.height * scale));
+        const canvas = makeCanvas(width, height);
+        const ctx = ctx2d(canvas);
+        ctx.drawImage(bitmap, 0, 0, width, height);
+        bitmap.close();
+        if (cancelled) return;
+        const imgData = ctx.getImageData(0, 0, width, height);
+        const hist = computeHistogram(imgData);
+        setBaseHistogram(hist);
+        setHistogram(hist);
+        setPalette(extractPaletteFromImageData(imgData, 6));
+      } catch {
+        /* bỏ qua nếu ảnh lỗi */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [image.active?.key, image.active?.file, image.active?.activeLayerId]);
+
   useEffect(
     () => () => {
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
@@ -294,6 +341,7 @@ export default function AdjustPanel() {
       setPreviewUrl(null);
       setPreviewBlob(null);
       setBusy(false);
+      if (baseHistogram) setHistogram(baseHistogram);
       return;
     }
 
@@ -320,6 +368,9 @@ export default function AdjustPanel() {
             ctx.getImageData(0, 0, width, height),
             values
           );
+          if (token.current === current) {
+            setHistogram(computeHistogram(adjusted));
+          }
           ctx.putImageData(adjusted, 0, 0);
           const blob = await toBlob(canvas, 'image/png');
           if (token.current !== current) return;
@@ -466,6 +517,9 @@ export default function AdjustPanel() {
           </div>
 
           <div className="inspector-body">
+            {image.active && <Histogram data={histogram} />}
+            {image.active && palette.length > 0 && <PaletteStrip swatches={palette} />}
+
             <div className="field">
               <label>Preset</label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

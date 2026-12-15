@@ -22,6 +22,19 @@ import { isClosedShape, type ShapeKind } from "../lib/shapes";
 import { flattenDocument } from "../lib/render-layers";
 import { rotateDocument, type RotateKind } from "../lib/rotate";
 import { runServerTool } from "../lib/run-tool";
+import { extractPaletteFromSource } from "../lib/color-analysis";
+import {
+  DEFAULT_QR_CONFIG,
+  renderQrToDataUrl,
+  type QrConfig,
+  type QrEcc,
+} from "../lib/qr";
+import {
+  isValidQuad,
+  renderPerspective,
+  renderStraighten,
+  type QuadCorners,
+} from "../lib/perspective";
 import { docSize, fitImageFile, summarizeDoc, targetImageFile, targetKind } from "./context";
 import { chooseImageModel, generateImage, imageCost } from "./providers/gemini";
 import {
@@ -334,6 +347,75 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
         paramsJson: { type: "STRING", description: "JSON object tham số của tool" },
       },
       required: ["toolId"],
+    },
+  },
+  {
+    name: "add_qr_layer",
+    description:
+      "Tạo mã QR (URL, văn bản, SĐT…) và chèn thành layer lên ảnh — 0đ, chạy client.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        text: { type: "STRING", description: "Nội dung mã QR (URL hoặc văn bản)" },
+        x: { type: "NUMBER", description: "Toạ độ X (pixel)" },
+        y: { type: "NUMBER", description: "Toạ độ Y (pixel)" },
+        size: { type: "NUMBER", description: "Cạnh mã QR (pixel, mặc định ~25% cạnh nhỏ ảnh)" },
+        fg: { type: "STRING", description: "Màu chấm QR (CSS hex, mặc định #111827)" },
+        bg: { type: "STRING", description: "Màu nền QR (CSS hex, mặc định #ffffff)" },
+        transparentBg: { type: "BOOLEAN", description: "Nền trong suốt nếu true" },
+        ecc: { type: "STRING", enum: ["L", "M", "Q", "H"] },
+        rounded: { type: "BOOLEAN" },
+      },
+      required: ["text"],
+    },
+  },
+  {
+    name: "extract_palette",
+    description:
+      "Trích bảng màu chủ đạo của ảnh (HEX + %) để phối màu chữ/shape hài hoà.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        count: { type: "NUMBER", description: "Số màu cần trích (2–10, mặc định 6)" },
+      },
+    },
+  },
+  {
+    name: "straighten",
+    description:
+      "Nắn thẳng ảnh theo góc xoay mịn (-45° đến +45°), có autoCrop bỏ viền trống. Lưu ý: làm phẳng layer.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        angle: { type: "NUMBER", description: "Góc xoay theo độ (-45…45)" },
+        autoCrop: { type: "BOOLEAN", description: "Tự cắt bỏ viền trống 4 góc (mặc định true)" },
+        background: { type: "STRING", description: "Màu nền khi tắt autoCrop" },
+      },
+      required: ["angle"],
+    },
+  },
+  {
+    name: "perspective",
+    description:
+      "Chỉnh phối cảnh 4 góc (duỗi tài liệu/khung nghiêng thành hình chữ nhật). Lưu ý: làm phẳng layer.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        corners: {
+          type: "ARRAY",
+          description:
+            "4 điểm chuẩn hoá 0..1 theo thứ tự kim đồng hồ: [trên-trái, trên-phải, dưới-phải, dưới-trái], mỗi điểm {x, y}",
+          items: {
+            type: "OBJECT",
+            properties: {
+              x: { type: "NUMBER" },
+              y: { type: "NUMBER" },
+            },
+            required: ["x", "y"],
+          },
+        },
+      },
+      required: ["corners"],
     },
   },
   {
@@ -842,6 +924,126 @@ export async function executeTool(
             height: job.height,
             fileName: job.fileName,
           },
+        };
+      }
+
+      case "add_qr_layer": {
+        const text = asString(args.text).trim();
+        if (!text) return { ok: false, error: "Thiếu nội dung mã QR." };
+        const size = await docSize(doc);
+        const side = Math.round(
+          asNumber(
+            args.size,
+            Math.max(96, Math.min(360, Math.min(size.width, size.height) * 0.25)),
+            48,
+            Math.max(size.width, size.height),
+          ),
+        );
+        const eccRaw = asString(args.ecc, "M").toUpperCase();
+        const ecc: QrEcc =
+          eccRaw === "L" || eccRaw === "Q" || eccRaw === "H" ? eccRaw : "M";
+        const qrConfig: QrConfig = {
+          ...DEFAULT_QR_CONFIG,
+          text,
+          ecc,
+          fg: asString(args.fg, "#111827") || "#111827",
+          bg: asString(args.bg, "#ffffff") || "#ffffff",
+          transparentBg: asBool(args.transparentBg, false),
+          rounded: asBool(args.rounded, false),
+          renderSize: 512,
+        };
+        const dataUrl = renderQrToDataUrl(qrConfig);
+        const cleanText = text.replace(/^https?:\/\//i, "");
+        const layer = {
+          id: crypto.randomUUID(),
+          type: "image",
+          name: `QR: ${cleanText.slice(0, 24) || "mã QR"}`,
+          url: dataUrl,
+          x: Math.round(asNumber(args.x, (size.width - side) / 2)),
+          y: Math.round(asNumber(args.y, (size.height - side) / 2)),
+          width: side,
+          height: side,
+          opacity: 1,
+          hidden: false,
+          locked: false,
+          groupId: null,
+          qrConfig,
+        } as OverlayLayer;
+        await setOverlays(ctx, doc, [...overlaysOf(doc), layer], layer.id);
+        return {
+          ok: true,
+          data: { layerId: layer.id, x: layer.x, y: layer.y, size: side, text },
+        };
+      }
+
+      case "extract_palette": {
+        const count = Math.round(asNumber(args.count, 6, 2, 10));
+        const flat = await flattenDocument(doc);
+        const bitmap = await loadBitmap(flat);
+        const swatches = extractPaletteFromSource(bitmap, count);
+        bitmap.close();
+        return {
+          ok: true,
+          data: {
+            colors: swatches.map((s) => ({ hex: s.hex, percent: s.percent })),
+          },
+        };
+      }
+
+      case "straighten": {
+        const angle = asNumber(args.angle, 0, -45, 45);
+        const autoCrop = args.autoCrop === undefined ? true : asBool(args.autoCrop, true);
+        const background = asString(args.background, "");
+        const flat = await flattenDocument(doc);
+        const bitmap = await loadBitmap(flat);
+        const canvas = renderStraighten(bitmap, {
+          angleDeg: angle,
+          autoCrop,
+          background: !autoCrop && background ? background : undefined,
+        });
+        bitmap.close();
+        const blob = await toBlob(canvas, "image/png");
+        const file = new File([blob], "straighten.png", {
+          type: "image/png",
+          lastModified: Date.now(),
+        });
+        ctx.files.replacePending(doc.key, file, true, `Nắn thẳng ${angle.toFixed(1)}°`);
+        await ctx.refresh();
+        return {
+          ok: true,
+          data: { angle, autoCrop, width: canvas.width, height: canvas.height },
+        };
+      }
+
+      case "perspective": {
+        const raw = args.corners;
+        if (!Array.isArray(raw) || raw.length !== 4) {
+          return { ok: false, error: "Cần đúng 4 điểm góc chuẩn hoá (0..1)." };
+        }
+        const parsed = raw.map((pt) => {
+          const r = (pt && typeof pt === "object" ? pt : {}) as Record<string, unknown>;
+          return {
+            x: asNumber(r.x, 0, 0, 1),
+            y: asNumber(r.y, 0, 0, 1),
+          };
+        }) as QuadCorners;
+        if (!isValidQuad(parsed)) {
+          return { ok: false, error: "4 góc không tạo thành tứ giác lồi hợp lệ." };
+        }
+        const flat = await flattenDocument(doc);
+        const bitmap = await loadBitmap(flat);
+        const canvas = renderPerspective(bitmap, parsed);
+        bitmap.close();
+        const blob = await toBlob(canvas, "image/png");
+        const file = new File([blob], "perspective.png", {
+          type: "image/png",
+          lastModified: Date.now(),
+        });
+        ctx.files.replacePending(doc.key, file, true, "Chỉnh phối cảnh");
+        await ctx.refresh();
+        return {
+          ok: true,
+          data: { width: canvas.width, height: canvas.height },
         };
       }
 

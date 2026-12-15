@@ -46,6 +46,13 @@ export const LICENSES: LicenseEntry[] = [
     kind: "runtime",
   },
   {
+    name: "uqr",
+    license: "MIT",
+    url: "https://github.com/unjs/uqr",
+    kind: "runtime",
+    note: "Sinh mã QR thuần client.",
+  },
+  {
     name: "MediaPipe Tasks Vision",
     license: "Apache-2.0",
     url: "https://github.com/google-ai-edge/mediapipe",

@@ -4,6 +4,7 @@ import {
   FlipVertical,
   Hand,
   MousePointer2,
+  Pipette,
   RotateCcw,
   RotateCw,
   Shapes,
@@ -106,6 +107,16 @@ export default function QuickToolbar({
                 aria-pressed={mode === "shape"}
               >
                 <Shapes size={15} />
+              </button>
+              <button
+                type="button"
+                className={`zoom-btn${mode === "eyedropper" ? " active" : ""}`}
+                onClick={() => setMode("eyedropper")}
+                title="Hút màu (I)"
+                aria-label="Hút màu"
+                aria-pressed={mode === "eyedropper"}
+              >
+                <Pipette size={15} />
               </button>
             </>
           )}

@@ -14,6 +14,7 @@ Trang công khai tương ứng: `/licenses`.
 | jose | MIT | https://github.com/panva/jose |
 | fflate | MIT | https://github.com/101arrowz/fflate |
 | pdf-lib | MIT | https://github.com/Hopding/pdf-lib |
+| uqr | MIT | https://github.com/unjs/uqr |
 | MediaPipe Tasks Vision | Apache-2.0 | https://github.com/google-ai-edge/mediapipe |
 | Tesseract.js | Apache-2.0 | https://github.com/naptha/tesseract.js |
 | onnxruntime-web (tải từ CDN) | MIT | https://github.com/microsoft/onnxruntime |

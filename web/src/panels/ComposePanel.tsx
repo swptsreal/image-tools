@@ -29,6 +29,7 @@ import {
   MoveUpRight,
   Pen,
   Pencil,
+  QrCode,
   RectangleHorizontal,
   Sparkles,
   Square,
@@ -79,7 +80,16 @@ import {
 } from '../lib/strokes';
 import type { PendingFile } from '../files';
 import { usePreview } from '../preview-context';
-import { usePanelStatus } from '../status-context';
+import { usePanelStatus, useStatus } from '../status-context';
+import {
+  extractPaletteFromSource,
+  pushRecentColor,
+  rgbToHex,
+  type PaletteSwatch,
+} from '../lib/color-analysis';
+import PaletteStrip from '../components/PaletteStrip';
+import QrModal from '../components/QrModal';
+import type { QrConfig } from '../lib/qr';
 import { useToolMode } from '../tool-mode-context';
 import { useShortcuts } from '../shortcuts-context';
 import {
@@ -193,6 +203,7 @@ interface ImageOverlay extends BaseOverlay {
   shadowOffsetY?: number;
   borderColor?: string;
   borderWidth?: number;
+  qrConfig?: QrConfig;
 }
 
 type Overlay =
@@ -920,7 +931,26 @@ export default function ComposePanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const { notify } = useStatus();
   usePanelStatus({ error });
+  const [palette, setPalette] = useState<PaletteSwatch[]>([]);
+  const [eyedropHover, setEyedropHover] = useState<{
+    hex: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [qrModal, setQrModal] = useState<{
+    open: boolean;
+    editId: string | null;
+    initial: QrConfig | null;
+  }>({ open: false, editId: null, initial: null });
+
+  useEffect(() => {
+    const onOpenQr = () =>
+      setQrModal({ open: true, editId: null, initial: null });
+    window.addEventListener('it:open-qr', onOpenQr);
+    return () => window.removeEventListener('it:open-qr', onOpenQr);
+  }, []);
   const [tick, setTick] = useState(0);
   const [canvasMenu, setCanvasMenu] = useState<{
     x: number;
@@ -1094,6 +1124,7 @@ export default function ComposePanel() {
       .then(() => {
         if (cancelled) return;
         bgCanvas.current = canvas;
+        setPalette(extractPaletteFromSource(canvas, 6));
         setBgVersion((value) => value + 1);
       })
       .catch(() => undefined);
@@ -2282,11 +2313,90 @@ export default function ComposePanel() {
     setDone(false);
   }
 
+  function insertOrUpdateQr(config: QrConfig, dataUrl: string) {
+    if (!natural) return;
+    const cleanText = config.text.trim().replace(/^https?:\/\//i, '');
+    const label = `QR: ${cleanText.slice(0, 24) || 'mã QR'}`;
+    if (qrModal.editId) {
+      updateOverlay(qrModal.editId, {
+        url: dataUrl,
+        name: label,
+        qrConfig: config,
+      });
+      notify('Đã cập nhật lớp QR', 'info');
+      return;
+    }
+    const side = Math.round(
+      Math.max(96, Math.min(360, Math.min(natural.w, natural.h) * 0.28))
+    );
+    const id = crypto.randomUUID();
+    const overlay: ImageOverlay = {
+      id,
+      type: 'image',
+      name: label,
+      url: dataUrl,
+      x: Math.round((natural.w - side) / 2),
+      y: Math.round((natural.h - side) / 2),
+      width: side,
+      height: side,
+      opacity: 1,
+      hidden: false,
+      locked: false,
+      qrConfig: config,
+    };
+    setOverlays((prev) => [...prev, overlay]);
+    setSelected(id);
+    setMode('select');
+    notify('Đã chèn lớp mã QR', 'info');
+  }
+
+  function sampleCanvasColor(p: { x: number; y: number }): string | null {
+    const canvas = overlayRef.current;
+    if (!canvas || !canvas.width || !canvas.height) return null;
+    const x = Math.max(0, Math.min(canvas.width - 1, Math.floor(p.x)));
+    const y = Math.max(0, Math.min(canvas.height - 1, Math.floor(p.y)));
+    const pixel = ctx2d(canvas).getImageData(x, y, 1, 1).data;
+    return rgbToHex(pixel[0]!, pixel[1]!, pixel[2]!);
+  }
+
+  function applyPickedColor(hex: string) {
+    pushRecentColor(hex);
+    setDrawColor(hex);
+    try {
+      void navigator.clipboard?.writeText(hex)?.catch(() => undefined);
+    } catch {
+      /* bỏ qua */
+    }
+    if (selectedOverlay && !selectedOverlay.locked) {
+      if (selectedOverlay.type === 'text' || selectedOverlay.type === 'sticker') {
+        updateOverlay(selectedOverlay.id, { color: hex });
+      } else if (selectedOverlay.type === 'shape') {
+        const closed = isClosedShape(selectedOverlay.shape);
+        if (closed && selectedOverlay.fill) {
+          updateOverlay(selectedOverlay.id, { fill: hex });
+        } else {
+          updateOverlay(selectedOverlay.id, { stroke: hex });
+        }
+      }
+    }
+    notify(`Đã chọn màu ${hex}`, 'info');
+  }
+
   function onDown(event: React.PointerEvent<HTMLCanvasElement>) {
     if (mode === 'pan' || !natural) return;
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     const p = point(event);
+
+    if (mode === 'eyedropper') {
+      const hex = sampleCanvasColor(p);
+      if (hex) {
+        applyPickedColor(hex);
+        setEyedropHover(null);
+        if (!event.shiftKey) setMode('select');
+      }
+      return;
+    }
 
     if (mode === 'brush') {
       if (eraser) {
@@ -2444,6 +2554,12 @@ export default function ComposePanel() {
 
     const start = drag.current;
     if (!start) {
+      if (mode === 'eyedropper' && natural) {
+        const p = point(event);
+        const hex = sampleCanvasColor(p);
+        if (hex) setEyedropHover({ hex, x: event.clientX, y: event.clientY });
+        return;
+      }
       if (mode === 'select' && selectedOverlay) {
         const p = point(event);
         const handle = handleHit(selectedOverlay, p);
@@ -2575,7 +2691,7 @@ export default function ComposePanel() {
                 pointerEvents: mode === 'pan' ? 'none' : 'auto',
                 touchAction: 'none',
                 cursor:
-                  mode === 'brush' || mode === 'shape'
+                  mode === 'brush' || mode === 'shape' || mode === 'eyedropper'
                     ? 'crosshair'
                     : mode === 'pan'
                       ? 'inherit'
@@ -2585,6 +2701,7 @@ export default function ComposePanel() {
               onPointerMove={onMove}
               onPointerUp={onUp}
               onPointerCancel={onUp}
+              onPointerLeave={() => setEyedropHover(null)}
               onContextMenu={onCanvasContext}
               onDoubleClick={() => {
                 if (selectedOverlay?.type === 'text') textRef.current?.focus();
@@ -2813,6 +2930,18 @@ export default function ComposePanel() {
                   </button>
                   <button
                     type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      setQrModal({ open: true, editId: null, initial: null })
+                    }
+                    disabled={!natural}
+                    aria-label="Thêm mã QR"
+                    title="Thêm mã QR"
+                  >
+                    <QrCode size={13} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
                     className="btn btn-sm btn-ghost"
                     onClick={() => selected && center(selected)}
                     disabled={!selectedOverlay}
@@ -2857,9 +2986,32 @@ export default function ComposePanel() {
                 </div>
               </div>
 
+              <PaletteStrip
+                swatches={palette}
+                showRecent
+                onPickColor={applyPickedColor}
+              />
+
               {selectedOverlay?.type === 'image' && (
                 <div className="field">
                   <label>Ảnh trong lớp</label>
+                  {selectedOverlay.qrConfig && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-block"
+                      onClick={() =>
+                        setQrModal({
+                          open: true,
+                          editId: selectedOverlay.id,
+                          initial: selectedOverlay.qrConfig ?? null,
+                        })
+                      }
+                      style={{ marginBottom: 6 }}
+                    >
+                      <QrCode size={13} aria-hidden="true" />
+                      Sửa mã QR
+                    </button>
+                  )}
                   <div
                     style={{
                       display: 'grid',
@@ -3527,9 +3679,25 @@ export default function ComposePanel() {
                 </>
               )}
             </div>
+            <div className="inspector-actions sr-only">{picker.input}</div>
           </>
         }
       />
+      {mode === 'eyedropper' && eyedropHover && (
+        <div
+          className="eyedrop-loupe"
+          style={{
+            left: Math.min(window.innerWidth - 110, eyedropHover.x + 16),
+            top: Math.max(8, eyedropHover.y - 34),
+          }}
+        >
+          <span
+            className="eyedrop-dot"
+            style={{ background: eyedropHover.hex }}
+          />
+          <span>{eyedropHover.hex}</span>
+        </div>
+      )}
       {canvasMenu && (
         <ContextMenu
           x={canvasMenu.x}
@@ -3584,6 +3752,36 @@ export default function ComposePanel() {
                   },
                   { kind: 'separator' },
                   {
+                    id: 'opacity-sub',
+                    label: 'Độ mờ',
+                    children: [1, 0.75, 0.5, 0.25].map((val) => ({
+                      id: `canvas-op-${val}`,
+                      label: `Độ mờ ${Math.round(val * 100)}%`,
+                      active: Math.abs(Number(menuOverlay.opacity ?? 1) - val) < 0.02,
+                      onSelect: () => updateOverlay(menuOverlay.id, { opacity: val }),
+                    })),
+                  },
+                  {
+                    id: 'blend-sub',
+                    label: 'Hoà trộn (Blend)',
+                    children: [
+                      { value: 'normal', label: 'Thường' },
+                      { value: 'multiply', label: 'Multiply' },
+                      { value: 'screen', label: 'Screen' },
+                      { value: 'overlay', label: 'Overlay' },
+                      { value: 'darken', label: 'Darken' },
+                      { value: 'lighten', label: 'Lighten' },
+                      { value: 'soft-light', label: 'Soft Light' },
+                      { value: 'hard-light', label: 'Hard Light' },
+                    ].map((b) => ({
+                      id: `canvas-blend-${b.value}`,
+                      label: b.label,
+                      active: String(menuOverlay.blendMode ?? 'normal') === b.value,
+                      onSelect: () => updateOverlay(menuOverlay.id, { blendMode: b.value }),
+                    })),
+                  },
+                  { kind: 'separator' },
+                  {
                     id: 'export',
                     label: 'Xuất layer PNG',
                     icon: Download,
@@ -3608,12 +3806,19 @@ export default function ComposePanel() {
                   },
                   { kind: 'separator' },
                   ...(image.pending.length > 0
-                    ? image.pending.map((item) => ({
-                        id: `tray-${item.key}`,
-                        label: `Thêm ${item.file.name}`,
-                        icon: ImagePlus,
-                        onSelect: () => void addFromTray(item),
-                      }))
+                    ? [
+                        {
+                          id: 'tray-sub',
+                          label: 'Thêm ảnh từ khay',
+                          icon: ImagePlus,
+                          children: image.pending.map((item) => ({
+                            id: `tray-${item.key}`,
+                            label: item.file.name,
+                            icon: ImagePlus,
+                            onSelect: () => void addFromTray(item),
+                          })),
+                        },
+                      ]
                     : [
                         {
                           id: 'empty',
@@ -3626,6 +3831,15 @@ export default function ComposePanel() {
           }
         />
       )}
+      <QrModal
+        open={qrModal.open}
+        initial={qrModal.initial}
+        editing={Boolean(qrModal.editId)}
+        onClose={() =>
+          setQrModal((prev) => ({ ...prev, open: false, editId: null }))
+        }
+        onInsert={insertOrUpdateQr}
+      />
     </>
   );
 }

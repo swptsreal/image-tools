@@ -19,12 +19,14 @@ Giới hạn mềm **100 lượt/ngày cho toàn server** (đặt lại 00:00 UT
 | Crop                       | `fit=crop` + `gravity` (auto/face/center)                                                                |
 | Xoay & lật                 | `rotate` + `flip`                                                                                        |
 | Cắt viền trắng             | `trim=mode:color`                                                                                        |
-| **Chỉnh màu & filter**     | Slider + preset + auto-enhance chạy trên trình duyệt — 0đ                                                |
+| **Chỉnh màu & filter**     | Slider + preset + auto-enhance + **Histogram RGB/Luma** + **Bảng màu chủ đạo** chạy trên trình duyệt — 0đ |
+| **Cắt, Nắn thẳng & Phối cảnh** | 3 tab trong `Cắt ảnh`: Cắt khung tự do/tỉ lệ, **Nắn thẳng** (`-45°…+45°`, kéo đường chân trời, auto-crop), **Phối cảnh 4 góc** (Homography) — 0đ |
 | Xoá nền                    | `segment=foreground` (BiRefNet) + nền màu                                                                |
 | **Tăng độ nét AI**         | `fit.upscale=generate` (ESRGAN của Cloudflare)                                                           |
 | **Ảnh thẻ**                | 2 tab: `segment` + `gravity=face` + `zoom` (AI), và Cắt nhanh client-side từ ảnh gốc, kèm khổ in PDF     |
 | **Ảnh sản phẩm**           | `segment` + `background` + `fit=pad` theo chuẩn sàn                                                      |
-| **Edit** (mặc định)        | Chữ, logo, sticker, 4 loại bút (cọ/mực/dạ/chì), Tẩy, hình dựng sẵn (mũi tên, đường thẳng, đường cong, chữ nhật, vuông, tròn, ellipse, tam giác, sao), template — kéo trực tiếp trên canvas, 0đ |
+| **Edit** (mặc định)        | Chữ, logo, sticker, **Mã QR** (sửa lại được + tải PNG/SVG), **Hút màu (`I`) & Bảng màu**, 4 loại bút (cọ/mực/dạ/chì), Tẩy, 9 hình dựng sẵn, template — kéo trực tiếp trên canvas, 0đ |
+| **Trợ lý AI (BYOK)**       | Gọi trực tiếp Google Gemini API từ trình duyệt (key mã hoá passphrase): planner `gemini-3.5-flash-lite` + sửa ảnh `2.5`/`3.1` + 22 tool thao tác editor |
 | **Layer ảnh**              | Kéo ảnh từ filmstrip vào canvas; di chuyển, resize, độ mờ riêng từng layer — 0đ                          |
 | **Chuột phải**             | Context menu layer/group/filmstrip/canvas/history: multi-select, opacity, export layer, truncate history |
 | **Layer style**            | Blend mode 8 chế độ, text outline, bóng đổ/viền ảnh, bóng shape, xoay tự do                              |
@@ -114,11 +116,8 @@ chung một màn hình editor. Không tool nào có giao diện riêng hay route
   Không còn nút Lưu; tool AI/transform dùng nút text riêng (Xoá nền…).
 - **Canvas cố định:** canvas, inspector bên phải và filmstrip bên dưới có kích
   thước cố định theo viewport, không co giãn khi đổi tool.
-- **Phím tắt:** `?` mở bảng phím tắt; `Ctrl/Cmd+Z` hoàn tác, `Ctrl/Cmd+S` tải ảnh,
-  `Ctrl/Cmd+Shift+S` tải tất cả ZIP, `Alt+1…8` mở tool nhanh, `V/B/S/H` đổi chế độ,
-  `T` thêm chữ, `Delete` xoá lớp, `+/-/0` zoom.
-- **F5 không mất việc:** danh sách ảnh đang chỉnh lưu ở IndexedDB; tool, thông số,
-  ảnh đang chọn và kết quả lưu ở localStorage.
+- **Phím tắt:** `?` mở bảng phím tắt; `Ctrl/Cmd+Shift+P` mở **Command Palette** (tìm không dấu); `Ctrl/Cmd+K` mở/đóng **Trợ lý AI**; `Ctrl/Cmd+Z` hoàn tác, `Ctrl/Cmd+S` tải ảnh, `Ctrl/Cmd+Shift+S` tải tất cả ZIP, `Alt+1…5` mở tool nhanh, `V/B/S/I/H` đổi chế độ, `T` thêm chữ, `Delete` xoá lớp, `+/-/0` zoom.
+- **F5 không mất việc (Blob Store dedupe):** ảnh gốc, layer ảnh/logo/mask và lịch sử undo lưu tách vào kho blob `image-tools-blobs` theo mã SHA-256 trên IndexedDB (dedupe, tự GC khi xoá); tool, thông số, ảnh đang chọn và kết quả lưu ở localStorage.
 - **Link cũ** (`/compress-image`, `/ocr`, `/collage`…) chỉ còn là shim mở editor
   với đúng tool, sau đó chuyển về `/editor`.
 
@@ -143,11 +142,11 @@ Worker (Hono)
 ```
 
 - **Không có auth**, không bảng users.
-- **Chỉ 2 bảng**: `jobs`, `daily_counter`.
+- **Chỉ 2 bảng**: `jobs`, `counters` (giới hạn 3 tầng: toàn server/ngày, toàn server/tháng, theo IP/ngày).
 - **Lịch sử tách theo trình duyệt** bằng `clientId` sinh trong `localStorage`
   (chỉ để phân tách, không phải bảo mật).
 - **Không Queue**: batch chạy tuần tự từ client.
-- **Không cron dọn file**: R2 lifecycle tự xoá.
+- **Dọn dữ liệu**: R2 lifecycle tự xoá file sau 1 ngày; cron `17 3 * * *` dọn bản ghi `jobs` quá hạn > 30 ngày trong D1.
 
 ---
 
@@ -365,7 +364,6 @@ Cần Playwright: `npm i -D playwright && npx playwright install chromium`.
 | Tính năng               | Vì sao                                                                  |
 | ----------------------- | ----------------------------------------------------------------------- |
 | Alt-text / SEO metadata | Đã chốt bỏ: neuron chỉ đủ ~20 ảnh/ngày, chất lượng tiếng Việt chưa chắc |
-| Nén theo mục tiêu KB    | Đã bỏ: tốn 5–7 transformation/ảnh                                       |
 
 ## Trang phụ
 

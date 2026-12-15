@@ -8,6 +8,13 @@ import {
   type StoredSnapshot,
 } from "./lib/idb";
 import {
+  externalizeLayersJson,
+  gcBlobs,
+  hydrateLayersJson,
+  loadBlob,
+  storeBlob,
+} from "./lib/blob-store";
+import {
   isBackground,
   parseBackgroundMask,
   parseGroups,
@@ -166,32 +173,77 @@ function signature(file: File): string {
 
 const HISTORY_BYTES = 100 * 1024 * 1024;
 
-/** Đóng gói lịch sử để lưu IDB; bỏ snapshot cũ nhất nếu vượt 100MB. */
-function packHistory(item: PendingFile): {
-  history: StoredSnapshot[];
-  cursor: number;
-} {
-  let entries: StoredSnapshot[] = item.history.map((snapshot) => ({
-    label: snapshot.label,
-    at: snapshot.at,
-    file: snapshot.file,
-    layersJson: serializeLayers(snapshot.layers),
-    groupsJson: JSON.stringify(snapshot.groups),
-    activeLayerId: snapshot.activeLayerId,
-  }));
-  let cursor = item.cursor;
+function uniqueBytes(items: { refs: Map<string, number> }[]): number {
+  const seen = new Map<string, number>();
+  for (const item of items) {
+    for (const [hash, size] of item.refs) {
+      if (!seen.has(hash)) seen.set(hash, size);
+    }
+  }
+  let total = 0;
+  for (const size of seen.values()) total += size;
+  return total;
+}
 
-  let total = entries.reduce((sum, entry) => sum + entry.file.size, 0);
+/** Đóng gói document + lịch sử với blob dedupe (SHA-256); bỏ snapshot cũ nhất nếu unique bytes > 100MB. */
+async function buildStoredFile(item: PendingFile): Promise<StoredFile> {
+  const [mainStored, origStored, extLayers, packedEntries] = await Promise.all([
+    storeBlob(item.file),
+    storeBlob(item.original),
+    externalizeLayersJson(serializeLayers(item.layers)),
+    Promise.all(
+      item.history.map(async (snapshot) => {
+        const [snapStored, snapLayers] = await Promise.all([
+          storeBlob(snapshot.file),
+          externalizeLayersJson(serializeLayers(snapshot.layers)),
+        ]);
+        const refs = new Map<string, number>(snapLayers.refs);
+        refs.set(snapStored.hash, snapStored.size);
+        const entry: StoredSnapshot = {
+          label: snapshot.label,
+          at: snapshot.at,
+          fileHash: snapStored.hash,
+          fileType: snapStored.type,
+          layersJson: snapLayers.json,
+          groupsJson: JSON.stringify(snapshot.groups),
+          activeLayerId: snapshot.activeLayerId,
+        };
+        return { entry, refs };
+      }),
+    ),
+  ]);
+
+  let cursor = item.cursor;
   let drop = 0;
-  while (total > HISTORY_BYTES && drop < cursor) {
-    total -= entries[drop]!.file.size;
+  while (drop < cursor && uniqueBytes(packedEntries.slice(drop)) > HISTORY_BYTES) {
     drop++;
   }
-  if (drop > 0) {
-    entries = entries.slice(drop);
-    cursor -= drop;
-  }
-  return { history: entries, cursor };
+  const kept = drop > 0 ? packedEntries.slice(drop) : packedEntries;
+  if (drop > 0) cursor -= drop;
+
+  return {
+    key: item.key,
+    name: item.file.name,
+    type: item.file.type,
+    lastModified: item.file.lastModified,
+    size: item.file.size,
+    blobHash: mainStored.hash,
+    originalHash: origStored.hash,
+    originalType: origStored.type,
+    updatedAt: Date.now(),
+    layersJson: extLayers.json,
+    groupsJson: JSON.stringify(item.groups),
+    activeLayerId: item.activeLayerId,
+    history: kept.map((row) => row.entry),
+    historyCursor: cursor,
+  };
+}
+
+function docSig(item: PendingFile): string {
+  const layersJson = serializeLayers(item.layers);
+  const groupsJson = JSON.stringify(item.groups);
+  const lastAt = item.history[item.history.length - 1]?.at ?? 0;
+  return `${item.file.lastModified}|${item.file.size}|${layersJson}|${groupsJson}|${item.activeLayerId ?? ""}|${item.history.length}|${item.cursor}|${lastAt}`;
 }
 
 export function FilesProvider({ children }: { children: ReactNode }) {
@@ -265,103 +317,140 @@ export function FilesProvider({ children }: { children: ReactNode }) {
 
         // Document không mở sau 7 ngày tự bị xoá khỏi máy.
         const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+        let removedExpired = false;
         const fresh = stored.filter((record) => {
           if (!record.updatedAt || record.updatedAt >= cutoff) return true;
+          removedExpired = true;
           void deleteFile(record.key);
           return false;
         });
+        if (removedExpired) void gcBlobs();
         if (fresh.length === 0) return;
 
-        const restored: PendingFile[] = fresh.map((record) => {
-          const file = new File([record.blob], record.name, {
-            type: record.type,
-            lastModified: record.lastModified,
-          });
-          const originalFile = new File([record.original ?? record.blob], record.name, {
-            type: record.type,
-            lastModified: record.lastModified,
-          });
-          const url = URL.createObjectURL(file);
-          const originalUrl = URL.createObjectURL(originalFile);
-          owned.current.add(url);
-          owned.current.add(originalUrl);
-          savedSig.current.set(record.key, `${record.lastModified}|${record.size}`);
-          const bg = backgroundLayer(
-            file,
-            url,
-            undefined,
-            parseBackgroundMask(record.layersJson),
-          );
-          const restoredLayers = [bg, ...parseLayers(record.layersJson)] as Layer[];
-          const restoredGroups = parseGroups(record.groupsJson);
-          const activeLayerId =
-            record.activeLayerId &&
-            restoredLayers.some((layer) => layer.id === record.activeLayerId)
-              ? record.activeLayerId
-              : null;
+        const restoredMaybe = await Promise.all(
+          fresh.map(async (record): Promise<PendingFile | null> => {
+            const mainBlob = record.blobHash
+              ? await loadBlob(record.blobHash)
+              : (record.blob ?? null);
+            if (!mainBlob) return null;
+            const origBlob =
+              (record.originalHash
+                ? await loadBlob(record.originalHash)
+                : record.original) ?? mainBlob;
 
-          // Dựng lại snapshot lịch sử với URL mới cho từng file.
-          const restoredHistory: DocSnapshot[] = (record.history ?? []).map((entry) => {
-            const snapFile = new File([entry.file], record.name, {
-              type: record.type,
-              lastModified: entry.at,
+            const file = new File([mainBlob], record.name, {
+              type: record.type || mainBlob.type,
+              lastModified: record.lastModified,
             });
-            const snapUrl = URL.createObjectURL(snapFile);
-            owned.current.add(snapUrl);
-            const snapBg = backgroundLayer(
-              snapFile,
-              snapUrl,
-              undefined,
-              parseBackgroundMask(entry.layersJson),
-            );
-            const snapLayers = [snapBg, ...parseLayers(entry.layersJson)] as Layer[];
-            return {
-              id: crypto.randomUUID(),
-              label: entry.label,
-              at: entry.at,
-              file: snapFile,
-              layers: snapLayers,
-              groups: parseGroups(entry.groupsJson),
-              activeLayerId:
-                entry.activeLayerId &&
-                snapLayers.some((layer) => layer.id === entry.activeLayerId)
-                  ? entry.activeLayerId
-                  : null,
-            };
-          });
-          const history =
-            restoredHistory.length > 0
-              ? restoredHistory
-              : [
-                  snapshotOf(
-                    file,
-                    restoredLayers,
-                    restoredGroups,
-                    activeLayerId,
-                    "Khôi phục",
-                  ),
-                ];
-          const cursor =
-            restoredHistory.length > 0
-              ? Math.min(
-                  Math.max(0, record.historyCursor ?? history.length - 1),
-                  history.length - 1,
-                )
-              : 0;
+            const originalFile = new File([origBlob], record.name, {
+              type: record.originalType || record.type || origBlob.type,
+              lastModified: record.lastModified,
+            });
+            const url = URL.createObjectURL(file);
+            const originalUrl = URL.createObjectURL(originalFile);
+            owned.current.add(url);
+            owned.current.add(originalUrl);
 
-          return {
-            key: record.key,
-            file,
-            url,
-            original: originalFile,
-            originalUrl,
-            history,
-            cursor,
-            layers: restoredLayers,
-            groups: restoredGroups,
-            activeLayerId,
-          };
-        });
+            const hydratedLayersJson = await hydrateLayersJson(record.layersJson);
+            const bg = backgroundLayer(
+              file,
+              url,
+              undefined,
+              parseBackgroundMask(hydratedLayersJson),
+            );
+            const restoredLayers = [bg, ...parseLayers(hydratedLayersJson)] as Layer[];
+            const restoredGroups = parseGroups(record.groupsJson);
+            const activeLayerId =
+              record.activeLayerId &&
+              restoredLayers.some((layer) => layer.id === record.activeLayerId)
+                ? record.activeLayerId
+                : null;
+
+            // Dựng lại snapshot lịch sử với URL mới cho từng file.
+            const restoredHistoryRaw = await Promise.all(
+              (record.history ?? []).map(async (entry): Promise<DocSnapshot | null> => {
+                const snapBlob = entry.fileHash
+                  ? await loadBlob(entry.fileHash)
+                  : (entry.file ?? null);
+                if (!snapBlob) return null;
+                const snapFile = new File([snapBlob], record.name, {
+                  type: entry.fileType || record.type || snapBlob.type,
+                  lastModified: entry.at,
+                });
+                const snapUrl = URL.createObjectURL(snapFile);
+                owned.current.add(snapUrl);
+                const snapLayersJson = await hydrateLayersJson(entry.layersJson);
+                const snapBg = backgroundLayer(
+                  snapFile,
+                  snapUrl,
+                  undefined,
+                  parseBackgroundMask(snapLayersJson),
+                );
+                const snapLayers = [snapBg, ...parseLayers(snapLayersJson)] as Layer[];
+                return {
+                  id: crypto.randomUUID(),
+                  label: entry.label,
+                  at: entry.at,
+                  file: snapFile,
+                  layers: snapLayers,
+                  groups: parseGroups(entry.groupsJson),
+                  activeLayerId:
+                    entry.activeLayerId &&
+                    snapLayers.some((layer) => layer.id === entry.activeLayerId)
+                      ? entry.activeLayerId
+                      : null,
+                };
+              }),
+            );
+            const restoredHistory = restoredHistoryRaw.filter(
+              (item): item is DocSnapshot => item !== null,
+            );
+
+            const history =
+              restoredHistory.length > 0
+                ? restoredHistory
+                : [
+                    snapshotOf(
+                      file,
+                      restoredLayers,
+                      restoredGroups,
+                      activeLayerId,
+                      "Khôi phục",
+                    ),
+                  ];
+            const cursor =
+              restoredHistory.length > 0
+                ? Math.min(
+                    Math.max(0, record.historyCursor ?? history.length - 1),
+                    history.length - 1,
+                  )
+                : 0;
+
+            const restoredDoc: PendingFile = {
+              key: record.key,
+              file,
+              url,
+              original: originalFile,
+              originalUrl,
+              history,
+              cursor,
+              layers: restoredLayers,
+              groups: restoredGroups,
+              activeLayerId,
+            };
+            // Nếu record đã ở định dạng v2 (blobHash), ghi nhận chữ ký để tránh ghi lại vô ích.
+            if (record.blobHash) {
+              savedSig.current.set(record.key, docSig(restoredDoc));
+            }
+            return restoredDoc;
+          }),
+        );
+
+        if (cancelled) return;
+        const restored = restoredMaybe.filter(
+          (item): item is PendingFile => item !== null,
+        );
+        if (restored.length === 0) return;
 
         setPending((prev) => (prev.length > 0 ? prev : restored));
       } catch {
@@ -382,36 +471,29 @@ export function FilesProvider({ children }: { children: ReactNode }) {
 
     const timer = setTimeout(() => {
       const currentKeys = new Set(pending.map((item) => item.key));
+      const tasks: Promise<void>[] = [];
 
       for (const item of pending) {
-        const layersJson = serializeLayers(item.layers);
-        const groupsJson = JSON.stringify(item.groups);
-        const packed = packHistory(item);
-        const historyJson = `${packed.history.length}|${packed.cursor}|${packed.history[packed.history.length - 1]?.at ?? 0}`;
-        const sig = `${item.file.lastModified}|${item.file.size}|${layersJson}|${groupsJson}|${item.activeLayerId ?? ""}|${historyJson}`;
+        const sig = docSig(item);
         if (savedSig.current.get(item.key) === sig) continue;
         savedSig.current.set(item.key, sig);
-        void putFile({
-          key: item.key,
-          name: item.file.name,
-          type: item.file.type,
-          lastModified: item.file.lastModified,
-          size: item.file.size,
-          blob: item.file,
-          original: item.original,
-          updatedAt: Date.now(),
-          layersJson,
-          groupsJson,
-          activeLayerId: item.activeLayerId,
-          history: packed.history,
-          historyCursor: packed.cursor,
-        }).catch(() => undefined);
+        tasks.push(
+          buildStoredFile(item)
+            .then((record) => putFile(record))
+            .catch(() => {
+              savedSig.current.delete(item.key);
+            }),
+        );
       }
 
       for (const key of [...savedSig.current.keys()]) {
         if (currentKeys.has(key)) continue;
         savedSig.current.delete(key);
-        void deleteFile(key);
+        tasks.push(deleteFile(key).catch(() => undefined));
+      }
+
+      if (tasks.length > 0) {
+        void Promise.all(tasks).then(() => gcBlobs());
       }
     }, 400);
 
@@ -854,28 +936,9 @@ export function FilesProvider({ children }: { children: ReactNode }) {
   const flush = useCallback(async (key: string) => {
     const item = pendingRef.current.find((entry) => entry.key === key);
     if (!item) return;
-    const layersJson = serializeLayers(item.layers);
-    const groupsJson = JSON.stringify(item.groups);
-    const packed = packHistory(item);
-    savedSig.current.set(
-      key,
-      `${item.file.lastModified}|${item.file.size}|${layersJson}|${groupsJson}|${item.activeLayerId ?? ""}|${packed.history.length}|${packed.cursor}|${packed.history[packed.history.length - 1]?.at ?? 0}`,
-    );
-    await putFile({
-      key,
-      name: item.file.name,
-      type: item.file.type,
-      lastModified: item.file.lastModified,
-      size: item.file.size,
-      blob: item.file,
-      original: item.original,
-      updatedAt: Date.now(),
-      layersJson,
-      groupsJson,
-      activeLayerId: item.activeLayerId,
-      history: packed.history,
-      historyCursor: packed.cursor,
-    });
+    savedSig.current.set(key, docSig(item));
+    const record = await buildStoredFile(item);
+    await putFile(record);
   }, []);
 
   const clearPending = useCallback(() => {

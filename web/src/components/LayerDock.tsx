@@ -917,12 +917,22 @@ export default function LayerDock() {
                       shortcut: "Ctrl/Cmd+J",
                       onSelect: () => duplicate(menuLayer.id),
                     },
-                    ...groups.map((group) => ({
-                      id: `move-${group.id}`,
-                      label: `Chuyển vào ${group.name}`,
-                      icon: Folder,
-                      onSelect: () => moveLayersToGroup([menuLayer.id], group.id),
-                    })),
+                    ...(groups.length > 0
+                      ? [
+                          {
+                            id: "move-group-sub",
+                            label: "Chuyển vào nhóm",
+                            icon: Folder,
+                            children: groups.map((group) => ({
+                              id: `move-${group.id}`,
+                              label: group.name,
+                              icon: Folder,
+                              active: menuLayer.groupId === group.id,
+                              onSelect: () => moveLayersToGroup([menuLayer.id], group.id),
+                            })),
+                          },
+                        ]
+                      : []),
                     ...(menuLayer.groupId
                       ? [
                           {
@@ -963,24 +973,29 @@ export default function LayerDock() {
                     },
                     { kind: "separator" },
                     {
-                      id: "opacity-100",
-                      label: "Độ mờ 100%",
-                      onSelect: () => updateOverlay(menuLayer.id, { opacity: 1 }),
+                      id: "opacity-sub",
+                      label: "Độ mờ",
+                      children: [1, 0.75, 0.5, 0.25].map((val) => ({
+                        id: `opacity-${Math.round(val * 100)}`,
+                        label: `Độ mờ ${Math.round(val * 100)}%`,
+                        active:
+                          Math.abs(
+                            Number((menuLayer as OverlayLayer).opacity ?? 1) - val,
+                          ) < 0.02,
+                        onSelect: () => updateOverlay(menuLayer.id, { opacity: val }),
+                      })),
                     },
                     {
-                      id: "opacity-75",
-                      label: "Độ mờ 75%",
-                      onSelect: () => updateOverlay(menuLayer.id, { opacity: 0.75 }),
-                    },
-                    {
-                      id: "opacity-50",
-                      label: "Độ mờ 50%",
-                      onSelect: () => updateOverlay(menuLayer.id, { opacity: 0.5 }),
-                    },
-                    {
-                      id: "opacity-25",
-                      label: "Độ mờ 25%",
-                      onSelect: () => updateOverlay(menuLayer.id, { opacity: 0.25 }),
+                      id: "blend-sub",
+                      label: "Hoà trộn (Blend)",
+                      children: BLEND_MODES.map((b) => ({
+                        id: `blend-${b.value}`,
+                        label: b.label,
+                        active:
+                          String((menuLayer as OverlayLayer).blendMode ?? "normal") ===
+                          b.value,
+                        onSelect: () => updateOverlay(menuLayer.id, { blendMode: b.value }),
+                      })),
                     },
                     { kind: "separator" },
                     {

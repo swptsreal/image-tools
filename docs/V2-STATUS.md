@@ -1,6 +1,6 @@
-# V2.0 — Trạng thái triển khai
+# V2.3 — Trạng thái triển khai
 
-Cập nhật: bản deploy prod `1ac13f0f-99f9-4999-90a5-c2a773b291b4`.
+Cập nhật: bản deploy prod `66cffd87-a52d-4044-bdea-e1cb01b6fdba`.
 
 ## Đã xong
 
@@ -86,14 +86,24 @@ Cập nhật: bản deploy prod `1ac13f0f-99f9-4999-90a5-c2a773b291b4`.
 - [x] **Quick tool xoay/lật bên phải** — 4 nút xoay trái/phải, lật ngang/dọc.
 - [x] **Bỏ tool Xoay & lật bên trái** — tránh trùng lặp.
 
-## Chuyển sang v2.3
+## Đã xong v2.3 (và Gemini Agent BYOK)
 
-- [ ] Straighten/perspective, histogram, QR, palette.
+- [x] **AI Agent BYOK (Gemini direct)** — gọi trực tiếp Google Gemini API từ trình duyệt, API key mã hoá bằng passphrase; planner `gemini-3.5-flash-lite`, sửa ảnh `gemini-2.5-flash-image` / `gemini-3.1-flash-image`, kèm 22 tool thao tác document/layer/v2.3.
+- [x] **Blob store + dedupe history** — kho `image-tools-blobs` (SHA-256) tách riêng trên IndexedDB, dedupe ảnh giữa document hiện tại, layer ảnh/logo/mask và toàn bộ history snapshot; tự GC blob mồ côi khi xoá document/truncate history, tương thích ngược bản lưu v1.
+- [x] **Histogram (RGB & Độ sáng)** — biểu đồ 256 mức cập nhật trực tiếp theo slider/preset trong panel Chỉnh màu (`AdjustPanel`).
+- [x] **Bảng màu chủ đạo (Color Palette)** — median-cut trích 6 màu chủ đạo trong `Edit` & `Adjust`, bấm để copy HEX hoặc áp nhanh vào layer/bút đang chọn.
+- [x] **Hút màu trên canvas (Eyedropper, `I`)** — đọc pixel trực tiếp từ bản composite canvas (chạy mọi trình duyệt), hiện kính lúp + mã HEX, lưu 8 màu vừa hút.
+- [x] **Mã QR (layer & tải PNG/SVG)** — tạo bằng `uqr` (MIT, client-only), tuỳ chỉnh nội dung/ECC/màu/nền trong suốt/bo góc, chèn thành layer có metadata sửa lại được và lưu qua F5.
+- [x] **Nắn thẳng & Phối cảnh 4 góc** — 3 tab trong `Crop` (`Cắt khung` · `Nắn thẳng` · `Phối cảnh`); nắn thẳng `-45°…+45°` có kéo đường chân trời & auto-crop kín 4 góc; chỉnh phối cảnh 4 góc bằng Homography 3×3 + bilinear interpolation.
+- [x] **Submenu Context Menu** — hỗ trợ menu 2 cấp (`Độ mờ ▸`, `Hoà trộn (Blend) ▸`, `Chuyển vào nhóm ▸`, `Thêm ảnh từ khay ▸`) với hover, click, `→/←` và tự lật theo viewport.
+- [x] **Command Palette (`Ctrl/Cmd+Shift+P`)** — tìm kiếm tiếng Việt không dấu mọi công cụ, sub-tool v2.3, thao tác xoay/lật/hoàn tác/tải file; giữ nguyên `Ctrl/Cmd+K` cho Trợ lý AI.
+- [x] **Expose v2.3 cho Gemini Agent** — bổ sung 4 tool `add_qr_layer`, `extract_palette`, `straighten`, `perspective`.
+
+## Chuyển sang v2.4
+
 - [ ] Smart object / thay ảnh nguồn cho layer ảnh.
 - [ ] Clipping mask, layer mask vẽ tay.
-- [ ] Blob store + dedupe history.
 - [ ] Ruler, guide kéo tay.
-- [ ] Command palette, submenu context menu.
 - [ ] Skew layer, merge down riêng lẻ, color tag layer.
 
 Đề xuất chi tiết v2.2, gồm layer nâng cao và right-click context menu:
@@ -104,7 +114,13 @@ Cập nhật: bản deploy prod `1ac13f0f-99f9-4999-90a5-c2a773b291b4`.
 Đã pass trên bản deploy prod `1ac13f0f-99f9-4999-90a5-c2a773b291b4`:
 
 ```
-check-crop        2/2  crop 1:1 + kéo tự do đúng pixel
+check-blob-store       3/3  IndexedDB blob store dedupe, F5, GC orphan blobs
+check-color-tools      3/3  Palette chủ đạo, Eyedropper (I), Histogram RGB/Luma live
+check-qr               3/3  tạo QR, chèn layer, sửa nội dung QR, F5 giữ metadata
+check-perspective      2/2  Straighten +10° auto-crop kín 4 góc, Perspective 4 góc Homography
+check-command-submenu  4/4  Command Palette (Ctrl+Shift+P) không dấu, giữ Ctrl+K, submenu Blend
+check-draw            10/10 bút vẽ, hình dựng sẵn, tẩy, xoay, F5
+check-crop             2/2  crop 1:1 + kéo tự do đúng pixel
 check-compose     4/4  layer toàn cục, nhóm, auto-save IndexedDB, F5 restore
 check-target      3/3  Background giữ layer, Tổng hợp ẩn layer nguồn
 check-history     3/3  Ctrl+Z/redo layer + history panel + F5
