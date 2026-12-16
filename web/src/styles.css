@@ -1576,13 +1576,9 @@ input[type="range"] {
 
 /* ============================================================ responsive */
 
-@media (max-width: 1180px) {
+@media (max-width: 1180px) and (min-width: 1025px) {
   .editor {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .inspector {
-    position: static;
+    grid-template-columns: minmax(0, 1fr) 284px;
   }
 
   .inspector-body {
@@ -3189,3 +3185,620 @@ input[type="range"] {
   font-size: 10.5px;
   color: var(--faint);
 }
+
+/* ===================================================== mobile & tablet */
+
+.inspector-fab,
+.inspector-close,
+.inspector-backdrop {
+  display: none;
+}
+
+.app {
+  overscroll-behavior: none;
+}
+
+body {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.canvas-shell {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 1024px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    height: 100dvh;
+    min-height: 100dvh;
+  }
+
+  .app-main {
+    grid-row: 1;
+    height: auto;
+    min-height: 0;
+  }
+
+  /* Rail dọc → thanh công cụ ngang ở đáy, cuộn ngang được. */
+  .rail {
+    grid-row: 2;
+    flex-direction: row;
+    align-items: center;
+    gap: 2px;
+    width: 100%;
+    height: calc(54px + env(safe-area-inset-bottom, 0px));
+    padding: 4px calc(8px + env(safe-area-inset-right, 0px))
+      calc(4px + env(safe-area-inset-bottom, 0px))
+      calc(8px + env(safe-area-inset-left, 0px));
+    border-right: 0;
+    border-top: 1px solid var(--border);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .rail::-webkit-scrollbar {
+    display: none;
+  }
+
+  .rail-brand {
+    width: 36px;
+    height: 36px;
+    margin: 0 4px 0 0;
+    flex-shrink: 0;
+  }
+
+  .rail-group {
+    flex-direction: row;
+    align-items: center;
+    width: auto;
+    padding: 0 4px;
+    gap: 0;
+    border-top: 0;
+    border-left: 1px solid rgba(255, 255, 255, 0.06);
+    flex-shrink: 0;
+  }
+
+  .rail-group:first-of-type {
+    border-left: 0;
+  }
+
+  .rail-foot {
+    margin-top: 0;
+    margin-left: auto;
+    padding-top: 0;
+    padding-left: 6px;
+    border-top: 0;
+    flex-shrink: 0;
+  }
+
+  .rail-btn {
+    width: 42px;
+    height: 42px;
+    border-radius: 10px;
+    flex-shrink: 0;
+  }
+
+  .rail-btn.active::before {
+    left: 10px;
+    right: 10px;
+    top: auto;
+    bottom: 1px;
+    width: auto;
+    height: 2.5px;
+  }
+
+  .topbar {
+    height: calc(48px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px)
+      calc(10px + env(safe-area-inset-right, 0px)) 0
+      calc(10px + env(safe-area-inset-left, 0px));
+    gap: 8px;
+  }
+
+  .topbar .zoom-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .crumb {
+    flex: 1;
+  }
+
+  .crumb > span {
+    display: none;
+  }
+
+  .crumb b {
+    font-size: 13px;
+  }
+
+  .top-actions {
+    gap: 6px;
+  }
+
+  .quota-chip {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+
+  .page-area {
+    padding: 12px 10px 28px;
+  }
+
+  .page-area.flush {
+    padding: 0;
+  }
+
+  .status-footer {
+    flex-basis: 26px;
+    height: 26px;
+    padding: 0 10px;
+    font-size: 10.5px;
+  }
+
+  .status-bar {
+    width: 70px;
+  }
+
+  /* Editor: canvas chiếm toàn bộ phần trên, inspector thành bottom sheet. */
+  .editor {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .editor-main {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+    gap: 6px;
+  }
+
+  .editor-toolbar {
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    border-top: 0;
+    padding: 6px 10px;
+    gap: 4px;
+    flex-shrink: 0;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .editor-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .quick-tools {
+    flex-shrink: 0;
+    gap: 0;
+  }
+
+  .quick-tool {
+    height: 36px;
+    padding: 0 9px;
+  }
+
+  .toolbar-right {
+    margin-left: 0;
+    flex-shrink: 0;
+  }
+
+  .editor-tools {
+    margin-left: 0;
+    flex-shrink: 0;
+  }
+
+  .zoom-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .canvas-shell {
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+
+  .zoom-bar {
+    left: 8px;
+    bottom: 8px;
+    padding: 3px;
+  }
+
+  .zoom-bar .zoom-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .zoom-value {
+    min-width: 42px;
+    font-size: 11px;
+  }
+
+  .filmstrip {
+    flex: 0 0 110px;
+    height: 110px;
+    padding: 6px 10px;
+    gap: 4px;
+  }
+
+  .film-item {
+    width: 50px;
+    height: 50px;
+  }
+
+  .film-head {
+    font-size: 11px;
+  }
+
+  .film-meta {
+    gap: 8px;
+    font-size: 10.5px;
+  }
+
+  .editor-alerts {
+    top: 52px;
+    left: 8px;
+    right: 8px;
+  }
+
+  /* Bottom sheet */
+  .editor .inspector {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    width: auto;
+    height: auto;
+    max-height: min(86dvh, 720px);
+    z-index: 105;
+    border-radius: 18px 18px 0 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    box-shadow: 0 -18px 50px rgba(0, 0, 0, 0.55);
+    transform: translateY(105%);
+    visibility: hidden;
+    transition: transform 0.22s ease, visibility 0.22s;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    overscroll-behavior: contain;
+  }
+
+  .editor.inspector-open .inspector {
+    transform: translateY(0);
+    visibility: visible;
+  }
+
+  .editor .inspector::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    width: 38px;
+    height: 4px;
+    margin-left: -19px;
+    border-radius: 999px;
+    background: var(--border-2);
+    pointer-events: none;
+  }
+
+  .editor .inspector-head {
+    padding: 16px 48px 10px 16px;
+  }
+
+  .inspector-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    padding: 12px 16px;
+    gap: 12px;
+  }
+
+  .inspector-actions {
+    flex-shrink: 0;
+  }
+
+  .layers-list {
+    max-height: 160px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .inspector-close {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 4;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: var(--surface-2);
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .inspector-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 104;
+    border: 0;
+    padding: 0;
+    background: rgba(4, 6, 10, 0.6);
+    backdrop-filter: blur(2px);
+    cursor: default;
+  }
+
+  .inspector-fab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    position: absolute;
+    top: 58px;
+    right: 10px;
+    z-index: 40;
+    height: 38px;
+    padding: 0 13px;
+    border: 1px solid var(--border-2);
+    border-radius: 999px;
+    background: rgba(16, 19, 25, 0.92);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    font-family: inherit;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(8px);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .editor.inspector-open .inspector-fab {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Chạm dễ hơn */
+  .btn {
+    min-height: 38px;
+  }
+
+  .btn-sm {
+    min-height: 32px;
+  }
+
+  .input,
+  .select,
+  textarea.input,
+  .cmd-input,
+  .layer-rename {
+    font-size: 16px;
+  }
+
+  .input,
+  .select {
+    height: 40px;
+  }
+
+  input[type="range"] {
+    height: 28px;
+  }
+
+  .seg-tab {
+    padding: 8px 12px;
+  }
+
+  .layer-row {
+    min-height: 40px;
+  }
+
+  .layer-eye {
+    width: 32px;
+    height: 32px;
+  }
+
+  .paint-btn {
+    height: 34px;
+    font-size: 11.5px;
+  }
+
+  .shape-btn {
+    height: 38px;
+  }
+
+  .sticker-row .shape-btn {
+    height: 30px;
+  }
+
+  .context-menu {
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+  }
+
+  .shortcut-overlay {
+    padding: 10px;
+  }
+
+  .shortcut-card {
+    max-height: 88dvh;
+  }
+
+  .download-pop {
+    right: 0;
+    width: min(260px, calc(100vw - 20px));
+  }
+
+  .qr-modal {
+    width: 100%;
+  }
+
+  .agent-panel {
+    top: 54px;
+    right: 8px;
+    bottom: calc(62px + env(safe-area-inset-bottom, 0px));
+    width: min(420px, calc(100vw - 16px));
+  }
+}
+
+@media (max-width: 1024px) and (max-height: 500px) {
+  .status-footer {
+    display: none;
+  }
+
+  .topbar {
+    height: calc(42px + env(safe-area-inset-top, 0px));
+  }
+
+  .editor-main {
+    gap: 4px;
+  }
+
+  .editor-toolbar {
+    padding: 4px 8px;
+  }
+
+  .quick-tool,
+  .zoom-btn,
+  .zoom-bar .zoom-btn {
+    height: 32px;
+  }
+
+  .zoom-btn,
+  .zoom-bar .zoom-btn {
+    width: 32px;
+  }
+
+  .filmstrip {
+    flex-basis: 80px;
+    height: 80px;
+    padding: 4px 10px;
+  }
+
+  .film-head,
+  .film-meta {
+    display: none;
+  }
+
+  .film-item {
+    width: 44px;
+    height: 44px;
+  }
+
+  .inspector-fab {
+    top: 48px;
+  }
+}
+
+@media (max-width: 640px) {
+  .quota-chip {
+    display: none;
+  }
+
+  .quick-tool-label {
+    display: none;
+  }
+
+  .quick-tool {
+    padding: 0 8px;
+  }
+
+  .toolbar-sep {
+    margin: 0 2px;
+  }
+
+  .editor-toolbar {
+    padding: 5px 8px;
+  }
+
+  .inspector-fab span {
+    display: none;
+  }
+
+  .inspector-fab {
+    width: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .tool-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .launcher {
+    gap: 16px;
+  }
+
+  .launcher-hero {
+    padding: 16px;
+    gap: 16px;
+  }
+
+  .launcher-hero .dropzone {
+    min-height: 150px;
+  }
+
+  .dropzone {
+    padding: 24px 16px;
+  }
+
+  .page-head h1,
+  .launcher-hero h1 {
+    font-size: 19px;
+  }
+
+  .filmstrip {
+    flex-basis: 96px;
+    height: 96px;
+  }
+
+  .film-meta {
+    display: none;
+  }
+
+  .sticker-row {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .paint-row {
+    gap: 3px;
+  }
+
+  .paint-btn {
+    font-size: 11px;
+  }
+
+  .qr-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .btn:hover,
+  .quick-tool:hover,
+  .rail-btn:hover,
+  .zoom-btn:hover,
+  .shape-btn:hover,
+  .paint-btn:hover {
+    /* Tránh trạng thái hover dính trên cảm ứng. */
+    transition: none;
+  }
+}
+

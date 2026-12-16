@@ -52,10 +52,26 @@ export default function EditorCanvas({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pointerTargetsRef = useRef<Map<number, EventTarget>>(new Map());
+  const blockedPointersRef = useRef<Set<number>>(new Set());
+  const pinchRef = useRef<{
+    dist: number;
+    midX: number;
+    midY: number;
+    scale: number;
+    posX: number;
+    posY: number;
+  } | null>(null);
+  const lastTapRef = useRef<{ t: number; x: number; y: number } | null>(null);
   const { active } = useFiles();
 
   const [scale, setScale] = useState(1);
   const [pos, setPos] = useState({ x: 0, y: 0 });
+  const scaleRef = useRef(scale);
+  const posRef = useRef(pos);
+  scaleRef.current = scale;
+  posRef.current = pos;
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [over, setOver] = useState(false);
   // Có ảnh ngay từ khung hình đầu để không nháy màn "Chưa có ảnh"
@@ -66,7 +82,8 @@ export default function EditorCanvas({
   const fitWith = useCallback((size: { w: number; h: number } | null) => {
     const shell = shellRef.current;
     if (!shell || !size) return;
-    const pad = 56;
+    // Trên màn hình nhỏ giữ ít lề hơn để ảnh chiếm tối đa diện tích.
+    const pad = shell.clientWidth < 640 ? 24 : 56;
     const next = Math.min(
       (shell.clientWidth - pad) / size.w,
       (shell.clientHeight - pad) / size.h,
@@ -210,6 +227,98 @@ export default function EditorCanvas({
     <div
       className={`canvas-shell${over ? " over" : ""}${hasImage ? "" : " empty"}`}
       ref={shellRef}
+      onPointerDownCapture={(e) => {
+        if (!e.nativeEvent.isTrusted || !hasImage) return;
+        pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        pointerTargetsRef.current.set(e.pointerId, e.target);
+
+        if (pointersRef.current.size >= 2) {
+          // Hai ngón: bắt đầu pinch zoom / pan hai ngón.
+          e.stopPropagation();
+          if (!pinchRef.current && pointersRef.current.size === 2) {
+            const values = [...pointersRef.current.values()];
+            const a = values[0]!;
+            const b = values[1]!;
+            pinchRef.current = {
+              dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+              midX: (a.x + b.x) / 2,
+              midY: (a.y + b.y) / 2,
+              scale: scaleRef.current,
+              posX: posRef.current.x,
+              posY: posRef.current.y,
+            };
+            drag.current = null;
+            autoFit.current = false;
+            // Huỷ thao tác một ngón đang dở (vẽ/chọn…) để không bị kẹt nét.
+            const firstEntry = [...pointerTargetsRef.current.entries()][0];
+            const firstId = firstEntry?.[0];
+            const firstTarget = firstEntry?.[1];
+            for (const id of pointersRef.current.keys()) {
+              blockedPointersRef.current.add(id);
+            }
+            if (firstTarget && firstId !== undefined) {
+              try {
+                firstTarget.dispatchEvent(
+                  new PointerEvent("pointercancel", {
+                    pointerId: firstId,
+                    bubbles: true,
+                    cancelable: true,
+                    pointerType: "touch",
+                  }),
+                );
+              } catch {
+                /* trình duyệt cũ: bỏ qua */
+              }
+            }
+          }
+        }
+      }}
+      onPointerMoveCapture={(e) => {
+        if (!e.nativeEvent.isTrusted || !pointersRef.current.has(e.pointerId)) return;
+        pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const pinch = pinchRef.current;
+        if (pinch) {
+          const points = [...pointersRef.current.values()];
+          if (points.length >= 2) {
+            const a = points[0]!;
+            const b = points[1]!;
+            const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+            const midX = (a.x + b.x) / 2;
+            const midY = (a.y + b.y) / 2;
+            const shell = shellRef.current;
+            const cx = shell ? shell.clientWidth / 2 : 0;
+            const cy = shell ? shell.clientHeight / 2 : 0;
+            const nextScale = clampScale(pinch.scale * (dist / pinch.dist));
+            const ratio = nextScale / pinch.scale;
+            setScale(nextScale);
+            setPos({
+              x: midX - cx - (pinch.midX - cx - pinch.posX) * ratio,
+              y: midY - cy - (pinch.midY - cy - pinch.posY) * ratio,
+            });
+          }
+          e.stopPropagation();
+          return;
+        }
+        if (blockedPointersRef.current.has(e.pointerId)) {
+          e.stopPropagation();
+        }
+      }}
+      onPointerUpCapture={(e) => {
+        if (!e.nativeEvent.isTrusted) return;
+        pointersRef.current.delete(e.pointerId);
+        pointerTargetsRef.current.delete(e.pointerId);
+        if (pointersRef.current.size < 2) pinchRef.current = null;
+        if (blockedPointersRef.current.delete(e.pointerId)) {
+          e.stopPropagation();
+        }
+      }}
+      onPointerCancelCapture={(e) => {
+        if (!e.nativeEvent.isTrusted) return;
+        pointersRef.current.delete(e.pointerId);
+        pointerTargetsRef.current.delete(e.pointerId);
+        if (pointersRef.current.size < 2) pinchRef.current = null;
+        blockedPointersRef.current.delete(e.pointerId);
+      }}
       onPointerDown={(e) => {
         if (!hasImage) return;
         // Click ra vùng nền ngoài khung ảnh → bỏ chọn layer.
@@ -227,8 +336,23 @@ export default function EditorCanvas({
           y: start.startY + (e.clientY - start.y),
         });
       }}
-      onPointerUp={() => {
+      onPointerUp={(e) => {
         drag.current = null;
+        // Double-tap trên cảm ứng để vừa khung.
+        if (e.pointerType === "touch") {
+          const now = Date.now();
+          const last = lastTapRef.current;
+          if (
+            last &&
+            now - last.t < 320 &&
+            Math.hypot(e.clientX - last.x, e.clientY - last.y) < 32
+          ) {
+            lastTapRef.current = null;
+            fit();
+          } else {
+            lastTapRef.current = { t: now, x: e.clientX, y: e.clientY };
+          }
+        }
       }}
       onPointerLeave={() => {
         drag.current = null;

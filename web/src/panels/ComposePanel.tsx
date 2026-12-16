@@ -888,7 +888,14 @@ function hit(
   x: number,
   y: number
 ): Overlay | null {
-  const tolerance = Math.max(2, ctx.canvas.width * 0.002);
+  // Dung sai theo pixel màn hình: tay/chuột cảm ứng dễ chọn nét hơn.
+  const rect = ctx.canvas.getBoundingClientRect();
+  const viewScale = Math.max(0.05, rect.width / Math.max(1, ctx.canvas.width));
+  const coarse =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  const tolerance = Math.max(2, (coarse ? 10 : 3) / viewScale);
   for (let i = overlays.length - 1; i >= 0; i--) {
     const overlay = overlays[i]!;
     if (overlay.hidden || overlay.locked) continue;
@@ -1155,13 +1162,18 @@ export default function ComposePanel() {
 
     if (mode === 'select' && selection && !groupHidden(selection)) {
       const box = boundsOf(ctx, selection);
-      const line = Math.max(1, natural.w / 700);
-      const handle = Math.max(9, natural.w * 0.014);
+      const rect = canvas.getBoundingClientRect();
+      const viewScale = Math.max(
+        0.05,
+        rect.width / Math.max(1, natural.w)
+      );
+      const line = Math.max(1, 1.2 / viewScale);
+      const handle = Math.max(8, 11 / viewScale);
       ctx.save();
       orient(ctx, selection);
       ctx.strokeStyle = '#5b8cff';
       ctx.lineWidth = line;
-      ctx.setLineDash([8, 5]);
+      ctx.setLineDash([8 / viewScale, 5 / viewScale]);
       ctx.strokeRect(box.x, box.y, box.w, box.h);
       ctx.setLineDash([]);
 
@@ -1907,7 +1919,9 @@ export default function ComposePanel() {
     const ctx = ctx2d(canvas);
     const box = boundsOf(ctx, overlay);
     const local = unrotatePoint(overlay, box, p.x, p.y);
-    const handle = Math.max(9, natural.w * 0.014);
+    const rect = canvas.getBoundingClientRect();
+    const viewScale = Math.max(0.05, rect.width / Math.max(1, natural.w));
+    const handle = Math.max(10, 12 / viewScale);
     if (
       Math.hypot(local.x - (box.x + box.w), local.y - box.y) <=
       Math.max(handle, handle * 0.8 * 1.7)

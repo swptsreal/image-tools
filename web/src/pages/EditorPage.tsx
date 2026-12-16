@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { Copy, Cloud, Download, Redo2, Trash2, Undo2, X } from 'lucide-react';
+import { Copy, Cloud, Download, Redo2, SlidersHorizontal, Trash2, Undo2, X } from 'lucide-react';
 import { ApiError, api, formatBytes, savedPercent, type ApiJob } from '../api';
 import {
   DEFAULT_TOOL_ID,
@@ -64,7 +64,17 @@ export default function EditorPage() {
   const [lastJob, setLastJob] = useState<{ key: string; job: ApiJob } | null>(
     null
   );
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!inspectorOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setInspectorOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [inspectorOpen]);
 
   const runToken = useRef(0);
   const aliveRef = useRef(true);
@@ -541,7 +551,7 @@ export default function EditorPage() {
   }
 
   return (
-    <div className="editor">
+    <div className={`editor${inspectorOpen ? ' inspector-open' : ''}`}>
       <div className="editor-main">
         <QuickToolbar
           canEdit={Boolean(active) && !busy}
@@ -723,9 +733,43 @@ export default function EditorPage() {
             </div>
           )}
         </div>
+        <button
+          type="button"
+          className="inspector-fab"
+          onClick={() => setInspectorOpen((value) => !value)}
+          aria-label={inspectorOpen ? 'Đóng bảng công cụ' : 'Mở bảng công cụ'}
+          aria-expanded={inspectorOpen}
+          aria-controls="editor-inspector"
+          title="Công cụ & layer"
+        >
+          <SlidersHorizontal size={17} aria-hidden="true" />
+          <span>Công cụ</span>
+        </button>
       </div>
 
-      <aside className="inspector">
+      {inspectorOpen && (
+        <button
+          type="button"
+          className="inspector-backdrop"
+          aria-label="Đóng bảng công cụ"
+          onClick={() => setInspectorOpen(false)}
+        />
+      )}
+
+      <aside
+        id="editor-inspector"
+        className={`inspector${inspectorOpen ? ' open' : ''}`}
+        aria-label="Bảng công cụ"
+      >
+        <button
+          type="button"
+          className="inspector-close"
+          onClick={() => setInspectorOpen(false)}
+          aria-label="Đóng bảng công cụ"
+          title="Đóng"
+        >
+          <X size={17} aria-hidden="true" />
+        </button>
         <div className="inspector-head">
           <div className="inspector-title">
             {tool.title}

@@ -118,10 +118,13 @@ chung một màn hình editor. Không tool nào có giao diện riêng hay route
   thước cố định theo viewport, không co giãn khi đổi tool.
 - **Phím tắt:** `?` mở bảng phím tắt; `Ctrl/Cmd+Shift+P` mở **Command Palette** (tìm không dấu); `Ctrl/Cmd+K` mở/đóng **Trợ lý AI**; `Ctrl/Cmd+Z` hoàn tác, `Ctrl/Cmd+S` tải ảnh, `Ctrl/Cmd+Shift+S` tải tất cả ZIP, `Alt+1…5` mở tool nhanh, `V/B/S/I/H` đổi chế độ, `T` thêm chữ, `Delete` xoá lớp, `+/-/0` zoom.
 - **F5 không mất việc (Blob Store dedupe):** ảnh gốc, layer ảnh/logo/mask và lịch sử undo lưu tách vào kho blob `image-tools-blobs` theo mã SHA-256 trên IndexedDB (dedupe, tự GC khi xoá); tool, thông số, ảnh đang chọn và kết quả lưu ở localStorage.
+- **Di động & tablet (≤1024px):** rail dọc chuyển thành thanh công cụ ngang cuộn ở đáy; inspector thành bottom sheet mở bằng nút **Công cụ** (đóng bằng X, chạm nền hoặc Esc); canvas chiếm toàn bộ vùng trên; toolbar/filmstrip thu gọn, nút cảm ứng lớn hơn và input 16px để không bị iOS tự zoom.
+- **Cử chỉ cảm ứng trên canvas:** vẽ/kéo một ngón, **pinch 2 ngón** để phóng to/thu nhỏ + pan, **double-tap** để vừa khung; tay nắm chọn/xoay và vùng chạm nét tự phóng to theo tỉ lệ hiển thị để bấm trúng trên màn hình nhỏ.
 - **Link cũ** (`/compress-image`, `/ocr`, `/collage`…) chỉ còn là shim mở editor
   với đúng tool, sau đó chuyển về `/editor`.
 
-Kế hoạch nâng cấp chi tiết: [`docs/PRD-editor-v2.md`](docs/PRD-editor-v2.md) ·
+Kế hoạch nâng cấp chi tiết: [`docs/PRD-v2.4.md`](docs/PRD-v2.4.md) ·
+[`docs/PRD-editor-v2.md`](docs/PRD-editor-v2.md) ·
 [`docs/FEATURE-PROPOSALS-V2.md`](docs/FEATURE-PROPOSALS-V2.md) ·
 [`docs/V2.2-PROPOSALS.md`](docs/V2.2-PROPOSALS.md) ·
 [`docs/V2-STATUS.md`](docs/V2-STATUS.md).
@@ -329,6 +332,7 @@ node scripts/check-pipeline.mjs   # nén KB → chỉnh màu → undo/redo, rout
 node scripts/check-crop.mjs       # crop 1:1 + kéo tự do
 node scripts/check-compose.mjs    # chữ, logo, hình khối; áp dụng vào ảnh
 node scripts/check-draw.mjs       # bút/nét gộp layer, hình dựng sẵn, tẩy, kéo + xoay, F5
+node scripts/check-mobile.mjs     # mobile/tablet: rail dưới, bottom sheet, vẽ chạm, pinch, double-tap
 node scripts/check-image-layer.mjs # ảnh khay, snap, blend, style, opacity, F5
 node scripts/check-context-menu.mjs # chuột phải, Shift+F10, multi-select, history
 node scripts/check-groups.mjs    # nhóm nhiều layer, chọn nhóm, kéo cả nhóm
