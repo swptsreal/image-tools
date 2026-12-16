@@ -17,9 +17,27 @@ import type { FilesContextValue, PendingFile } from "../files";
 import { ctx2d, drawCover, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
 import { fileToDataUrl } from "../lib/data-url";
 import { loadImage } from "../lib/image-cache";
-import { isBackground, isImageLayer, overlayName, type OverlayLayer } from "../lib/layers";
+import {
+  isBackground,
+  isImageLayer,
+  overlayName,
+  type GuideLine,
+  type Layer,
+  type LayerStyle,
+  type OverlayLayer,
+} from "../lib/layers";
 import { isClosedShape, type ShapeKind } from "../lib/shapes";
-import { flattenDocument } from "../lib/render-layers";
+import { flattenDocument, renderLayers } from "../lib/render-layers";
+import {
+  ADJUSTMENT_LABELS,
+  defaultAdjustmentParams,
+  type AdjustmentKind,
+  type AdjustmentParams,
+  type CurvesParams,
+  type HslParams,
+  type LevelsParams,
+} from "../lib/adjustments";
+import { ensureMaskImage } from "../lib/layer-effects";
 import { rotateDocument, type RotateKind } from "../lib/rotate";
 import { runServerTool } from "../lib/run-tool";
 import { extractPaletteFromSource } from "../lib/color-analysis";
@@ -117,6 +135,17 @@ const LAYER_PATCH_FIELDS = {
   shadowBlur: { type: "NUMBER" },
   shadowColor: { type: "STRING" },
   shadowOffsetY: { type: "NUMBER" },
+  fontId: { type: "STRING", description: "ID font trong thư viện" },
+  fontWeight: { type: "NUMBER" },
+  letterSpacing: { type: "NUMBER" },
+  lineHeight: { type: "NUMBER" },
+  boxWidth: { type: "NUMBER" },
+  backgroundRadius: { type: "NUMBER" },
+  autoFit: { type: "BOOLEAN" },
+  fillOpacity: { type: "NUMBER", description: "0-1" },
+  lockAlpha: { type: "BOOLEAN" },
+  textAlign: { type: "STRING", description: "left/center/right" },
+  colorTag: { type: "STRING", description: "red/orange/yellow/green/blue/purple/pink/gray" },
 };
 
 export const AGENT_TOOLS: AgentToolSpec[] = [
@@ -215,12 +244,182 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "update_layer",
-    description: "Sửa thuộc tính của một layer (vị trí, cỡ, chữ, màu, opacity…).",
+    description: "Sửa thuộc tính của một layer (vị trí, cỡ, chữ, màu, opacity, typography, lock alpha, color tag…).",
     parameters: {
       type: "OBJECT",
       properties: { layerId: { type: "STRING" }, ...LAYER_PATCH_FIELDS },
       required: ["layerId"],
     },
+  },
+  {
+    name: "select_region",
+    description:
+      "Tạo vùng chọn trên canvas (rect/ellipse/polygon) với op new/add/subtract/intersect và feather.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        shape: { type: "STRING", enum: ["rect", "ellipse", "polygon"] },
+        x: { type: "NUMBER" },
+        y: { type: "NUMBER" },
+        width: { type: "NUMBER" },
+        height: { type: "NUMBER" },
+        points: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: { x: { type: "NUMBER" }, y: { type: "NUMBER" } },
+          },
+        },
+        op: { type: "STRING", enum: ["new", "add", "subtract", "intersect"] },
+        feather: { type: "NUMBER", description: "Làm mềm mép (px)" },
+      },
+    },
+  },
+  {
+    name: "fill_selection",
+    description: "Tô màu đặc hoặc gradient vào vùng chọn hiện tại thành layer ảnh mới.",
+    parameters: {
+      type: "OBJECT",
+      properties: { mode: { type: "STRING", enum: ["solid", "gradient"] } },
+    },
+  },
+  {
+    name: "delete_selection",
+    description:
+      "Xoá vùng chọn hiện tại: Background dùng mask phá huỷ; layer object tạo layer mask không phá huỷ.",
+    parameters: { type: "OBJECT", properties: {} },
+  },
+  {
+    name: "create_layer_mask",
+    description: "Tạo layer mask không phá huỷ theo vùng chữ nhật/ellipse (mặc định toàn layer).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        layerId: { type: "STRING", description: "Mặc định layer đang chọn" },
+        shape: { type: "STRING", enum: ["rect", "ellipse"] },
+        x: { type: "NUMBER" },
+        y: { type: "NUMBER" },
+        width: { type: "NUMBER" },
+        height: { type: "NUMBER" },
+        feather: { type: "NUMBER" },
+      },
+    },
+  },
+  {
+    name: "toggle_clip",
+    description: "Bật/tắt clipping mask cho layer (clip vào layer ngay bên dưới hoặc baseLayerId).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        layerId: { type: "STRING", description: "Mặc định layer đang chọn" },
+        baseLayerId: { type: "STRING" },
+        enabled: { type: "BOOLEAN" },
+      },
+    },
+  },
+  {
+    name: "add_adjustment_layer",
+    description:
+      "Thêm adjustment layer không phá huỷ: curves, levels hoặc hsl (hue/saturation/lightness).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        adjustment: { type: "STRING", enum: ["curves", "levels", "hsl"] },
+        name: { type: "STRING" },
+        hue: { type: "NUMBER", description: "HSL hue -180..180" },
+        saturation: { type: "NUMBER", description: "HSL saturation -100..100" },
+        lightness: { type: "NUMBER", description: "HSL lightness -100..100" },
+        inBlack: { type: "NUMBER" },
+        inWhite: { type: "NUMBER" },
+        gamma: { type: "NUMBER" },
+        outBlack: { type: "NUMBER" },
+        outWhite: { type: "NUMBER" },
+        pointsJson: { type: "STRING", description: "Curves points JSON [[x,y],...] 0..255" },
+      },
+      required: ["adjustment"],
+    },
+  },
+  {
+    name: "set_text_style",
+    description:
+      "Sửa typography nâng cao cho layer chữ (mặc định layer đang chọn): font, weight, giãn cách, line-height, khung wrap, auto-fit, căn lề.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        layerId: { type: "STRING", description: "Mặc định layer đang chọn" },
+        fontId: { type: "STRING" },
+        fontWeight: { type: "NUMBER" },
+        fontSize: { type: "NUMBER" },
+        letterSpacing: { type: "NUMBER" },
+        lineHeight: { type: "NUMBER" },
+        boxWidth: { type: "NUMBER" },
+        backgroundRadius: { type: "NUMBER" },
+        autoFit: { type: "BOOLEAN" },
+        textAlign: { type: "STRING", enum: ["left", "center", "right"] },
+        color: { type: "STRING" },
+        background: { type: "STRING" },
+        outline: { type: "STRING" },
+        outlineWidth: { type: "NUMBER" },
+        bold: { type: "BOOLEAN" },
+        italic: { type: "BOOLEAN" },
+        shadow: { type: "BOOLEAN" },
+      },
+    },
+  },
+  {
+    name: "set_layer_style",
+    description:
+      "Bật/tắt hoặc tinh chỉnh layer style (mặc định layer đang chọn): stroke, drop shadow, glow, gradient overlay.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        layerId: { type: "STRING", description: "Mặc định layer đang chọn" },
+        strokeEnabled: { type: "BOOLEAN" },
+        strokeColor: { type: "STRING" },
+        strokeWidth: { type: "NUMBER" },
+        strokeOpacity: { type: "NUMBER" },
+        shadowEnabled: { type: "BOOLEAN" },
+        shadowColor: { type: "STRING" },
+        shadowBlur: { type: "NUMBER" },
+        shadowX: { type: "NUMBER" },
+        shadowY: { type: "NUMBER" },
+        shadowOpacity: { type: "NUMBER" },
+        glowEnabled: { type: "BOOLEAN" },
+        glowColor: { type: "STRING" },
+        glowBlur: { type: "NUMBER" },
+        glowOpacity: { type: "NUMBER" },
+        gradientEnabled: { type: "BOOLEAN" },
+        gradientFrom: { type: "STRING" },
+        gradientTo: { type: "STRING" },
+        gradientAngle: { type: "NUMBER" },
+        gradientOpacity: { type: "NUMBER" },
+      },
+    },
+  },
+  {
+    name: "merge_down",
+    description: "Gộp layer (mặc định layer đang chọn) xuống layer bên dưới thành ảnh raster mới.",
+    parameters: {
+      type: "OBJECT",
+      properties: { layerId: { type: "STRING" } },
+    },
+  },
+  {
+    name: "add_guide",
+    description: "Thêm guide dọc (axis x) hoặc ngang (axis y) theo toạ độ pixel document.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        axis: { type: "STRING", enum: ["x", "y"] },
+        pos: { type: "NUMBER" },
+      },
+      required: ["axis", "pos"],
+    },
+  },
+  {
+    name: "clear_guides",
+    description: "Xoá toàn bộ guide của document hiện tại.",
+    parameters: { type: "OBJECT", properties: {} },
   },
   {
     name: "delete_layers",
@@ -522,6 +721,170 @@ async function flattenAndDraw(doc: PendingFile): Promise<ImageBitmap> {
   return loadBitmap(await flattenDocument(doc));
 }
 
+/* -------------------------------------------------------- v2.4 helpers */
+
+function buildLayerPatch(
+  args: Record<string, unknown>,
+  current: OverlayLayer,
+): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  for (const key of Object.keys(LAYER_PATCH_FIELDS)) {
+    if (!(key in args)) continue;
+    const value = args[key];
+    if (
+      key === "text" ||
+      key === "color" ||
+      key === "background" ||
+      key === "outline" ||
+      key === "fill" ||
+      key === "stroke" ||
+      key === "blendMode" ||
+      key === "shadowColor" ||
+      key === "fontId" ||
+      key === "colorTag" ||
+      key === "textAlign"
+    ) {
+      patch[key] = asString(value);
+    } else if (
+      key === "bold" ||
+      key === "italic" ||
+      key === "hidden" ||
+      key === "locked" ||
+      key === "shadow" ||
+      key === "autoFit" ||
+      key === "lockAlpha"
+    ) {
+      patch[key] = asBool(value);
+    } else if (key === "fontSize") {
+      patch[key] = asNumber(value, Number(current.fontSize ?? 24), 6, 400);
+    } else if (key === "fontWeight") {
+      patch[key] = asNumber(value, Number(current.fontWeight ?? 700), 100, 900);
+    } else if (key === "letterSpacing") {
+      patch[key] = asNumber(value, Number(current.letterSpacing ?? 0), -20, 100);
+    } else if (key === "lineHeight") {
+      patch[key] = asNumber(value, Number(current.lineHeight ?? 1.2), 0.6, 5);
+    } else if (key === "boxWidth") {
+      patch[key] = asNumber(value, Number(current.boxWidth ?? 0), 0, 10000);
+    } else if (key === "backgroundRadius") {
+      patch[key] = asNumber(value, Number(current.backgroundRadius ?? 0), 0, 1000);
+    } else if (key === "opacity" || key === "fillOpacity") {
+      patch[key] = asNumber(value, 1, 0, 1);
+    } else if (key === "width" || key === "height") {
+      patch[key] = asNumber(value, Number(current[key] ?? 1), 1, 100000);
+    } else if (key === "rotation") {
+      patch[key] = asNumber(value, 0, -360, 360);
+    } else if (key === "radius") {
+      patch[key] = asNumber(value, 0, 0, 500);
+    } else if (key === "strokeWidth" || key === "outlineWidth" || key === "shadowBlur" || key === "shadowOffsetY") {
+      patch[key] = asNumber(value, 0, 0, 200);
+    } else {
+      patch[key] = asNumber(value, 0, -100000, 100000);
+    }
+  }
+  return patch;
+}
+
+async function patchLayerFields(
+  ctx: ToolContext,
+  doc: PendingFile,
+  layerId: string,
+  args: Record<string, unknown>,
+): Promise<ToolOutcome> {
+  const overlays = overlaysOf(doc);
+  const index = overlays.findIndex((layer) => layer.id === layerId);
+  if (index < 0) return { ok: false, error: "Không tìm thấy layer." };
+  const current = overlays[index]!;
+  const patch = buildLayerPatch(args, current);
+  if (Object.keys(patch).length === 0) {
+    return { ok: false, error: "Không có thuộc tính nào để sửa." };
+  }
+  const next = overlays.map((layer, layerIndex) =>
+    layerIndex === index ? ({ ...layer, ...patch } as OverlayLayer) : layer,
+  );
+  await setOverlays(ctx, doc, next, layerId);
+  return { ok: true, data: { layerId, patched: Object.keys(patch) } };
+}
+
+/** Cầu nối tới các thao tác vùng chọn đang sống trong ComposePanel (Edit). */
+function composeCommand(
+  action: string,
+  payload: Record<string, unknown> = {},
+): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    if (typeof window === "undefined") {
+      reject(new Error("Không có môi trường trình duyệt."));
+      return;
+    }
+    const id = crypto.randomUUID();
+    let timer = 0;
+    let onResponse: (event: Event) => void = () => undefined;
+    const cleanup = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("it:agent-response", onResponse);
+    };
+    onResponse = (event: Event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (!detail || detail.id !== id) return;
+      cleanup();
+      if (detail.ok === false) {
+        reject(new Error(String(detail.error ?? "Thao tác vùng chọn thất bại.")));
+      } else {
+        resolve(detail);
+      }
+    };
+    window.addEventListener("it:agent-response", onResponse);
+    timer = window.setTimeout(() => {
+      cleanup();
+      reject(new Error("Editor chưa sẵn sàng cho thao tác vùng chọn."));
+    }, 5000);
+    window.dispatchEvent(
+      new CustomEvent("it:agent-command", { detail: { id, action, payload } }),
+    );
+  });
+}
+
+interface StoredDocView {
+  guides: GuideLine[];
+  rulers: boolean;
+  gridVisible: boolean;
+  gridSize: number;
+}
+
+function readDocView(key: string): StoredDocView {
+  const fallback: StoredDocView = {
+    guides: [],
+    rulers: false,
+    gridVisible: false,
+    gridSize: 24,
+  };
+  try {
+    const raw = localStorage.getItem(`it_docview_${key}`);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<StoredDocView>;
+    return {
+      guides: Array.isArray(parsed.guides) ? parsed.guides : [],
+      rulers: Boolean(parsed.rulers),
+      gridVisible: Boolean(parsed.gridVisible),
+      gridSize: Number(parsed.gridSize) > 0 ? Number(parsed.gridSize) : 24,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function writeDocView(key: string, view: StoredDocView) {
+  try {
+    localStorage.setItem(`it_docview_${key}`, JSON.stringify(view));
+  } catch {
+    /* bỏ qua */
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent("it:docview-changed", { detail: { key, view } }),
+    );
+  }
+}
+
 /* ---------------------------------------------------------------- execute */
 
 export async function executeTool(
@@ -685,41 +1048,347 @@ export async function executeTool(
       }
 
       case "update_layer": {
-        const layerId = asString(args.layerId);
+        return await patchLayerFields(ctx, doc, asString(args.layerId), args);
+      }
+
+      case "select_region": {
+        const payload: Record<string, unknown> = {};
+        for (const key of ["shape", "x", "y", "width", "height", "points", "op", "feather"]) {
+          if (key in args) payload[key] = args[key];
+        }
+        const result = await composeCommand("select-region", payload);
+        await ctx.refresh();
+        return {
+          ok: true,
+          data: {
+            bounds: result.bounds ?? null,
+            op: result.op ?? payload.op ?? "new",
+            shape: payload.shape ?? "rect",
+          },
+        };
+      }
+
+      case "fill_selection": {
+        const mode = asString(args.mode, "solid") === "gradient" ? "gradient" : "solid";
+        const result = await composeCommand("fill-selection", { mode });
+        await ctx.refresh();
+        return { ok: true, data: { mode, ...result } };
+      }
+
+      case "delete_selection": {
+        const result = await composeCommand("delete-selection", {});
+        await ctx.refresh();
+        return { ok: true, data: result };
+      }
+
+      case "create_layer_mask": {
+        const layerId = asString(args.layerId, doc.activeLayerId ?? "");
+        const overlays = overlaysOf(doc);
+        const current = overlays.find((layer) => layer.id === layerId);
+        if (!current) return { ok: false, error: "Không tìm thấy layer." };
+        const size = await docSize(doc);
+        const x = Math.round(asNumber(args.x, 0, 0, size.width));
+        const y = Math.round(asNumber(args.y, 0, 0, size.height));
+        const width = Math.round(asNumber(args.width, size.width, 1, size.width));
+        const height = Math.round(asNumber(args.height, size.height, 1, size.height));
+        const shape = asString(args.shape, "rect") === "ellipse" ? "ellipse" : "rect";
+        const feather = asNumber(args.feather, 0, 0, 100);
+        const canvas = makeCanvas(size.width, size.height);
+        const mctx = ctx2d(canvas);
+        mctx.fillStyle = "#ffffff";
+        if (shape === "ellipse") {
+          mctx.beginPath();
+          mctx.ellipse(x + width / 2, y + height / 2, width / 2, height / 2, 0, 0, Math.PI * 2);
+          mctx.fill();
+        } else {
+          mctx.fillRect(x, y, width, height);
+        }
+        if (feather > 0) {
+          const blurred = makeCanvas(size.width, size.height);
+          const bctx = ctx2d(blurred);
+          bctx.filter = `blur(${feather}px)`;
+          bctx.drawImage(canvas, 0, 0);
+          mctx.clearRect(0, 0, size.width, size.height);
+          mctx.drawImage(blurred, 0, 0);
+        }
+        const ref = canvas.toDataURL("image/png");
+        void ensureMaskImage(ref);
+        const next = overlays.map((layer) =>
+          layer.id === layerId
+            ? ({
+                ...layer,
+                mask: {
+                  ...((layer.mask as Record<string, unknown> | undefined) ?? {}),
+                  ref,
+                  enabled: true,
+                  feather,
+                },
+              } as OverlayLayer)
+            : layer,
+        );
+        await setOverlays(ctx, doc, next, layerId);
+        return { ok: true, data: { layerId, shape, x, y, width, height, feather } };
+      }
+
+      case "toggle_clip": {
+        const layerId = asString(args.layerId, doc.activeLayerId ?? "");
         const overlays = overlaysOf(doc);
         const index = overlays.findIndex((layer) => layer.id === layerId);
         if (index < 0) return { ok: false, error: "Không tìm thấy layer." };
         const current = overlays[index]!;
-        const patch: Record<string, unknown> = {};
-        for (const key of Object.keys(LAYER_PATCH_FIELDS)) {
-          if (!(key in args)) continue;
-          const value = args[key];
-          if (key === "text" || key === "color" || key === "background" || key === "outline" || key === "fill" || key === "stroke" || key === "blendMode" || key === "shadowColor") {
-            patch[key] = asString(value);
-          } else if (key === "bold" || key === "italic" || key === "hidden" || key === "locked" || key === "shadow") {
-            patch[key] = asBool(value);
-          } else if (key === "fontSize") {
-            patch[key] = asNumber(value, Number(current.fontSize ?? 24), 6, 400);
-          } else if (key === "opacity") {
-            patch[key] = asNumber(value, 1, 0, 1);
-          } else if (key === "width" || key === "height") {
-            patch[key] = asNumber(value, Number(current[key] ?? 1), 1, 100000);
-          } else if (key === "rotation") {
-            patch[key] = asNumber(value, 0, -360, 360);
-          } else if (key === "radius") {
-            patch[key] = asNumber(value, 0, 0, 500);
-          } else if (key === "strokeWidth" || key === "outlineWidth" || key === "shadowBlur" || key === "shadowOffsetY") {
-            patch[key] = asNumber(value, 0, 0, 200);
-          } else {
-            patch[key] = asNumber(value, 0, -100000, 100000);
+        const enabled =
+          args.enabled === undefined ? !current.clippedTo : asBool(args.enabled, true);
+        let baseId: string | null = null;
+        if (enabled) {
+          const requestedBase = asString(args.baseLayerId);
+          const base = requestedBase
+            ? overlays.find((layer) => layer.id === requestedBase)
+            : overlays[index - 1];
+          if (!base || base.id === current.id) {
+            return { ok: false, error: "Không có layer bên dưới để tạo clipping mask." };
           }
+          if (base.type === "adjust") {
+            return { ok: false, error: "Không thể clip vào adjustment layer." };
+          }
+          baseId = base.id;
         }
-        if (Object.keys(patch).length === 0) return { ok: false, error: "Không có thuộc tính nào để sửa." };
-        const next = overlays.map((layer, layerIndex) =>
-          layerIndex === index ? ({ ...layer, ...patch } as OverlayLayer) : layer,
+        const next = overlays.map((layer) =>
+          layer.id === layerId ? ({ ...layer, clippedTo: baseId } as OverlayLayer) : layer,
         );
         await setOverlays(ctx, doc, next, layerId);
-        return { ok: true, data: { layerId, patched: Object.keys(patch) } };
+        return { ok: true, data: { layerId, clippedTo: baseId } };
+      }
+
+      case "add_adjustment_layer": {
+        const kind = asString(args.adjustment, "hsl") as AdjustmentKind;
+        if (!["curves", "levels", "hsl"].includes(kind)) {
+          return { ok: false, error: "Adjustment chỉ hỗ trợ curves/levels/hsl." };
+        }
+        const defaults = defaultAdjustmentParams(kind);
+        let params: AdjustmentParams;
+        if (kind === "hsl") {
+          const base = defaults as HslParams;
+          params = {
+            hue: asNumber(args.hue, base.hue, -180, 180),
+            saturation: asNumber(args.saturation, base.saturation, -100, 100),
+            lightness: asNumber(args.lightness, base.lightness, -100, 100),
+          };
+        } else if (kind === "levels") {
+          const base = defaults as LevelsParams;
+          params = {
+            inBlack: asNumber(args.inBlack, base.inBlack, 0, 254),
+            inWhite: asNumber(args.inWhite, base.inWhite, 1, 255),
+            gamma: asNumber(args.gamma, base.gamma, 0.1, 9.99),
+            outBlack: asNumber(args.outBlack, base.outBlack, 0, 255),
+            outWhite: asNumber(args.outWhite, base.outWhite, 0, 255),
+          };
+        } else {
+          const base = defaults as CurvesParams;
+          let points = base.points;
+          if (typeof args.pointsJson === "string" && args.pointsJson.trim()) {
+            try {
+              const parsed = JSON.parse(args.pointsJson) as unknown;
+              if (!Array.isArray(parsed) || parsed.length < 2) throw new Error("invalid");
+              points = parsed.map((pair) => {
+                if (!Array.isArray(pair) || pair.length < 2) throw new Error("invalid");
+                return [
+                  asNumber(pair[0], 0, 0, 255),
+                  asNumber(pair[1], 0, 0, 255),
+                ] as [number, number];
+              });
+            } catch {
+              return { ok: false, error: "pointsJson phải là mảng [[x,y],...] từ 2 điểm." };
+            }
+          }
+          params = { points };
+        }
+        const overlay = {
+          id: crypto.randomUUID(),
+          type: "adjust",
+          adjustment: kind,
+          params,
+          name: asString(args.name) || ADJUSTMENT_LABELS[kind],
+          x: 0,
+          y: 0,
+          opacity: 1,
+          hidden: false,
+          locked: false,
+          groupId: null,
+        } as OverlayLayer;
+        await setOverlays(ctx, doc, [...overlaysOf(doc), overlay], overlay.id);
+        return { ok: true, data: { layerId: overlay.id, adjustment: kind, params } };
+      }
+
+      case "set_text_style": {
+        const layerId = asString(args.layerId, doc.activeLayerId ?? "");
+        const layer = overlaysOf(doc).find((item) => item.id === layerId);
+        if (!layer) return { ok: false, error: "Không tìm thấy layer." };
+        if (layer.type !== "text") return { ok: false, error: "Layer không phải chữ." };
+        return await patchLayerFields(ctx, doc, layerId, args);
+      }
+
+      case "set_layer_style": {
+        const layerId = asString(args.layerId, doc.activeLayerId ?? "");
+        const overlays = overlaysOf(doc);
+        const index = overlays.findIndex((layer) => layer.id === layerId);
+        if (index < 0) return { ok: false, error: "Không tìm thấy layer." };
+        const current = overlays[index]!;
+        if (current.type === "adjust") {
+          return { ok: false, error: "Adjustment layer không hỗ trợ layer style." };
+        }
+        const style: LayerStyle = { ...((current.style as LayerStyle | undefined) ?? {}) };
+        const has = (key: string) => Object.prototype.hasOwnProperty.call(args, key);
+        if (has("strokeEnabled") && !asBool(args.strokeEnabled, true)) {
+          delete style.stroke;
+        } else if (
+          has("strokeEnabled") ||
+          has("strokeColor") ||
+          has("strokeWidth") ||
+          has("strokeOpacity")
+        ) {
+          const prev = style.stroke;
+          style.stroke = {
+            color: asString(args.strokeColor, prev?.color ?? "#ffffff") || "#ffffff",
+            width: asNumber(args.strokeWidth, prev?.width ?? 4, 0, 100),
+            opacity: asNumber(args.strokeOpacity, prev?.opacity ?? 1, 0, 1),
+          };
+        }
+        if (has("shadowEnabled") && !asBool(args.shadowEnabled, true)) {
+          delete style.dropShadow;
+        } else if (
+          has("shadowEnabled") ||
+          has("shadowColor") ||
+          has("shadowBlur") ||
+          has("shadowX") ||
+          has("shadowY") ||
+          has("shadowOpacity")
+        ) {
+          const prev = style.dropShadow;
+          style.dropShadow = {
+            color: asString(args.shadowColor, prev?.color ?? "#000000") || "#000000",
+            blur: asNumber(args.shadowBlur, prev?.blur ?? 12, 0, 200),
+            x: asNumber(args.shadowX, prev?.x ?? 0, -200, 200),
+            y: asNumber(args.shadowY, prev?.y ?? 4, -200, 200),
+            opacity: asNumber(args.shadowOpacity, prev?.opacity ?? 0.55, 0, 1),
+          };
+        }
+        if (has("glowEnabled") && !asBool(args.glowEnabled, true)) {
+          delete style.glow;
+        } else if (
+          has("glowEnabled") ||
+          has("glowColor") ||
+          has("glowBlur") ||
+          has("glowOpacity")
+        ) {
+          const prev = style.glow;
+          style.glow = {
+            color: asString(args.glowColor, prev?.color ?? "#60a5fa") || "#60a5fa",
+            blur: asNumber(args.glowBlur, prev?.blur ?? 18, 0, 200),
+            opacity: asNumber(args.glowOpacity, prev?.opacity ?? 0.85, 0, 1),
+          };
+        }
+        if (has("gradientEnabled") && !asBool(args.gradientEnabled, true)) {
+          delete style.gradientOverlay;
+        } else if (
+          has("gradientEnabled") ||
+          has("gradientFrom") ||
+          has("gradientTo") ||
+          has("gradientAngle") ||
+          has("gradientOpacity")
+        ) {
+          const prev = style.gradientOverlay;
+          style.gradientOverlay = {
+            from: asString(args.gradientFrom, prev?.from ?? "#5b8cff") || "#5b8cff",
+            to: asString(args.gradientTo, prev?.to ?? "#a855f7") || "#a855f7",
+            angle: asNumber(args.gradientAngle, prev?.angle ?? 90, -360, 360),
+            opacity: asNumber(args.gradientOpacity, prev?.opacity ?? 0.85, 0, 1),
+          };
+        }
+        const next = overlays.map((layer) =>
+          layer.id === layerId
+            ? ({
+                ...layer,
+                style: Object.keys(style).length > 0 ? style : undefined,
+              } as OverlayLayer)
+            : layer,
+        );
+        await setOverlays(ctx, doc, next, layerId);
+        return {
+          ok: true,
+          data: {
+            layerId,
+            style: Object.fromEntries(
+              Object.entries(style).filter(([, value]) => Boolean(value)),
+            ) as Record<string, unknown>,
+          },
+        };
+      }
+
+      case "merge_down": {
+        const layerId = asString(args.layerId, doc.activeLayerId ?? "");
+        const overlays = overlaysOf(doc);
+        const index = overlays.findIndex((layer) => layer.id === layerId);
+        if (index <= 0) return { ok: false, error: "Không có layer bên dưới để gộp." };
+        const layer = overlays[index]!;
+        const below = overlays[index - 1]!;
+        if (layer.type === "adjust" || below.type === "adjust") {
+          return { ok: false, error: "Không gộp adjustment layer." };
+        }
+        const size = await docSize(doc);
+        const canvas = makeCanvas(size.width, size.height);
+        const context = ctx2d(canvas);
+        await renderLayers(
+          context,
+          [below as unknown as Layer, layer as unknown as Layer],
+          doc.groups,
+          1,
+          false,
+        );
+        const merged = {
+          id: crypto.randomUUID(),
+          type: "image",
+          name: overlayName(below),
+          url: canvas.toDataURL("image/png"),
+          x: 0,
+          y: 0,
+          width: size.width,
+          height: size.height,
+          opacity: 1,
+          hidden: false,
+          locked: false,
+          groupId: below.groupId ?? null,
+        } as OverlayLayer;
+        const next = [...overlays];
+        next.splice(index - 1, 2, merged);
+        await setOverlays(ctx, doc, next, merged.id);
+        return { ok: true, data: { layerId: merged.id, name: merged.name } };
+      }
+
+      case "add_guide": {
+        const axis = asString(args.axis, "x") === "y" ? "y" : "x";
+        const size = await docSize(doc);
+        const limit = axis === "x" ? size.width : size.height;
+        const pos = asNumber(args.pos, 0, -1, limit + 1);
+        if (pos < 0 || pos > limit) {
+          return { ok: false, error: "Toạ độ guide nằm ngoài document." };
+        }
+        const view = readDocView(doc.key);
+        const guide: GuideLine = {
+          id: crypto.randomUUID(),
+          axis,
+          pos: Math.round(pos * 10) / 10,
+        };
+        view.guides = [...view.guides, guide];
+        writeDocView(doc.key, view);
+        return { ok: true, data: { guide, count: view.guides.length } };
+      }
+
+      case "clear_guides": {
+        const view = readDocView(doc.key);
+        const cleared = view.guides.length;
+        view.guides = [];
+        writeDocView(doc.key, view);
+        return { ok: true, data: { cleared } };
       }
 
       case "delete_layers": {

@@ -2,23 +2,32 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
   Brush,
+  CircleDashed,
   Crop,
   Download,
   FlipHorizontal,
   FlipVertical,
+  Grid3x3,
   Hand,
   Keyboard,
+  Lasso,
   ListRestart,
   MousePointer2,
+  PaintBucket,
   Pipette,
   QrCode,
   Redo2,
   RotateCcw,
   RotateCw,
+  Ruler,
+  Scissors,
   Search,
   Shapes,
+  SlidersHorizontal,
   Sparkles,
+  SquareDashedMousePointer,
   Undo2,
+  WandSparkles,
   type LucideIcon,
 } from "lucide-react";
 import { GROUP_LABELS, TOOLS } from "../tools";
@@ -62,7 +71,7 @@ export default function CommandPalette({
   onOpenHelp: () => void;
   activeExportFile: File | null;
 }) {
-  const { openTool } = useEditor();
+  const { openTool, toolId } = useEditor();
   const { pending, active, undoPending, redoPending, replacePending } = useFiles();
   const { setMode } = useToolMode();
   const { toggle: toggleAgent } = useAgent();
@@ -302,7 +311,206 @@ export default function CommandPalette({
       },
     ];
 
-    return [...quickCmds, ...toolCmds];
+    const editAction = (action: string) => {
+      window.dispatchEvent(new CustomEvent("it:compose-action", { detail: action }));
+    };
+
+    const composeCmds: PaletteCommand[] =
+      toolId === "edit"
+        ? [
+            {
+              id: "selection:marquee",
+              label: "Vùng chọn chữ nhật",
+              group: "Vùng chọn (Edit)",
+              keywords: "marquee rect chon vung hinh chu nhat",
+              icon: SquareDashedMousePointer,
+              shortcut: "M",
+              run: () => setMode("marquee"),
+            },
+            {
+              id: "selection:ellipse",
+              label: "Vùng chọn ellipse",
+              group: "Vùng chọn (Edit)",
+              keywords: "ellipse oval chon vung hinh bau duc",
+              icon: CircleDashed,
+              shortcut: "Shift+M",
+              run: () => setMode("ellipse"),
+            },
+            {
+              id: "selection:lasso",
+              label: "Vùng chọn lasso (tự do)",
+              group: "Vùng chọn (Edit)",
+              keywords: "lasso chon vung tu do",
+              icon: Lasso,
+              shortcut: "L",
+              run: () => setMode("lasso"),
+            },
+            {
+              id: "selection:wand",
+              label: "Magic wand (chọn theo màu)",
+              group: "Vùng chọn (Edit)",
+              keywords: "magic wand chon mau tuong dong",
+              icon: WandSparkles,
+              shortcut: "W",
+              run: () => setMode("wand"),
+            },
+            {
+              id: "selection:select-all",
+              label: "Chọn toàn bộ ảnh",
+              group: "Vùng chọn (Edit)",
+              keywords: "select all chon tat ca",
+              icon: MousePointer2,
+              shortcut: "Ctrl/Cmd+A",
+              run: () => editAction("select-all"),
+            },
+            {
+              id: "selection:deselect",
+              label: "Bỏ chọn vùng",
+              group: "Vùng chọn (Edit)",
+              keywords: "deselect bo chon huy vung chon",
+              icon: MousePointer2,
+              shortcut: "Esc",
+              run: () => editAction("deselect"),
+            },
+            {
+              id: "selection:fill",
+              label: "Tô màu vùng chọn",
+              group: "Vùng chọn (Edit)",
+              keywords: "fill to mau vung chon",
+              icon: PaintBucket,
+              run: () => editAction("fill"),
+            },
+            {
+              id: "selection:gradient",
+              label: "Tô chuyển sắc vùng chọn",
+              group: "Vùng chọn (Edit)",
+              keywords: "gradient chuyen sac vung chon",
+              icon: PaintBucket,
+              run: () => editAction("gradient"),
+            },
+            {
+              id: "selection:delete",
+              label: "Xoá vùng chọn (tạo layer mask)",
+              group: "Vùng chọn (Edit)",
+              keywords: "xoa vung chon delete mask",
+              icon: Scissors,
+              run: () => editAction("delete-selection"),
+            },
+            {
+              id: "selection:mask",
+              label: "Tạo mask từ vùng chọn",
+              group: "Vùng chọn (Edit)",
+              keywords: "mask tu vung chon layer mask",
+              icon: Scissors,
+              run: () => editAction("mask-from-selection"),
+            },
+            {
+              id: "selection:copy",
+              label: "Sao chép vùng chọn",
+              group: "Vùng chọn (Edit)",
+              keywords: "copy chep vung chon",
+              shortcut: "Ctrl/Cmd+C",
+              run: () => editAction("copy-selection"),
+            },
+            {
+              id: "selection:cut",
+              label: "Cắt vùng chọn",
+              group: "Vùng chọn (Edit)",
+              keywords: "cut cat vung chon",
+              shortcut: "Ctrl/Cmd+X",
+              run: () => editAction("cut-selection"),
+            },
+            {
+              id: "selection:paste",
+              label: "Dán vùng chọn",
+              group: "Vùng chọn (Edit)",
+              keywords: "paste dan vung chon",
+              shortcut: "Ctrl/Cmd+V",
+              run: () => editAction("paste-selection"),
+            },
+            {
+              id: "layer:merge-down",
+              label: "Gộp xuống (Merge down)",
+              group: "Layer (Edit)",
+              keywords: "merge down gop xuong layer",
+              icon: Archive,
+              shortcut: "Ctrl/Cmd+E",
+              run: () => editAction("merge-down"),
+            },
+            {
+              id: "font:upload",
+              label: "Tải lên font chữ",
+              group: "Chữ (Edit)",
+              keywords: "font upload tai len ttf otf woff",
+              icon: Shapes,
+              run: () => editAction("upload-font"),
+            },
+            {
+              id: "view:rulers",
+              label: "Bật/tắt thước px",
+              group: "Hiển thị (Edit)",
+              keywords: "ruler thuoc px hien an",
+              icon: Ruler,
+              run: () => editAction("toggle-rulers"),
+            },
+            {
+              id: "view:grid",
+              label: "Bật/tắt lưới",
+              group: "Hiển thị (Edit)",
+              keywords: "grid luoi o vuong",
+              icon: Grid3x3,
+              run: () => editAction("toggle-grid"),
+            },
+            {
+              id: "view:clear-guides",
+              label: "Xoá tất cả guide",
+              group: "Hiển thị (Edit)",
+              keywords: "guide duong can chinh xoa clear",
+              icon: Ruler,
+              run: () => editAction("clear-guides"),
+            },
+          ]
+        : [];
+
+    const adjustCmds: PaletteCommand[] =
+      toolId === "adjust"
+        ? [
+            {
+              id: "adjust:curves",
+              label: "Thêm lớp điều chỉnh Curves",
+              group: "Lớp điều chỉnh",
+              keywords: "curves duong cong adjustment dieu chinh mau",
+              icon: SlidersHorizontal,
+              run: () => editAction("add-adjustment"),
+            },
+            {
+              id: "adjust:levels",
+              label: "Thêm lớp điều chỉnh Levels",
+              group: "Lớp điều chỉnh",
+              keywords: "levels muc do sang tuong phan adjustment",
+              icon: SlidersHorizontal,
+              run: () => editAction("add-adjustment-levels"),
+            },
+            {
+              id: "adjust:hsl",
+              label: "Thêm lớp điều chỉnh HSL",
+              group: "Lớp điều chỉnh",
+              keywords: "hsl hue saturation lightness mau sac",
+              icon: SlidersHorizontal,
+              run: () => editAction("add-adjustment-hsl"),
+            },
+            {
+              id: "adjust:lut",
+              label: "Nhập LUT .cube",
+              group: "Lớp điều chỉnh",
+              keywords: "lut cube 3d look up table import",
+              icon: SlidersHorizontal,
+              run: () => editAction("import-lut"),
+            },
+          ]
+        : [];
+
+    return [...adjustCmds, ...composeCmds, ...quickCmds, ...toolCmds];
   }, [
     active,
     activeExportFile,
@@ -312,6 +520,7 @@ export default function CommandPalette({
     replacePending,
     setMode,
     toggleAgent,
+    toolId,
     undoPending,
     onOpenHelp,
     onOpenHistory,

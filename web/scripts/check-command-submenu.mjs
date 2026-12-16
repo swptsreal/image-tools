@@ -75,6 +75,7 @@ await page.waitForTimeout(200);
 log("Command Palette mở nhanh modal QR", qrOpen);
 
 // 4. Submenu Context Menu trong LayerDock: mở submenu Hoà trộn (Blend) → chọn Multiply.
+await page.getByRole("tab", { name: "Thêm" }).click();
 await page.getByRole("button", { name: /Thêm chữ/i }).click();
 await page.waitForTimeout(500);
 const textRow = page

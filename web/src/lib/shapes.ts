@@ -53,6 +53,13 @@ export function isAspectLockedShape(shape: ShapeKind): boolean {
   return shape === "square" || shape === "circle";
 }
 
+export interface ShapeGradient {
+  from: string;
+  to: string;
+  /** Góc gradient tính theo độ (0 = trái→phải). */
+  angle: number;
+}
+
 export interface ShapeStyle {
   shape: ShapeKind;
   x: number;
@@ -60,8 +67,12 @@ export interface ShapeStyle {
   width: number;
   height: number;
   fill: string | null;
+  fillGradient?: ShapeGradient | null;
   stroke: string | null;
   strokeWidth: number;
+  strokeDash?: number[] | null;
+  lineCap?: CanvasLineCap;
+  lineJoin?: CanvasLineJoin;
   radius: number;
   /** Đường/mũi tên/cong: đảo hướng để giữ đúng chiều kéo. */
   invertX?: boolean;
@@ -155,16 +166,36 @@ export function drawShape(
     );
   }
 
-  if (closed && style.fill) {
-    ctx.fillStyle = style.fill;
+  if (closed && (style.fill || style.fillGradient)) {
+    if (style.fillGradient) {
+      const angle = ((style.fillGradient.angle ?? 0) * Math.PI) / 180;
+      const cx = x + w / 2;
+      const cy = y + h / 2;
+      const half = Math.max(w, h) / 2 || 1;
+      const gradient = ctx.createLinearGradient(
+        cx - Math.cos(angle) * half,
+        cy - Math.sin(angle) * half,
+        cx + Math.cos(angle) * half,
+        cy + Math.sin(angle) * half,
+      );
+      gradient.addColorStop(0, style.fillGradient.from);
+      gradient.addColorStop(1, style.fillGradient.to);
+      ctx.fillStyle = gradient;
+    } else {
+      ctx.fillStyle = style.fill!;
+    }
     ctx.fill();
   }
   if (style.stroke && (!closed || style.strokeWidth > 0)) {
     ctx.strokeStyle = style.stroke;
     ctx.lineWidth = strokeWidth;
-    ctx.lineJoin = "round";
-    ctx.lineCap = "round";
+    ctx.lineJoin = style.lineJoin ?? "round";
+    ctx.lineCap = style.lineCap ?? "round";
+    if (style.strokeDash && style.strokeDash.length > 0) {
+      ctx.setLineDash(style.strokeDash.map((value) => Math.max(0, value) * scale));
+    }
     ctx.stroke();
+    if (style.strokeDash && style.strokeDash.length > 0) ctx.setLineDash([]);
   }
 
   if (style.shape === "arrow") {
@@ -185,7 +216,8 @@ export function drawShape(
         endY - head * Math.sin(angle + Math.PI / 7),
       );
       ctx.closePath();
-      ctx.fillStyle = style.stroke ?? style.fill ?? "#ffffff";
+      ctx.fillStyle =
+        style.stroke ?? style.fill ?? style.fillGradient?.to ?? "#ffffff";
       ctx.fill();
     }
   }

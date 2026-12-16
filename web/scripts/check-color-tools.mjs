@@ -50,8 +50,11 @@ log(
 );
 
 // 2. Thêm chữ, bật Hút màu bằng phím I, click nửa trái ảnh → lấy đúng #e11d48 và đổi màu chữ.
+await page.getByRole("tab", { name: "Thêm" }).click();
 await page.getByRole("button", { name: /Thêm chữ/i }).click();
 await page.waitForTimeout(300);
+await page.getByRole("tab", { name: "Vẽ" }).click();
+await page.waitForTimeout(150);
 await page.keyboard.press("i");
 await page.waitForTimeout(150);
 const eyedropPressed = await page

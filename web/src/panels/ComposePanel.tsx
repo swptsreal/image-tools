@@ -20,35 +20,92 @@ import {
   FolderMinus,
   FolderPlus,
   Gift,
+  Grid3x3,
   Heart,
   Highlighter,
   ImagePlus,
+  Lasso,
   Lock,
   MapPin,
   Minus,
   MoveUpRight,
+  PaintBucket,
   Pen,
   Pencil,
   QrCode,
   RectangleHorizontal,
+  Ruler,
+  Scissors,
+  SlidersHorizontal,
   Sparkles,
   Square,
+  SquareDashedMousePointer,
   Star,
   ThumbsUp,
   Trash2,
   Triangle,
   Type,
   Unlock,
+  WandSparkles,
   Zap,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import EditorShell from '../components/EditorShell';
 import EditorCanvas from '../components/EditorCanvas';
 import Filmstrip from '../components/Filmstrip';
-import ContextMenu from '../components/ContextMenu';
+import ContextMenu, { type ContextMenuItem } from '../components/ContextMenu';
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
 import { loadImage, getCachedImage } from '../lib/image-cache';
-import { isBackground, type EraseHole, type OverlayLayer } from '../lib/layers';
+import {
+  isBackground,
+  type EraseHole,
+  type GuideLine,
+  type Layer,
+  type LayerColorTag,
+  type LayerMask,
+  type LayerStyle,
+  type OverlayLayer,
+} from '../lib/layers';
+import {
+  applyAdjustmentToCanvas,
+  type AdjustmentKind,
+  type AdjustmentParams,
+} from '../lib/adjustments';
+import {
+  applyEraseHolesToCanvas,
+  applyLayerStyleToCanvas,
+  applyMaskToContentCanvas,
+  ensureMaskImage,
+  getLiveMask,
+  getMaskSourceSync,
+  hasActiveMask,
+  hasActiveStyle,
+  overlayExtraPad,
+  setLiveMask,
+  clearLiveMask,
+} from '../lib/layer-effects';
+import {
+  ensureCustomFontsLoaded,
+  ensureFontLoaded,
+  listFonts,
+  registerCustomFontFile,
+  deleteCustomFont,
+} from '../lib/fonts';
+import { measureTextOverlay, paintTextOverlay } from '../lib/typography';
+import {
+  buildSelectionVisual,
+  combineSelection,
+  ellipseSelection,
+  featherSelection,
+  hasSelectionPixels,
+  lassoSelection,
+  rectSelection,
+  selectionFromCanvasAlpha,
+  selectionToMaskCanvas,
+  wandSelection,
+  type SelectionMask,
+  type SelectionOp,
+} from '../lib/selection';
 import {
   backgroundFile,
   flattenDocument,
@@ -117,6 +174,12 @@ interface BaseOverlay {
   flipY?: boolean;
   /** Lỗ tẩy đã khoét (hình/sticker). */
   eraseHoles?: EraseHole[];
+  mask?: LayerMask;
+  clippedTo?: string | null;
+  style?: LayerStyle;
+  lockAlpha?: boolean;
+  fillOpacity?: number;
+  colorTag?: LayerColorTag | null;
 }
 
 interface LayerGroup {
@@ -138,8 +201,18 @@ interface TextOverlay extends BaseOverlay {
   italic: boolean;
   shadow: boolean;
   background: string | null;
+  backgroundRadius?: number;
   outline?: string | null;
   outlineWidth?: number;
+  fontId?: string;
+  fontFamily?: string;
+  fontWeight?: number;
+  letterSpacing?: number;
+  lineHeight?: number;
+  textAlign?: 'left' | 'center' | 'right';
+  boxWidth?: number;
+  boxHeight?: number;
+  autoFit?: boolean;
 }
 
 interface LogoOverlay extends BaseOverlay {
@@ -156,8 +229,12 @@ interface ShapeOverlay extends BaseOverlay {
   width: number;
   height: number;
   fill: string | null;
+  fillGradient?: { from: string; to: string; angle: number } | null;
   stroke: string | null;
   strokeWidth: number;
+  strokeDash?: number[] | null;
+  lineCap?: CanvasLineCap;
+  lineJoin?: CanvasLineJoin;
   radius: number;
   /** Đường/mũi tên/cong: đảo hướng để giữ đúng chiều kéo. */
   invertX?: boolean;
@@ -206,6 +283,13 @@ interface ImageOverlay extends BaseOverlay {
   qrConfig?: QrConfig;
 }
 
+interface AdjustOverlay extends BaseOverlay {
+  type: 'adjust';
+  adjustment: AdjustmentKind;
+  params: AdjustmentParams;
+  name?: string;
+}
+
 type Overlay =
   | TextOverlay
   | LogoOverlay
@@ -213,7 +297,8 @@ type Overlay =
   | BrushOverlay
   | DrawOverlay
   | StickerOverlay
-  | ImageOverlay;
+  | ImageOverlay
+  | AdjustOverlay;
 
 const STICKERS: { id: string; label: string; Icon: LucideIcon }[] = [
   { id: 'star', label: 'Sao', Icon: Star },
@@ -450,28 +535,6 @@ function MeasureField({
 }
 
 const FONT = '"Be Vietnam Pro", "Segoe UI", sans-serif';
-const LINE = 1.24;
-
-function fontOf(overlay: TextOverlay, scale = 1): string {
-  return `${overlay.italic ? 'italic ' : ''}${overlay.bold ? '700' : '400'} ${
-    overlay.fontSize * scale
-  }px ${FONT}`;
-}
-
-function textBox(
-  ctx: CanvasRenderingContext2D,
-  overlay: TextOverlay,
-  scale = 1
-) {
-  ctx.font = fontOf(overlay, scale);
-  const lines = overlay.text.split('\n');
-  let width = 0;
-  for (const line of lines) {
-    width = Math.max(width, ctx.measureText(line || ' ').width);
-  }
-  const height = Math.max(1, lines.length) * overlay.fontSize * scale * LINE;
-  return { width, height, lines };
-}
 
 function boundsOf(
   ctx: CanvasRenderingContext2D,
@@ -538,8 +601,16 @@ function boundsOf(
       h: Math.max(1, maxY - minY + pad * 2),
     };
   }
-  const box = textBox(ctx, overlay, scale);
-  return { x: overlay.x, y: overlay.y, w: box.width, h: box.height };
+  if (overlay.type === 'adjust') {
+    return { x: 0, y: 0, w: 0, h: 0 };
+  }
+  const size = measureTextOverlay(overlay);
+  return {
+    x: overlay.x,
+    y: overlay.y,
+    w: Math.max(1, size.width * scale),
+    h: Math.max(1, size.height * scale),
+  };
 }
 
 function orient(ctx: CanvasRenderingContext2D, overlay: Overlay, scale = 1) {
@@ -596,45 +667,9 @@ function drawOverlayContent(
   bitmaps: Map<string, HTMLImageElement>,
   scale = 1
 ) {
+  if (overlay.type === 'adjust') return;
   if (overlay.type === 'text') {
-    const box = textBox(ctx, overlay, scale);
-    if (overlay.background) {
-      ctx.fillStyle = overlay.background;
-      const pad = overlay.fontSize * scale * 0.18;
-      ctx.fillRect(
-        overlay.x - pad,
-        overlay.y - pad,
-        box.width + pad * 2,
-        box.height + pad * 2
-      );
-    }
-    ctx.font = fontOf(overlay, scale);
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = overlay.color;
-    if (overlay.shadow) {
-      ctx.shadowColor = 'rgba(0,0,0,0.55)';
-      ctx.shadowBlur = overlay.fontSize * scale * 0.16;
-      ctx.shadowOffsetY = overlay.fontSize * scale * 0.05;
-    }
-    if (overlay.outline) {
-      ctx.strokeStyle = overlay.outline;
-      ctx.lineWidth = Math.max(1, Number(overlay.outlineWidth ?? 2) * scale);
-      ctx.lineJoin = 'round';
-      box.lines.forEach((line, index) => {
-        ctx.strokeText(
-          line,
-          overlay.x,
-          overlay.y + index * overlay.fontSize * scale * LINE
-        );
-      });
-    }
-    box.lines.forEach((line, index) => {
-      ctx.fillText(
-        line,
-        overlay.x,
-        overlay.y + index * overlay.fontSize * scale * LINE
-      );
-    });
+    paintTextOverlay(ctx, overlay, scale);
   } else if (overlay.type === 'logo') {
     const bitmap = bitmaps.get(overlay.id);
     if (bitmap) {
@@ -711,8 +746,12 @@ function drawOverlayContent(
         width: overlay.width,
         height: overlay.height,
         fill: overlay.fill,
+        fillGradient: overlay.fillGradient ?? null,
         stroke: overlay.stroke,
         strokeWidth: overlay.strokeWidth,
+        strokeDash: overlay.strokeDash ?? null,
+        lineCap: overlay.lineCap,
+        lineJoin: overlay.lineJoin,
         radius: overlay.radius,
         invertX: overlay.invertX,
         invertY: overlay.invertY,
@@ -726,79 +765,100 @@ function drawOverlayContent(
   }
 }
 
-/** Vẽ hình/sticker có lỗ tẩy: render object ra offscreen rồi khoét lỗ. */
-function drawMaskedOverlay(
+function maskSourceSize(source: CanvasImageSource): { w: number; h: number } {
+  if (source instanceof HTMLCanvasElement) return { w: source.width, h: source.height };
+  if (source instanceof HTMLImageElement) return { w: source.naturalWidth, h: source.naturalHeight };
+  const value = source as unknown as { width?: number; height?: number };
+  return { w: Number(value.width ?? 1), h: Number(value.height ?? 1) };
+}
+
+function blendModeOf(value: unknown): GlobalCompositeOperation {
+  const blend = String(value ?? 'normal');
+  return blend === 'normal' ? 'source-over' : (blend as GlobalCompositeOperation);
+}
+
+/** Vẽ một overlay kiểu đồng bộ (preview) — parity với render-layers.drawOverlay. */
+function paintOverlay(
   ctx: CanvasRenderingContext2D,
   overlay: Overlay,
-  holes: EraseHole[],
   bitmaps: Map<string, HTMLImageElement>,
   scale = 1
 ) {
+  if (overlay.hidden || overlay.type === 'adjust') return;
+  const holes =
+    (overlay.type === 'shape' || overlay.type === 'sticker') &&
+    Array.isArray(overlay.eraseHoles)
+      ? overlay.eraseHoles
+      : [];
+  const maskActive = hasActiveMask(overlay);
+  const styleActive = hasActiveStyle(overlay.style);
+  const fillOpacity = Math.max(0, Math.min(1, Number(overlay.fillOpacity ?? 1)));
+
+  if (holes.length === 0 && !maskActive && !styleActive) {
+    ctx.save();
+    ctx.globalAlpha = overlay.opacity * fillOpacity;
+    ctx.globalCompositeOperation = blendModeOf(overlay.blendMode);
+    orient(ctx, overlay, scale);
+    drawOverlayContent(ctx, overlay, bitmaps, scale);
+    ctx.restore();
+    return;
+  }
+
   const box = boundsOf(ctx, overlay, 1);
-  const shadowStyle = overlay as {
-    shadow?: boolean;
-    shadowBlur?: number;
-    shadowOffsetY?: number;
-  };
-  const shadowPad = shadowStyle.shadow
-    ? (Number(shadowStyle.shadowBlur ?? 18) +
-        Math.abs(Number(shadowStyle.shadowOffsetY ?? 8))) *
-      1.15
-    : 0;
-  const pad = Math.max(6, shadowPad);
+  const pad = Math.max(
+    overlayExtraPad(overlay as unknown as Record<string, unknown>),
+    holes.length > 0 ? 6 : 2
+  );
   const width = Math.max(1, Math.ceil(box.w + pad * 2));
   const height = Math.max(1, Math.ceil(box.h + pad * 2));
-  const offscreen = makeCanvas(width, height);
-  const octx = ctx2d(offscreen);
-  octx.save();
-  octx.translate(-(box.x - pad), -(box.y - pad));
+  const content = makeCanvas(width, height);
+  const cctx = ctx2d(content);
+  cctx.save();
+  cctx.translate(-(box.x - pad), -(box.y - pad));
   drawOverlayContent(
-    octx,
+    cctx,
     {
       ...overlay,
+      eraseHoles: [],
+      mask: undefined,
+      style: undefined,
+      fillOpacity: 1,
+      opacity: 1,
+      blendMode: 'normal',
       rotation: 0,
       mirror: false,
       flipX: false,
       flipY: false,
-      opacity: 1,
-      eraseHoles: [],
+      hidden: false,
     } as Overlay,
     bitmaps,
     1
   );
-  octx.restore();
+  cctx.restore();
 
-  octx.globalCompositeOperation = 'destination-out';
-  const minSide = Math.max(1, Math.min(box.w, box.h));
-  for (const hole of holes) {
-    const cx = pad + box.w * hole.x;
-    const cy = pad + box.h * hole.y;
-    const radius = Math.max(0.5, hole.r * minSide);
-    const gradient = octx.createRadialGradient(
-      cx,
-      cy,
-      radius * 0.45,
-      cx,
-      cy,
-      radius
-    );
-    gradient.addColorStop(0, 'rgba(0,0,0,1)');
-    gradient.addColorStop(1, 'rgba(0,0,0,0)');
-    octx.fillStyle = gradient;
-    octx.beginPath();
-    octx.arc(cx, cy, radius, 0, Math.PI * 2);
-    octx.fill();
+  if (holes.length > 0) applyEraseHolesToCanvas(content, holes, box.w, box.h, pad);
+  if (maskActive) {
+    const maskSource = getMaskSourceSync(overlay);
+    if (maskSource) {
+      const size = maskSourceSize(maskSource);
+      if (size.w > 0 && size.h > 0) {
+        applyMaskToContentCanvas(content, maskSource, box.x - pad, box.y - pad, size.w, size.h);
+      }
+    }
   }
-  octx.globalCompositeOperation = 'source-over';
-
+  const finalCanvas = applyLayerStyleToCanvas(
+    content,
+    overlay as unknown as Record<string, unknown>,
+    { w: box.w, h: box.h },
+    pad,
+    fillOpacity
+  );
   ctx.save();
   ctx.globalAlpha = overlay.opacity;
-  const blend = String(overlay.blendMode ?? 'normal');
-  ctx.globalCompositeOperation =
-    blend === 'normal' ? 'source-over' : (blend as GlobalCompositeOperation);
+  ctx.globalCompositeOperation = blendModeOf(overlay.blendMode);
   orient(ctx, overlay, scale);
   ctx.drawImage(
-    offscreen,
+    finalCanvas,
     box.x - pad,
     box.y - pad,
     (box.w + pad * 2) * scale,
@@ -807,33 +867,47 @@ function drawMaskedOverlay(
   ctx.restore();
 }
 
-function drawOne(
+function applyAdjustmentOverlay(ctx: CanvasRenderingContext2D, overlay: AdjustOverlay) {
+  if (overlay.hidden) return;
+  const params = overlay.params as { size?: number; data?: number[] };
+  if (overlay.adjustment === 'lut' && (!params?.size || !params?.data?.length)) return;
+  const maskSource = hasActiveMask(overlay) ? getMaskSourceSync(overlay) : null;
+  applyAdjustmentToCanvas(ctx, overlay.adjustment, overlay.params, maskSource);
+}
+
+function drawWithClips(
   ctx: CanvasRenderingContext2D,
   overlay: Overlay,
+  children: Overlay[] | undefined,
   bitmaps: Map<string, HTMLImageElement>,
-  scale = 1
+  scale: number
 ) {
-  if (overlay.hidden) return;
-  const holes =
-    (overlay.type === 'shape' || overlay.type === 'sticker') &&
-    Array.isArray(overlay.eraseHoles)
-      ? overlay.eraseHoles
-      : [];
-  if (holes.length > 0) {
-    drawMaskedOverlay(ctx, overlay, holes, bitmaps, scale);
+  if (overlay.type === 'adjust') {
+    applyAdjustmentOverlay(ctx, overlay);
     return;
   }
-
-  ctx.save();
-  ctx.globalAlpha = overlay.opacity;
-  const blend = String(overlay.blendMode ?? 'normal');
-  ctx.globalCompositeOperation =
-    blend === 'normal' ? 'source-over' : (blend as GlobalCompositeOperation);
-  orient(ctx, overlay, scale);
-  drawOverlayContent(ctx, overlay, bitmaps, scale);
-  ctx.restore();
+  paintOverlay(ctx, overlay, bitmaps, scale);
+  if (!children || children.length === 0) return;
+  const visibleChildren = children.filter((child) => !child.hidden && child.type !== 'adjust');
+  if (visibleChildren.length === 0) return;
+  const width = ctx.canvas.width;
+  const height = ctx.canvas.height;
+  const baseCanvas = makeCanvas(width, height);
+  const bctx = ctx2d(baseCanvas);
+  paintOverlay(bctx, overlay, bitmaps, scale);
+  for (const child of visibleChildren) {
+    const childCanvas = makeCanvas(width, height);
+    const cctx = ctx2d(childCanvas);
+    paintOverlay(cctx, child, bitmaps, scale);
+    cctx.save();
+    cctx.globalCompositeOperation = 'destination-in';
+    cctx.drawImage(baseCanvas, 0, 0);
+    cctx.restore();
+    ctx.drawImage(childCanvas, 0, 0);
+  }
 }
-function drawAll(
+
+function drawScope(
   ctx: CanvasRenderingContext2D,
   overlays: Overlay[],
   groups: LayerGroup[],
@@ -862,26 +936,43 @@ function drawAll(
     });
   }
 
+  const clipChildren = new Map<string, Overlay[]>();
+  for (const overlay of overlays) {
+    if (overlay.clippedTo) {
+      const list = clipChildren.get(overlay.clippedTo) ?? [];
+      list.push(overlay);
+      clipChildren.set(overlay.clippedTo, list);
+    }
+  }
+
   for (const item of items) {
     if (item.kind === 'layer') {
-      drawOne(ctx, item.overlay, bitmaps, scale);
+      if (item.overlay.hidden || item.overlay.clippedTo) continue;
+      drawWithClips(ctx, item.overlay, clipChildren.get(item.overlay.id), bitmaps, scale);
       continue;
     }
     const { group, children } = item;
     if (group.hidden) continue;
     const offscreen = makeCanvas(ctx.canvas.width, ctx.canvas.height);
     const octx = ctx2d(offscreen);
-    for (const child of children) drawOne(octx, child, bitmaps, scale);
+    drawScope(octx, children, [], bitmaps, scale);
     ctx.save();
     ctx.globalAlpha = group.opacity ?? 1;
-    const blend = String(group.blendMode ?? 'normal');
-    ctx.globalCompositeOperation =
-      blend === 'normal' ? 'source-over' : (blend as GlobalCompositeOperation);
+    ctx.globalCompositeOperation = blendModeOf(group.blendMode);
     ctx.drawImage(offscreen, 0, 0);
     ctx.restore();
   }
 }
 
+function drawAll(
+  ctx: CanvasRenderingContext2D,
+  overlays: Overlay[],
+  groups: LayerGroup[],
+  bitmaps: Map<string, HTMLImageElement>,
+  scale = 1
+) {
+  drawScope(ctx, overlays, groups, bitmaps, scale);
+}
 function hit(
   ctx: CanvasRenderingContext2D,
   overlays: Overlay[],
@@ -898,7 +989,7 @@ function hit(
   const tolerance = Math.max(2, (coarse ? 10 : 3) / viewScale);
   for (let i = overlays.length - 1; i >= 0; i--) {
     const overlay = overlays[i]!;
-    if (overlay.hidden || overlay.locked) continue;
+    if (overlay.hidden || overlay.locked || overlay.type === 'adjust') continue;
     const box = boundsOf(ctx, overlay);
     const point = unrotatePoint(overlay, box, x, y);
     const inside =
@@ -976,7 +1067,48 @@ export default function ComposePanel() {
   const [drawOpacity, setDrawOpacity] = useState(100);
   const [shapeKind, setShapeKind] = useState<ShapeKind>('arrow');
   const [shapeFill, setShapeFill] = useState(true);
+  const [editTab, setEditTab] = useState<'draw' | 'add' | 'layer' | 'effects'>('draw');
   const [bgVersion, setBgVersion] = useState(0);
+  // v2.4: vùng chọn, mask, guides/grid, adjustment presets
+  const selectionRef = useRef<SelectionMask | null>(null);
+  const selectionVisualRef = useRef<{
+    fill: HTMLCanvasElement;
+    boundary: Path2D;
+  } | null>(null);
+  const selectDraftRef = useRef<{
+    mode: 'marquee' | 'ellipse' | 'lasso';
+    start: { x: number; y: number };
+    current: { x: number; y: number };
+    points: { x: number; y: number }[];
+    shift: boolean;
+    alt: boolean;
+  } | null>(null);
+  const [hasSelection, setHasSelection] = useState(false);
+  const [selectionTick, setSelectionTick] = useState(0);
+  const [featherPx, setFeatherPx] = useState(0);
+  const [wandTolerance, setWandTolerance] = useState(32);
+  const selectionClipboardRef = useRef<{
+    url: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  } | null>(null);
+  const [maskEditId, setMaskEditId] = useState<string | null>(null);
+  const maskPaintRef = useRef<{
+    layerId: string;
+    canvas: HTMLCanvasElement;
+    last: { x: number; y: number };
+    erase: boolean;
+    width: number;
+    opacity: number;
+    color: string;
+  } | null>(null);
+  const styleClipboardRef = useRef<LayerStyle | null>(null);
+  const [guides, setGuides] = useState<GuideLine[]>([]);
+  const [rulersVisible, setRulersVisible] = useState(false);
+  const [gridVisible, setGridVisible] = useState(false);
+  const [gridSize, setGridSize] = useState(24);
 
   const key = image.active?.key ?? null;
 
@@ -1033,6 +1165,7 @@ export default function ComposePanel() {
   const bgCanvas = useRef<HTMLCanvasElement | null>(null);
   const bitmaps = useRef<Map<string, HTMLImageElement>>(new Map());
   const logoInput = useRef<HTMLInputElement>(null);
+  const fontInput = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const drag = useRef<{
     mode: 'move' | 'resize' | 'rotate' | 'group' | 'erase';
@@ -1093,7 +1226,245 @@ export default function ComposePanel() {
     void document.fonts
       .load(`700 24px ${FONT}`)
       .then(() => setTick((value) => value + 1));
+    void ensureCustomFontsLoaded().then(() => setTick((value) => value + 1));
   }, []);
+
+  // Nạp trước mask + font tuỳ chỉnh cho text layer.
+  useEffect(() => {
+    let cancelled = false;
+    const tasks: Promise<unknown>[] = [];
+    for (const overlay of overlays) {
+      if (overlay.mask?.ref) tasks.push(ensureMaskImage(overlay.mask.ref));
+      if (overlay.type === 'text' && overlay.fontId) {
+        tasks.push(ensureFontLoaded(overlay.fontId));
+      }
+    }
+    if (tasks.length > 0) {
+      void Promise.all(tasks).then(() => {
+        if (!cancelled) setTick((value) => value + 1);
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [overlays]);
+
+  // Lưu/nạp thước, guide, grid theo từng document.
+  useEffect(() => {
+    if (!key) {
+      setGuides([]);
+      setRulersVisible(false);
+      setGridVisible(false);
+      setGridSize(24);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(`it_docview_${key}`);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as {
+        guides?: GuideLine[];
+        rulers?: boolean;
+        gridVisible?: boolean;
+        gridSize?: number;
+      };
+      setGuides(Array.isArray(saved.guides) ? saved.guides : []);
+      setRulersVisible(Boolean(saved.rulers));
+      setGridVisible(Boolean(saved.gridVisible));
+      setGridSize(Number(saved.gridSize) > 0 ? Number(saved.gridSize) : 24);
+    } catch {
+      /* bỏ qua */
+    }
+  }, [key]);
+
+  useEffect(() => {
+    if (!key) return;
+    try {
+      localStorage.setItem(
+        `it_docview_${key}`,
+        JSON.stringify({ guides, rulers: rulersVisible, gridVisible, gridSize }),
+      );
+    } catch {
+      /* bỏ qua */
+    }
+  }, [key, guides, rulersVisible, gridVisible, gridSize]);
+
+  // Lệnh từ Command Palette / nơi khác gửi vào editor.
+  useEffect(() => {
+    const onAction = (event: Event) => {
+      const action = String((event as CustomEvent<unknown>).detail ?? '');
+      switch (action) {
+        case 'select-all':
+          selectAll();
+          break;
+        case 'deselect':
+          applySelectionMask(null);
+          break;
+        case 'fill':
+          void fillSelection(false);
+          break;
+        case 'gradient':
+          void fillSelection(true);
+          break;
+        case 'delete-selection':
+          void deleteSelection();
+          break;
+        case 'copy-selection':
+          void copySelection(false);
+          break;
+        case 'cut-selection':
+          void copySelection(true);
+          break;
+        case 'paste-selection':
+          pasteSelection();
+          break;
+        case 'mask-from-selection':
+          void maskFromSelection();
+          break;
+        case 'merge-down':
+          void mergeDown();
+          break;
+        case 'toggle-rulers':
+          setRulersVisible((value) => !value);
+          break;
+        case 'toggle-grid':
+          setGridVisible((value) => !value);
+          break;
+        case 'clear-guides':
+          setGuides([]);
+          break;
+        case 'upload-font':
+          fontInput.current?.click();
+          break;
+        default:
+          break;
+      }
+    };
+    window.addEventListener('it:compose-action', onAction);
+    return () => window.removeEventListener('it:compose-action', onAction);
+  });
+
+  // Đồng bộ thước/guide/lưới khi Agent hoặc nơi khác đổi localStorage.
+  useEffect(() => {
+    const onDocView = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          key?: string;
+          view?: {
+            guides?: unknown;
+            rulers?: unknown;
+            gridVisible?: unknown;
+            gridSize?: unknown;
+          };
+        }>
+      ).detail;
+      if (!key || !detail || detail.key !== key || !detail.view) return;
+      const view = detail.view;
+      if (Array.isArray(view.guides)) setGuides(view.guides as GuideLine[]);
+      if (typeof view.rulers === 'boolean') setRulersVisible(view.rulers);
+      if (typeof view.gridVisible === 'boolean') setGridVisible(view.gridVisible);
+      if (Number(view.gridSize) > 0) setGridSize(Number(view.gridSize));
+    };
+    window.addEventListener('it:docview-changed', onDocView);
+    return () => window.removeEventListener('it:docview-changed', onDocView);
+  }, [key]);
+
+  // Cầu nối Agent (Gemini BYOK) -> thao tác vùng chọn/mask trên editor đang mở.
+  useEffect(() => {
+    const onAgentCommand = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          id?: string;
+          action?: string;
+          payload?: Record<string, unknown>;
+        }>
+      ).detail;
+      if (!detail?.id || !detail.action) return;
+      const commandId = detail.id;
+      const respond = (result: Record<string, unknown>) => {
+        window.dispatchEvent(
+          new CustomEvent('it:agent-response', {
+            detail: { id: commandId, ...result },
+          })
+        );
+      };
+      void (async () => {
+        const payload = detail.payload ?? {};
+        const num = (name: string, fallback: number) => {
+          const value = Number(payload[name]);
+          return Number.isFinite(value) ? value : fallback;
+        };
+        switch (detail.action) {
+          case 'select-region': {
+            if (!natural) throw new Error('Chưa có ảnh.');
+            const shape = String(payload.shape ?? 'rect');
+            let next: SelectionMask;
+            if (shape === 'polygon') {
+              const rawPoints = Array.isArray(payload.points) ? payload.points : [];
+              const points = rawPoints.map((point) => {
+                const record = (
+                  point && typeof point === 'object' ? point : {}
+                ) as Record<string, unknown>;
+                return { x: Number(record.x) || 0, y: Number(record.y) || 0 };
+              });
+              if (points.length < 3) throw new Error('Polygon cần ít nhất 3 điểm.');
+              next = lassoSelection(natural.w, natural.h, points);
+            } else {
+              const x = num('x', 0);
+              const y = num('y', 0);
+              const width = num('width', natural.w);
+              const height = num('height', natural.h);
+              next =
+                shape === 'ellipse'
+                  ? ellipseSelection(natural.w, natural.h, x, y, x + width, y + height)
+                  : rectSelection(natural.w, natural.h, x, y, x + width, y + height);
+            }
+            const feather = Math.max(0, Math.round(num('feather', 0)));
+            if (feather > 0) next = featherSelection(next, feather);
+            const opRaw = String(payload.op ?? 'new');
+            const op: SelectionOp =
+              opRaw === 'add' || opRaw === 'subtract' || opRaw === 'intersect'
+                ? opRaw
+                : 'new';
+            const combined = combineSelection(selectionRef.current, next, op);
+            applySelectionMask(combined.w > 0 && combined.h > 0 ? combined : null);
+            respond({
+              ok: true,
+              bounds: { x: combined.x, y: combined.y, w: combined.w, h: combined.h },
+              op,
+            });
+            break;
+          }
+          case 'fill-selection': {
+            if (!selectionRef.current || !hasSelectionPixels(selectionRef.current)) {
+              throw new Error('Chưa có vùng chọn.');
+            }
+            const gradient = payload.mode === 'gradient';
+            await fillSelection(gradient);
+            respond({ ok: true, mode: gradient ? 'gradient' : 'solid' });
+            break;
+          }
+          case 'delete-selection': {
+            if (!selectionRef.current) throw new Error('Chưa có vùng chọn.');
+            await deleteSelection();
+            respond({ ok: true });
+            break;
+          }
+          case 'mask-from-selection': {
+            if (!selectionRef.current) throw new Error('Chưa có vùng chọn.');
+            await maskFromSelection();
+            respond({ ok: true });
+            break;
+          }
+          default:
+            respond({ ok: false, error: `Lệnh không hỗ trợ: ${detail.action}` });
+        }
+      })().catch((error) => {
+        respond({ ok: false, error: error instanceof Error ? error.message : String(error) });
+      });
+    };
+    window.addEventListener('it:agent-command', onAgentCommand);
+    return () => window.removeEventListener('it:agent-command', onAgentCommand);
+  });
 
   useEffect(() => {
     const current = bitmaps.current;
@@ -1140,7 +1511,7 @@ export default function ComposePanel() {
     };
   }, [natural?.w, natural?.h, backgroundLayer?.url, backgroundLayer?.maskUrl]);
 
-  /** Vẽ nền + layer + khung chọn; dùng cho cả React và khi kéo/thả trực tiếp. */
+  /** Vẽ nền + layer + grid/guides + vùng chọn + khung chọn. */
   function paintScene(
     list: Overlay[],
     selection: Overlay | null,
@@ -1160,13 +1531,69 @@ export default function ComposePanel() {
     const visible = list.filter((overlay) => !groupHidden(overlay));
     drawAll(ctx, visible, groups, bitmaps.current);
 
+    const rect = canvas.getBoundingClientRect();
+    const viewScale = Math.max(0.05, rect.width / Math.max(1, natural.w));
+
+    // Grid (chỉ preview)
+    if (gridVisible && gridSize > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.13)';
+      ctx.lineWidth = Math.max(0.5, 0.7 / viewScale);
+      ctx.beginPath();
+      for (let x = gridSize; x < natural.w; x += gridSize) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, natural.h);
+      }
+      for (let y = gridSize; y < natural.h; y += gridSize) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(natural.w, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Guides cố định
+    if (guides.length > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(91, 140, 255, 0.85)';
+      ctx.lineWidth = Math.max(1, 1 / viewScale);
+      for (const guide of guides) {
+        ctx.beginPath();
+        if (guide.axis === 'x') {
+          ctx.moveTo(guide.pos, 0);
+          ctx.lineTo(guide.pos, natural.h);
+        } else {
+          ctx.moveTo(0, guide.pos);
+          ctx.lineTo(natural.w, guide.pos);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Vùng chọn
+    const selectionVisible =
+      mode === 'select' ||
+      mode === 'marquee' ||
+      mode === 'ellipse' ||
+      mode === 'lasso' ||
+      mode === 'wand';
+    if (selectionVisible && selectionVisualRef.current) {
+      const visual = selectionVisualRef.current;
+      ctx.save();
+      ctx.drawImage(visual.fill, 0, 0);
+      ctx.lineWidth = Math.max(1, 1.2 / viewScale);
+      ctx.setLineDash([6 / viewScale, 4 / viewScale]);
+      ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+      ctx.stroke(visual.boundary);
+      ctx.lineDashOffset = 5 / viewScale;
+      ctx.strokeStyle = '#9dbcff';
+      ctx.stroke(visual.boundary);
+      ctx.restore();
+    }
+
     if (mode === 'select' && selection && !groupHidden(selection)) {
       const box = boundsOf(ctx, selection);
-      const rect = canvas.getBoundingClientRect();
-      const viewScale = Math.max(
-        0.05,
-        rect.width / Math.max(1, natural.w)
-      );
       const line = Math.max(1, 1.2 / viewScale);
       const handle = Math.max(8, 11 / viewScale);
       ctx.save();
@@ -1230,7 +1657,7 @@ export default function ComposePanel() {
       if (Number.isFinite(minX)) {
         ctx.save();
         ctx.strokeStyle = '#22c55e';
-        ctx.lineWidth = Math.max(1.5, natural.w / 600);
+        ctx.lineWidth = Math.max(1.5, 1.5 / viewScale);
         ctx.setLineDash([10, 6]);
         ctx.strokeRect(minX, minY, maxX - minX, maxY - minY);
         ctx.restore();
@@ -1240,8 +1667,8 @@ export default function ComposePanel() {
     if (mode === 'select' && guideState) {
       ctx.save();
       ctx.strokeStyle = 'rgba(91, 140, 255, 0.95)';
-      ctx.lineWidth = Math.max(1, natural.w / 900);
-      ctx.setLineDash([7, 5]);
+      ctx.lineWidth = Math.max(1, 1.2 / viewScale);
+      ctx.setLineDash([7 / viewScale, 5 / viewScale]);
       if (guideState.x !== null) {
         ctx.beginPath();
         ctx.moveTo(guideState.x, 0);
@@ -1257,14 +1684,15 @@ export default function ComposePanel() {
       ctx.restore();
     }
   }
-
   // Vẽ nền + overlay + khung chọn trên cùng canvas để blend mode hoạt động đúng.
   useEffect(() => {
     if (
       drag.current ||
       strokeRef.current ||
       shapeDraftRef.current ||
-      eraseRef.current
+      eraseRef.current ||
+      selectDraftRef.current ||
+      maskPaintRef.current
     ) {
       return;
     }
@@ -1279,6 +1707,10 @@ export default function ComposePanel() {
     image.active,
     bgVersion,
     mode,
+    selectionTick,
+    guides,
+    gridVisible,
+    gridSize,
   ]);
 
   // Preview full-res để header tải đúng bản đang thấy (chưa commit).
@@ -1389,6 +1821,497 @@ export default function ComposePanel() {
     setDone(false);
   }
 
+  // ----------------------------------------------------------- v2.4 helpers
+
+  function applySelectionMask(mask: SelectionMask | null) {
+    const next = mask && mask.w > 0 && mask.h > 0 ? mask : null;
+    selectionRef.current = next;
+    selectionVisualRef.current = next ? buildSelectionVisual(next) : null;
+    setHasSelection(Boolean(next));
+    setSelectionTick((value) => value + 1);
+  }
+
+  function clearSelection() {
+    applySelectionMask(null);
+  }
+
+  function currentCompositeImage(): ImageData | null {
+    if (!natural) return null;
+    const canvas = makeCanvas(natural.w, natural.h);
+    const ctx = ctx2d(canvas);
+    if (bgCanvas.current) ctx.drawImage(bgCanvas.current, 0, 0, natural.w, natural.h);
+    drawAll(
+      ctx,
+      overlays.filter((overlay) => !overlay.hidden && !groupHidden(overlay)),
+      groups,
+      bitmaps.current
+    );
+    return ctx.getImageData(0, 0, natural.w, natural.h);
+  }
+
+  /** Raster layer đang chọn (hoặc toàn bộ layer hiện tại) ra canvas doc-size. */
+  async function rasterizeSelectionSource(): Promise<HTMLCanvasElement | null> {
+    if (!natural || !image.active) return null;
+    const canvas = makeCanvas(natural.w, natural.h);
+    const ctx = ctx2d(canvas);
+    const selectedLayer = image.active.layers.find((layer) => layer.id === selected);
+    if (selectedLayer && !isBackground(selectedLayer)) {
+      await renderLayers(ctx, [selectedLayer as unknown as Layer], [], 1, false);
+      return canvas;
+    }
+    if (selectedLayer && isBackground(selectedLayer)) {
+      await renderLayers(ctx, [selectedLayer], [], 1, true);
+      return canvas;
+    }
+    await renderLayers(
+      ctx,
+      overlays.filter((o) => !o.hidden && o.type !== 'adjust') as unknown as Layer[],
+      groups,
+      1,
+      false
+    );
+    return canvas;
+  }
+
+  async function copySelection(cut = false) {
+    const mask = selectionRef.current;
+    if (!mask || !natural) return;
+    const source = await rasterizeSelectionSource();
+    if (!source) return;
+    const width = Math.max(1, mask.w);
+    const height = Math.max(1, mask.h);
+    const out = makeCanvas(width, height);
+    const octx = ctx2d(out);
+    octx.drawImage(source, -mask.x, -mask.y);
+    octx.globalCompositeOperation = 'destination-in';
+    octx.drawImage(selectionToMaskCanvas(mask), -mask.x, -mask.y);
+    octx.globalCompositeOperation = 'source-over';
+    selectionClipboardRef.current = {
+      url: out.toDataURL('image/png'),
+      x: mask.x,
+      y: mask.y,
+      w: width,
+      h: height,
+    };
+    if (cut) await deleteSelection();
+  }
+
+  function pasteSelection() {
+    const clip = selectionClipboardRef.current;
+    if (!clip || !natural) return;
+    const id = crypto.randomUUID();
+    const overlay: ImageOverlay = {
+      id,
+      type: 'image',
+      name: 'Vùng chọn',
+      url: clip.url,
+      x: clip.x,
+      y: clip.y,
+      width: clip.w,
+      height: clip.h,
+      opacity: 1,
+      hidden: false,
+      locked: false,
+      groupId: selectedGroup,
+    };
+    setOverlays((prev) => [...prev, overlay]);
+    setSelected(id);
+    setDone(false);
+  }
+
+  async function deleteSelection() {
+    const mask = selectionRef.current;
+    if (!mask || !natural || !image.active || !key) return;
+    const selectedLayer = image.active.layers.find((layer) => layer.id === selected);
+    if (!selectedLayer) {
+      notify('Chọn một layer để xoá vùng chọn.', 'info');
+      return;
+    }
+    if (selectedLayer.locked) return;
+    const selCanvas = selectionToMaskCanvas(mask);
+    if (isBackground(selectedLayer)) {
+      const canvas = makeCanvas(natural.w, natural.h);
+      const ctx = ctx2d(canvas);
+      if (image.backgroundMaskUrl) {
+        try {
+          const img = await loadImage(image.backgroundMaskUrl);
+          ctx.drawImage(img, 0, 0, natural.w, natural.h);
+        } catch {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, natural.w, natural.h);
+        }
+      } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, natural.w, natural.h);
+      }
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.drawImage(selCanvas, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+      image.setMask(key, canvas.toDataURL('image/png'), 'Xoá vùng chọn');
+      return;
+    }
+    const overlay = selectedLayer as unknown as Overlay;
+    const canvas = makeCanvas(natural.w, natural.h);
+    const ctx = ctx2d(canvas);
+    if (overlay.mask?.ref) {
+      const existing = await ensureMaskImage(overlay.mask.ref);
+      if (existing) ctx.drawImage(existing, 0, 0, natural.w, natural.h);
+      else {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, natural.w, natural.h);
+      }
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, natural.w, natural.h);
+    }
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.drawImage(selCanvas, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    const ref = canvas.toDataURL('image/png');
+    void ensureMaskImage(ref);
+    updateOverlay(overlay.id, {
+      mask: { ...(overlay.mask ?? {}), ref, enabled: true },
+    } as Partial<Overlay>);
+  }
+
+  async function maskFromSelection() {
+    const mask = selectionRef.current;
+    if (!mask || !natural || !image.active) return;
+    const selectedLayer = image.active.layers.find((layer) => layer.id === selected);
+    if (!selectedLayer || isBackground(selectedLayer)) {
+      notify('Chọn một layer (không phải Background) để tạo mask.', 'info');
+      return;
+    }
+    const overlay = selectedLayer as unknown as Overlay;
+    if (overlay.type === 'adjust') {
+      const ref = selectionToMaskCanvas(mask).toDataURL('image/png');
+      void ensureMaskImage(ref);
+      updateOverlay(overlay.id, {
+        mask: { ...(overlay.mask ?? {}), ref, enabled: true },
+      } as Partial<Overlay>);
+      return;
+    }
+    const canvas = makeCanvas(natural.w, natural.h);
+    const ctx = ctx2d(canvas);
+    if (overlay.mask?.ref) {
+      const existing = await ensureMaskImage(overlay.mask.ref);
+      if (existing) ctx.drawImage(existing, 0, 0, natural.w, natural.h);
+      else {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, natural.w, natural.h);
+      }
+      ctx.globalCompositeOperation = 'destination-in';
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, natural.w, natural.h);
+      ctx.globalCompositeOperation = 'destination-in';
+    }
+    ctx.drawImage(selectionToMaskCanvas(mask), 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    const ref = canvas.toDataURL('image/png');
+    void ensureMaskImage(ref);
+    updateOverlay(overlay.id, {
+      mask: { ...(overlay.mask ?? {}), ref, enabled: true },
+    } as Partial<Overlay>);
+  }
+
+  function hexToRgba(hex: string, alpha: number): string {
+    const clean = hex.replace('#', '');
+    const full =
+      clean.length === 3
+        ? clean
+            .split('')
+            .map((ch) => ch + ch)
+            .join('')
+        : clean.padEnd(6, '0').slice(0, 6);
+    const num = Number.parseInt(full, 16);
+    const r = (num >> 16) & 255;
+    const g = (num >> 8) & 255;
+    const b = num & 255;
+    return `rgba(${r},${g},${b},${alpha})`;
+  }
+
+  async function fillSelection(gradient = false) {
+    const rawMask = selectionRef.current;
+    if (!rawMask || !natural) return;
+    let mask = rawMask;
+    const selectedLayer = image.active?.layers.find((layer) => layer.id === selected);
+    if (
+      selectedLayer &&
+      !isBackground(selectedLayer) &&
+      (selectedLayer as unknown as Overlay).lockAlpha
+    ) {
+      const layerCanvas = makeCanvas(natural.w, natural.h);
+      const lctx = ctx2d(layerCanvas);
+      await renderLayers(lctx, [selectedLayer as unknown as Layer], [], 1, false);
+      mask = combineSelection(mask, selectionFromCanvasAlpha(layerCanvas), 'intersect');
+      if (!hasSelectionPixels(mask)) return;
+    }
+    const width = Math.max(1, mask.w);
+    const height = Math.max(1, mask.h);
+    const canvas = makeCanvas(width, height);
+    const ctx = ctx2d(canvas);
+    if (gradient) {
+      const grad = ctx.createLinearGradient(0, 0, 0, height);
+      grad.addColorStop(0, drawColor);
+      grad.addColorStop(1, hexToRgba(drawColor, 0));
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = drawColor;
+    }
+    ctx.fillRect(0, 0, width, height);
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.drawImage(selectionToMaskCanvas(mask), -mask.x, -mask.y);
+    ctx.globalCompositeOperation = 'source-over';
+    const id = crypto.randomUUID();
+    const overlay: ImageOverlay = {
+      id,
+      type: 'image',
+      name: gradient ? 'Chuyển sắc vùng chọn' : 'Tô vùng chọn',
+      url: canvas.toDataURL('image/png'),
+      x: mask.x,
+      y: mask.y,
+      width,
+      height,
+      opacity: 1,
+      hidden: false,
+      locked: false,
+      groupId: selectedGroup,
+    };
+    const selectedIndex = overlays.findIndex((item) => item.id === selected);
+    setOverlays((prev) => {
+      if (selectedIndex < 0) return [...prev, overlay];
+      const next = [...prev];
+      next.splice(Math.min(next.length, selectedIndex + 1), 0, overlay);
+      return next;
+    });
+    setSelected(id);
+    setDone(false);
+  }
+
+  function selectAll() {
+    if (!natural) return;
+    applySelectionMask(rectSelection(natural.w, natural.h, 0, 0, natural.w, natural.h));
+  }
+
+  async function mergeDown() {
+    if (!natural || !selectedOverlay || selectedOverlay.type === 'adjust') return;
+    const index = overlays.findIndex((overlay) => overlay.id === selectedOverlay.id);
+    if (index <= 0) {
+      notify('Không có layer bên dưới để gộp.', 'info');
+      return;
+    }
+    const below = overlays[index - 1]!;
+    if (below.type === 'adjust') {
+      notify('Không gộp với lớp điều chỉnh.', 'info');
+      return;
+    }
+    const canvas = makeCanvas(natural.w, natural.h);
+    const ctx = ctx2d(canvas);
+    await renderLayers(
+      ctx,
+      [below as unknown as Layer, selectedOverlay as unknown as Layer],
+      [],
+      1,
+      false
+    );
+    const id = crypto.randomUUID();
+    const merged: ImageOverlay = {
+      id,
+      type: 'image',
+      name: String((below as unknown as Record<string, unknown>).name ?? 'Layer gộp'),
+      url: canvas.toDataURL('image/png'),
+      x: 0,
+      y: 0,
+      width: natural.w,
+      height: natural.h,
+      opacity: 1,
+      hidden: false,
+      locked: false,
+      groupId: below.groupId ?? null,
+    };
+    setOverlays((prev) => {
+      const indexPrev = prev.findIndex((item) => item.id === below.id);
+      if (indexPrev < 0) return prev;
+      const next = prev.filter(
+        (item) => item.id !== below.id && item.id !== selectedOverlay.id
+      );
+      next.splice(Math.min(indexPrev, next.length), 0, merged);
+      return next;
+    });
+    setSelected(id);
+    setDone(false);
+    notify('Đã gộp xuống.', 'success');
+  }
+
+  function toggleClipping() {
+    if (!selectedOverlay) return;
+    if (selectedOverlay.clippedTo) {
+      updateOverlay(selectedOverlay.id, { clippedTo: null } as Partial<Overlay>);
+      return;
+    }
+    const index = overlays.findIndex((overlay) => overlay.id === selectedOverlay.id);
+    const below = index > 0 ? overlays[index - 1] : null;
+    if (!below || below.type === 'adjust' || below.type === 'draw') {
+      notify('Cần một layer bên dưới để tạo clipping mask.', 'info');
+      return;
+    }
+    updateOverlay(selectedOverlay.id, { clippedTo: below.id } as Partial<Overlay>);
+  }
+
+  function removeMask(layerId: string) {
+    updateOverlay(layerId, { mask: undefined } as Partial<Overlay>);
+    clearLiveMask(layerId);
+    if (maskEditId === layerId) setMaskEditId(null);
+  }
+
+  function toggleMaskEnabled(overlay: Overlay) {
+    if (!overlay.mask) return;
+    updateOverlay(overlay.id, {
+      mask: { ...overlay.mask, enabled: overlay.mask.enabled === false },
+    } as Partial<Overlay>);
+  }
+
+  function toggleMaskEdit(overlay: Overlay) {
+    if (!overlay.mask?.ref) return;
+    if (maskEditId === overlay.id) {
+      setMaskEditId(null);
+      return;
+    }
+    setMaskEditId(overlay.id);
+    setMode('brush');
+  }
+
+  function paintMaskSegment(
+    ref: NonNullable<typeof maskPaintRef.current>,
+    from: { x: number; y: number },
+    to: { x: number; y: number }
+  ) {
+    const ctx = ref.canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.save();
+    ctx.globalCompositeOperation = ref.erase ? 'destination-out' : 'source-over';
+    ctx.globalAlpha = ref.opacity;
+    ctx.strokeStyle = ref.erase ? '#000000' : '#ffffff';
+    ctx.lineWidth = Math.max(1, ref.width);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x, to.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function startMaskPaint(layer: Overlay, p: { x: number; y: number }) {
+    if (!natural) return;
+    const canvas =
+      getLiveMask(layer.id) ?? makeCanvas(natural.w, natural.h);
+    const ctx = ctx2d(canvas);
+    if (!getLiveMask(layer.id)) {
+      ctx.clearRect(0, 0, natural.w, natural.h);
+      const source = getMaskSourceSync(layer);
+      if (source) {
+        try {
+          ctx.drawImage(source, 0, 0, natural.w, natural.h);
+        } catch {
+          /* bỏ qua */
+        }
+      } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, natural.w, natural.h);
+      }
+      setLiveMask(layer.id, canvas);
+    }
+    maskPaintRef.current = {
+      layerId: layer.id,
+      canvas,
+      last: p,
+      erase: eraser,
+      width: drawWidthValue,
+      opacity: drawOpacityValue,
+      color: drawColor,
+    };
+    paintMaskSegment(maskPaintRef.current, p, p);
+    scheduleLive();
+  }
+
+  function finishMaskPaint() {
+    const paint = maskPaintRef.current;
+    maskPaintRef.current = null;
+    cancelLiveFrame();
+    clearLive();
+    if (!paint) return;
+    const overlay = overlays.find((item) => item.id === paint.layerId);
+    const url = paint.canvas.toDataURL('image/png');
+    void ensureMaskImage(url).then(() => {
+      clearLiveMask(paint.layerId);
+    });
+    if (overlay) {
+      updateOverlay(overlay.id, {
+        mask: { ...(overlay.mask ?? {}), ref: url, enabled: true },
+      } as Partial<Overlay>);
+    }
+    setDone(false);
+  }
+
+  function addGuide(axis: 'x' | 'y', pos: number) {
+    if (!natural) return;
+    const limit = axis === 'x' ? natural.w : natural.h;
+    if (pos < 0 || pos > limit) return;
+    setGuides((prev) => [
+      ...prev,
+      { id: crypto.randomUUID(), axis, pos: Math.round(pos * 10) / 10 },
+    ]);
+  }
+
+  function removeGuide(id: string) {
+    setGuides((prev) => prev.filter((guide) => guide.id !== id));
+  }
+
+  function applyStyleToSelected(style: LayerStyle) {
+    if (!selectedOverlay || selectedOverlay.type === 'adjust') return;
+    updateOverlay(selectedOverlay.id, { style } as Partial<Overlay>);
+  }
+
+  function patchSelectedStyle(patch: Partial<LayerStyle>) {
+    if (!selectedOverlay || selectedOverlay.type === 'adjust') return;
+    const next: LayerStyle = { ...(selectedOverlay.style ?? {}), ...patch };
+    applyStyleToSelected(next);
+  }
+
+  async function uploadFont(file: File) {
+    try {
+      const def = await registerCustomFontFile(file);
+      setTick((value) => value + 1);
+      if (selectedOverlay?.type === 'text') {
+        updateOverlay(selectedOverlay.id, {
+          fontId: def.id,
+          fontFamily: def.label,
+        } as Partial<Overlay>);
+      }
+      notify(`Đã thêm font ${def.label}.`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thêm được font.', 'error');
+    }
+  }
+
+  function applyFontToSelected(fontId: string) {
+    setTick((value) => value + 1);
+    void ensureFontLoaded(fontId).then(() => setTick((value) => value + 1));
+    if (selectedOverlay?.type === 'text') {
+      const def = listFonts().find((font) => font.id === fontId);
+      updateOverlay(selectedOverlay.id, {
+        fontId,
+        fontFamily: def?.label ?? fontId,
+      } as Partial<Overlay>);
+    }
+  }
+
+  const fontList = useMemo(() => {
+    void tick;
+    return listFonts();
+  }, [tick]);
   function shapeKindPatch(
     overlay: ShapeOverlay,
     shape: ShapeKind
@@ -1898,6 +2821,14 @@ export default function ComposePanel() {
     const ctx = ctx2d(canvas);
     const xs = [0, natural.w / 2, natural.w];
     const ys = [0, natural.h / 2, natural.h];
+    for (const guide of guides) {
+      if (guide.axis === 'x') xs.push(guide.pos);
+      else ys.push(guide.pos);
+    }
+    if (gridVisible && gridSize > 0) {
+      for (let x = gridSize; x < natural.w; x += gridSize) xs.push(x);
+      for (let y = gridSize; y < natural.h; y += gridSize) ys.push(y);
+    }
     for (const other of overlays) {
       if (
         other.id === excludeId ||
@@ -2097,11 +3028,63 @@ export default function ComposePanel() {
     paintScene(preview.list, preview.selection, guidesRef.current);
   }
 
+  function paintSelectionDraft(
+    ctx: CanvasRenderingContext2D,
+    draft: NonNullable<typeof selectDraftRef.current>
+  ) {
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    const rect = ctx.canvas.getBoundingClientRect();
+    const viewScale = Math.max(0.05, rect.width / Math.max(1, ctx.canvas.width));
+    const x = Math.min(draft.start.x, draft.current.x);
+    const y = Math.min(draft.start.y, draft.current.y);
+    const w = Math.abs(draft.current.x - draft.start.x);
+    const h = Math.abs(draft.current.y - draft.start.y);
+    ctx.save();
+    ctx.strokeStyle = '#9dbcff';
+    ctx.fillStyle = 'rgba(91,140,255,0.14)';
+    ctx.lineWidth = Math.max(1, 1.3 / viewScale);
+    ctx.setLineDash([6 / viewScale, 4 / viewScale]);
+    ctx.beginPath();
+    if (draft.mode === 'marquee') {
+      ctx.rect(x, y, w, h);
+    } else if (draft.mode === 'ellipse') {
+      ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+    } else if (draft.points.length > 0) {
+      ctx.moveTo(draft.points[0]!.x, draft.points[0]!.y);
+      for (let i = 1; i < draft.points.length; i++) {
+        ctx.lineTo(draft.points[i]!.x, draft.points[i]!.y);
+      }
+      ctx.closePath();
+    }
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function paintLive() {
     rafRef.current = null;
-    const active = strokeRef.current;
     const ctx = liveContext();
     if (!ctx) return;
+    if (selectDraftRef.current) {
+      paintSelectionDraft(ctx, selectDraftRef.current);
+      return;
+    }
+    if (maskPaintRef.current) {
+      const paint = maskPaintRef.current;
+      paintScene(
+        overlays.filter((overlay) => !overlay.hidden && !groupHidden(overlay)),
+        selectedOverlay,
+        null
+      );
+      if (paint.erase) drawEraserCursor(paint.last);
+      else ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      return;
+    }
+    const active = strokeRef.current;
+    if (!active && !shapeDraftRef.current && !eraseRef.current && !drag.current) {
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      return;
+    }
     if (active) {
       const points = active.value.points;
       if (points.length === 0) return;
@@ -2402,6 +3385,41 @@ export default function ComposePanel() {
     event.currentTarget.setPointerCapture(event.pointerId);
     const p = point(event);
 
+    if (mode === 'marquee' || mode === 'ellipse' || mode === 'lasso') {
+      selectDraftRef.current = {
+        mode,
+        start: p,
+        current: p,
+        points: [p],
+        shift: event.shiftKey,
+        alt: event.altKey,
+      };
+      scheduleLive();
+      return;
+    }
+
+    if (mode === 'wand') {
+      const imageData = currentCompositeImage();
+      if (!imageData || !natural) return;
+      const raw = wandSelection(
+        imageData,
+        Math.floor(p.x),
+        Math.floor(p.y),
+        wandTolerance
+      );
+      const feathered = featherSelection(raw, featherPx);
+      const op: SelectionOp = event.altKey
+        ? event.shiftKey
+          ? 'intersect'
+          : 'subtract'
+        : event.shiftKey
+          ? 'add'
+          : 'new';
+      applySelectionMask(combineSelection(selectionRef.current, feathered, op));
+      setEyedropHover(null);
+      return;
+    }
+
     if (mode === 'eyedropper') {
       const hex = sampleCanvasColor(p);
       if (hex) {
@@ -2413,6 +3431,18 @@ export default function ComposePanel() {
     }
 
     if (mode === 'brush') {
+      if (maskEditId) {
+        const maskLayer = overlays.find(
+          (overlay) =>
+            overlay.id === maskEditId &&
+            overlay.mask?.ref &&
+            overlay.mask.enabled !== false
+        );
+        if (maskLayer) {
+          startMaskPaint(maskLayer, p);
+          return;
+        }
+      }
       if (eraser) {
         eraseRef.current = {
           parts: new Map(),
@@ -2521,6 +3551,39 @@ export default function ComposePanel() {
   }
 
   function onMove(event: React.PointerEvent<HTMLCanvasElement>) {
+    const selDraft = selectDraftRef.current;
+    if (selDraft) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const next = toDoc(event.clientX, event.clientY, rect);
+      selDraft.current = next;
+      if (selDraft.mode === 'lasso') {
+        const last = selDraft.points[selDraft.points.length - 1];
+        if (!last || Math.hypot(next.x - last.x, next.y - last.y) > 1.5) {
+          selDraft.points.push(next);
+        }
+      }
+      scheduleLive();
+      return;
+    }
+
+    const maskPaint = maskPaintRef.current;
+    if (maskPaint) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const native = event.nativeEvent as PointerEvent;
+      const coalesced =
+        typeof native.getCoalescedEvents === 'function'
+          ? native.getCoalescedEvents()
+          : [];
+      const list = coalesced.length > 0 ? coalesced : [native];
+      for (const item of list) {
+        const next = toDoc(item.clientX, item.clientY, rect);
+        paintMaskSegment(maskPaint, maskPaint.last, next);
+        maskPaint.last = next;
+      }
+      scheduleLive();
+      return;
+    }
+
     const active = strokeRef.current;
     if (active) {
       const rect = event.currentTarget.getBoundingClientRect();
@@ -2601,6 +3664,49 @@ export default function ComposePanel() {
   }
 
   function onUp() {
+    const selDraft = selectDraftRef.current;
+    if (selDraft) {
+      selectDraftRef.current = null;
+      cancelLiveFrame();
+      clearLive();
+      if (!natural) return;
+      let mask =
+        selDraft.mode === 'lasso'
+          ? lassoSelection(natural.w, natural.h, selDraft.points)
+          : selDraft.mode === 'ellipse'
+            ? ellipseSelection(
+                natural.w,
+                natural.h,
+                selDraft.start.x,
+                selDraft.start.y,
+                selDraft.current.x,
+                selDraft.current.y
+              )
+            : rectSelection(
+                natural.w,
+                natural.h,
+                selDraft.start.x,
+                selDraft.start.y,
+                selDraft.current.x,
+                selDraft.current.y
+              );
+      mask = featherSelection(mask, featherPx);
+      const op: SelectionOp = selDraft.alt
+        ? selDraft.shift
+          ? 'intersect'
+          : 'subtract'
+        : selDraft.shift
+          ? 'add'
+          : 'new';
+      applySelectionMask(combineSelection(selectionRef.current, mask, op));
+      return;
+    }
+
+    if (maskPaintRef.current) {
+      finishMaskPaint();
+      return;
+    }
+
     if (strokeRef.current) finishStroke();
     if (shapeDraftRef.current) finishShape();
 
@@ -2646,19 +3752,44 @@ export default function ComposePanel() {
       },
       {
         keys: 'delete',
-        label: 'Xoá lớp đang chọn',
-        handler: () => selected && removeOverlay(selected),
+        label: 'Xoá vùng chọn / lớp đang chọn',
+        handler: () => {
+          if (selectionRef.current) void deleteSelection();
+          else if (selected) removeOverlay(selected);
+        },
       },
       {
         keys: 'backspace',
-        label: 'Xoá lớp đang chọn',
-        handler: () => selected && removeOverlay(selected),
+        label: 'Xoá vùng chọn / lớp đang chọn',
+        handler: () => {
+          if (selectionRef.current) void deleteSelection();
+          else if (selected) removeOverlay(selected);
+        },
       },
       {
         keys: 'mod+d',
-        label: 'Nhân bản lớp',
-        handler: () => selected && duplicateOverlay(selected),
+        label: 'Bỏ chọn vùng / nhân bản lớp',
+        handler: () => {
+          if (selectionRef.current) applySelectionMask(null);
+          else if (selected) duplicateOverlay(selected);
+        },
       },
+      {
+        keys: 'mod+a',
+        label: 'Chọn toàn bộ ảnh',
+        handler: selectAll,
+      },
+      { keys: 'mod+c', label: 'Sao chép vùng chọn', handler: () => void copySelection(false) },
+      { keys: 'mod+x', label: 'Cắt vùng chọn', handler: () => void copySelection(true) },
+      { keys: 'mod+v', label: 'Dán vùng chọn', handler: pasteSelection },
+      {
+        keys: 'alt+backspace',
+        label: 'Tô màu vùng chọn',
+        handler: () => {
+          if (selectionRef.current) void fillSelection(false);
+        },
+      },
+      { keys: 'mod+e', label: 'Gộp xuống', handler: () => void mergeDown() },
       {
         keys: 'mod+s',
         label: 'Lưu',
@@ -2667,16 +3798,61 @@ export default function ComposePanel() {
       },
       {
         keys: 'escape',
-        label: 'Bỏ chọn',
+        label: 'Bỏ chọn vùng / lớp',
         allowInInput: true,
         handler: () => {
-          setSelected(null);
+          if (selectionRef.current) applySelectionMask(null);
+          else setSelected(null);
           (document.activeElement as HTMLElement | null)?.blur();
         },
       },
     ],
     10
   );
+
+  const selectionMenuItems: ContextMenuItem[] = selectionRef.current
+    ? [
+        {
+          id: 'sel-deselect',
+          label: 'Bỏ chọn vùng',
+          onSelect: () => applySelectionMask(null),
+        },
+        {
+          id: 'sel-fill',
+          label: 'Tô màu vùng chọn',
+          onSelect: () => void fillSelection(false),
+        },
+        {
+          id: 'sel-gradient',
+          label: 'Tô chuyển sắc vùng chọn',
+          onSelect: () => void fillSelection(true),
+        },
+        {
+          id: 'sel-delete',
+          label: 'Xoá vùng chọn (tạo mask)',
+          onSelect: () => void deleteSelection(),
+        },
+        {
+          id: 'sel-mask',
+          label: 'Tạo mask từ vùng chọn',
+          onSelect: () => void maskFromSelection(),
+        },
+        {
+          id: 'sel-copy',
+          label: 'Sao chép vùng chọn',
+          shortcut: 'Ctrl/Cmd+C',
+          onSelect: () => void copySelection(false),
+        },
+        {
+          id: 'sel-cut',
+          label: 'Cắt vùng chọn',
+          shortcut: 'Ctrl/Cmd+X',
+          onSelect: () => void copySelection(true),
+        },
+        { id: 'sel-paste', label: 'Dán vùng chọn', shortcut: 'Ctrl/Cmd+V', disabled: !selectionClipboardRef.current, onSelect: pasteSelection },
+        { kind: 'separator' },
+      ]
+    : [];
 
   return (
     <>
@@ -2697,6 +3873,111 @@ export default function ComposePanel() {
             }}
             onPick={picker.open}
             onImageSize={setNatural}
+            rulers={rulersVisible}
+            onAddGuide={addGuide}
+            floating={
+              hasSelection ||
+              mode === 'marquee' ||
+              mode === 'ellipse' ||
+              mode === 'lasso' ||
+              mode === 'wand' ? (
+                <div className="selection-bar" role="toolbar" aria-label="Vùng chọn">
+                  {hasSelection && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => applySelectionMask(null)}
+                        title="Bỏ chọn (Esc / Ctrl+D)"
+                      >
+                        Bỏ chọn
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => void fillSelection(false)}
+                        aria-label="Tô màu vùng chọn"
+                        title="Tô màu vùng chọn"
+                      >
+                        <PaintBucket size={13} aria-hidden="true" /> Tô
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => void fillSelection(true)}
+                        title="Tô chuyển sắc vùng chọn"
+                      >
+                        Chuyển sắc
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => void deleteSelection()}
+                        title="Xoá vùng chọn (tạo layer mask)"
+                      >
+                        <Trash2 size={13} aria-hidden="true" /> Xoá
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => void copySelection(false)}
+                        title="Sao chép vùng chọn (Ctrl+C)"
+                        aria-label="Sao chép vùng chọn"
+                      >
+                        <Copy size={13} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => void copySelection(true)}
+                        title="Cắt vùng chọn (Ctrl+X)"
+                        aria-label="Cắt vùng chọn"
+                      >
+                        <Scissors size={13} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => void maskFromSelection()}
+                        title="Tạo layer mask từ vùng chọn"
+                      >
+                        Mask
+                      </button>
+                    </>
+                  )}
+                  <label className="selection-num">
+                    Feather
+                    <input
+                      type="number"
+                      min={0}
+                      max={64}
+                      value={featherPx}
+                      onChange={(e) =>
+                        setFeatherPx(Math.max(0, Math.min(64, Number(e.target.value) || 0)))
+                      }
+                      aria-label="Feather vùng chọn"
+                    />
+                  </label>
+                  {mode === 'wand' && (
+                    <label className="selection-num">
+                      Dung sai
+                      <input
+                        type="number"
+                        min={0}
+                        max={255}
+                        value={wandTolerance}
+                        onChange={(e) =>
+                          setWandTolerance(
+                            Math.max(0, Math.min(255, Number(e.target.value) || 0))
+                          )
+                        }
+                        aria-label="Dung sai magic wand"
+                      />
+                    </label>
+                  )}
+                </div>
+              ) : undefined
+            }
           >
             <canvas
               ref={overlayRef}
@@ -2705,7 +3986,13 @@ export default function ComposePanel() {
                 pointerEvents: mode === 'pan' ? 'none' : 'auto',
                 touchAction: 'none',
                 cursor:
-                  mode === 'brush' || mode === 'shape' || mode === 'eyedropper'
+                  mode === 'brush' ||
+                  mode === 'shape' ||
+                  mode === 'eyedropper' ||
+                  mode === 'marquee' ||
+                  mode === 'ellipse' ||
+                  mode === 'lasso' ||
+                  mode === 'wand'
                     ? 'crosshair'
                     : mode === 'pan'
                       ? 'inherit'
@@ -2723,7 +4010,7 @@ export default function ComposePanel() {
             />
             <canvas
               ref={liveRef}
-              className="canvas-layer canvas-live"
+              className="canvas-live"
               aria-hidden="true"
               style={{ pointerEvents: 'none' }}
             />
@@ -2748,6 +4035,31 @@ export default function ComposePanel() {
             <div className="inspector-head">
               <div className="inspector-title">Edit</div>
             </div>
+            <div
+              className="seg-tabs edit-tabs"
+              role="tablist"
+              aria-label="Nhóm công cụ Edit"
+            >
+              {(
+                [
+                  ['draw', 'Vẽ'],
+                  ['add', 'Thêm'],
+                  ['layer', 'Lớp'],
+                  ['effects', 'Hiệu ứng'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={editTab === id}
+                  className={`seg-tab${editTab === id ? ' active' : ''}`}
+                  onClick={() => setEditTab(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
 
             <div className="inspector-body">
               <input
@@ -2762,6 +4074,8 @@ export default function ComposePanel() {
                 }}
               />
 
+              {editTab === 'draw' && (
+                <>
               <div className="draw-panel">
                 <div className="field">
                   <label>Bút vẽ</label>
@@ -2918,7 +4232,11 @@ export default function ComposePanel() {
                   </div>
                 </div>
               </div>
+                </>
+              )}
 
+              {editTab === 'add' && (
+                <>
               <div className="field">
                 <label>Thêm lớp</label>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -3000,11 +4318,587 @@ export default function ComposePanel() {
                 </div>
               </div>
 
-              <PaletteStrip
-                swatches={palette}
-                showRecent
-                onPickColor={applyPickedColor}
-              />
+              <div className="field">
+                <div className="field-head">
+                  <label>Thước, lưới &amp; guide</label>
+                </div>
+                <div className="measure-row" style={{ flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm${rulersVisible ? ' btn-primary' : ' btn-ghost'}`}
+                    onClick={() => setRulersVisible((value) => !value)}
+                    aria-pressed={rulersVisible}
+                    title="Hiện/ẩn thước px"
+                  >
+                    <Ruler size={13} aria-hidden="true" /> Thước
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm${gridVisible ? ' btn-primary' : ' btn-ghost'}`}
+                    onClick={() => setGridVisible((value) => !value)}
+                    aria-pressed={gridVisible}
+                    title="Hiện/ẩn lưới"
+                  >
+                    <Grid3x3 size={13} aria-hidden="true" /> Lưới
+                  </button>
+                  <input
+                    className="input"
+                    type="number"
+                    min={8}
+                    max={256}
+                    value={gridSize}
+                    onChange={(e) =>
+                      setGridSize(Math.max(8, Math.min(256, Number(e.target.value) || 24)))
+                    }
+                    aria-label="Cỡ ô lưới"
+                    title="Cỡ ô lưới (px)"
+                    style={{ width: 76, flex: '0 0 76px' }}
+                  />
+                </div>
+                <div className="hint">
+                  Kéo từ thước để tạo guide; layer snap vào guide, lưới và layer
+                  khác. Bật/tắt snap bằng Ctrl/Cmd+;.
+                </div>
+                {guides.length > 0 && (
+                  <div className="guide-list">
+                    {guides.map((guide) => (
+                      <span key={guide.id} className="guide-chip">
+                        {guide.axis === 'x' ? 'Dọc' : 'Ngang'}{' '}
+                        {Math.round(guide.pos)}px
+                        <button
+                          type="button"
+                          onClick={() => removeGuide(guide.id)}
+                          aria-label="Xoá guide"
+                        >
+                          <Trash2 size={10} aria-hidden="true" />
+                        </button>
+                      </span>
+                    ))}
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setGuides([])}
+                    >
+                      Xoá hết
+                    </button>
+                  </div>
+                )}
+              </div>
+                </>
+              )}
+
+              {editTab === 'draw' && (
+                <PaletteStrip
+                  swatches={palette}
+                  showRecent
+                  onPickColor={applyPickedColor}
+                />
+              )}
+
+              {editTab === 'layer' && selectedOverlay && (
+                <div className="section-card">
+                  <div className="field-head">
+                    <label>Mask</label>
+                  </div>
+                  <div className="adj-add-row">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => void maskFromSelection()}
+                      disabled={!hasSelection || selectedOverlay.type === 'draw'}
+                      title="Tạo mask hiển thị trong vùng chọn"
+                    >
+                      Mask từ vùng chọn
+                    </button>
+                    {selectedOverlay.mask?.ref && (
+                      <>
+                        <button
+                          type="button"
+                          className={`btn btn-sm${maskEditId === selectedOverlay.id ? ' btn-primary' : ' btn-ghost'}`}
+                          onClick={() => toggleMaskEdit(selectedOverlay)}
+                          aria-pressed={maskEditId === selectedOverlay.id}
+                          title="Cọ: hiện (trắng) · Tẩy: ẩn (đen)"
+                        >
+                          Sửa mask
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn btn-sm${selectedOverlay.mask.enabled === false ? ' btn-ghost' : ' btn-primary'}`}
+                          onClick={() => toggleMaskEnabled(selectedOverlay)}
+                        >
+                          {selectedOverlay.mask.enabled === false
+                            ? 'Bật mask'
+                            : 'Tắt mask'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          onClick={() => removeMask(selectedOverlay.id)}
+                        >
+                          Xoá mask
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  <div className="hint">
+                    {selectedOverlay.mask?.ref
+                      ? maskEditId === selectedOverlay.id
+                        ? 'Đang sửa mask: Cọ = hiện (trắng), Tẩy = ẩn. Nhả chuột để lưu.'
+                        : 'Có layer mask. Bấm Sửa mask rồi dùng cọ/Tẩy.'
+                      : 'Tạo vùng chọn rồi bấm “Mask từ vùng chọn” (hoặc Xoá vùng chọn để tạo mask ẩn).'}
+                  </div>
+                </div>
+              )}
+
+              {editTab === 'layer' && !selectedOverlay && (
+                <div className="section-card">
+                  <div className="hint">
+                    Chọn một lớp trên canvas hoặc trong bảng Lớp để chỉnh sửa
+                    thuộc tính.
+                  </div>
+                </div>
+              )}
+
+              {editTab === 'effects' && selectedOverlay && selectedOverlay.type !== 'adjust' && (
+                <div className="section-card">
+                  <div className="field-head">
+                    <label>Layer style</label>
+                    <span style={{ display: 'flex', gap: 4 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => {
+                          styleClipboardRef.current = selectedOverlay.style
+                            ? (JSON.parse(
+                                JSON.stringify(selectedOverlay.style)
+                              ) as LayerStyle)
+                            : {};
+                          notify('Đã sao chép style.', 'info');
+                        }}
+                      >
+                        Chép
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => {
+                          if (styleClipboardRef.current) {
+                            applyStyleToSelected(
+                              JSON.parse(
+                                JSON.stringify(styleClipboardRef.current)
+                              ) as LayerStyle
+                            );
+                          }
+                        }}
+                      >
+                        Dán
+                      </button>
+                    </span>
+                  </div>
+
+                  <div className="field">
+                    <label className="style-toggle">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedOverlay.style?.stroke)}
+                        onChange={(e) =>
+                          patchSelectedStyle({
+                            stroke: e.target.checked
+                              ? {
+                                  color: '#ffffff',
+                                  width: Math.max(
+                                    2,
+                                    Math.round((natural?.w ?? 1000) * 0.006)
+                                  ),
+                                  opacity: 1,
+                                }
+                              : null,
+                          })
+                        }
+                      />
+                      Viền ngoài (stroke)
+                    </label>
+                    {selectedOverlay.style?.stroke && (
+                      <div className="measure-row">
+                        <input
+                          type="color"
+                          value={selectedOverlay.style.stroke.color}
+                          aria-label="Màu viền layer"
+                          onChange={(e) =>
+                            patchSelectedStyle({
+                              stroke: {
+                                ...selectedOverlay.style!.stroke!,
+                                color: e.target.value,
+                              },
+                            })
+                          }
+                        />
+                        <input
+                          type="range"
+                          min={1}
+                          max={40}
+                          value={selectedOverlay.style.stroke.width}
+                          aria-label="Độ dày viền layer"
+                          onChange={(e) =>
+                            patchSelectedStyle({
+                              stroke: {
+                                ...selectedOverlay.style!.stroke!,
+                                width: Number(e.target.value),
+                              },
+                            })
+                          }
+                        />
+                        <span className="hint">
+                          {Math.round(selectedOverlay.style.stroke.width)}px
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="field">
+                    <label className="style-toggle">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedOverlay.style?.dropShadow)}
+                        onChange={(e) =>
+                          patchSelectedStyle({
+                            dropShadow: e.target.checked
+                              ? { color: '#000000', blur: 18, x: 0, y: 8, opacity: 0.6 }
+                              : null,
+                          })
+                        }
+                      />
+                      Bóng đổ (drop shadow)
+                    </label>
+                    {selectedOverlay.style?.dropShadow && (
+                      <div className="measure-row" style={{ flexWrap: 'wrap' }}>
+                        <input
+                          type="color"
+                          value={selectedOverlay.style.dropShadow.color}
+                          aria-label="Màu bóng đổ"
+                          onChange={(e) =>
+                            patchSelectedStyle({
+                              dropShadow: {
+                                ...selectedOverlay.style!.dropShadow!,
+                                color: e.target.value,
+                              },
+                            })
+                          }
+                        />
+                        <input
+                          type="range"
+                          min={0}
+                          max={60}
+                          value={selectedOverlay.style.dropShadow.blur}
+                          aria-label="Blur bóng đổ"
+                          onChange={(e) =>
+                            patchSelectedStyle({
+                              dropShadow: {
+                                ...selectedOverlay.style!.dropShadow!,
+                                blur: Number(e.target.value),
+                              },
+                            })
+                          }
+                        />
+                        <input
+                          className="input"
+                          type="number"
+                          min={-60}
+                          max={60}
+                          value={selectedOverlay.style.dropShadow.x}
+                          aria-label="Bóng đổ X"
+                          style={{ width: 58, flex: '0 0 58px' }}
+                          onChange={(e) =>
+                            patchSelectedStyle({
+                              dropShadow: {
+                                ...selectedOverlay.style!.dropShadow!,
+                                x: Number(e.target.value) || 0,
+                              },
+                            })
+                          }
+                        />
+                        <input
+                          className="input"
+                          type="number"
+                          min={-60}
+                          max={60}
+                          value={selectedOverlay.style.dropShadow.y}
+                          aria-label="Bóng đổ Y"
+                          style={{ width: 58, flex: '0 0 58px' }}
+                          onChange={(e) =>
+                            patchSelectedStyle({
+                              dropShadow: {
+                                ...selectedOverlay.style!.dropShadow!,
+                                y: Number(e.target.value) || 0,
+                              },
+                            })
+                          }
+                        />
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={selectedOverlay.style.dropShadow.opacity}
+                          aria-label="Độ mờ bóng đổ"
+                          onChange={(e) =>
+                            patchSelectedStyle({
+                              dropShadow: {
+                                ...selectedOverlay.style!.dropShadow!,
+                                opacity: Number(e.target.value),
+                              },
+                            })
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="field">
+                    <label className="style-toggle">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedOverlay.style?.glow)}
+                        onChange={(e) =>
+                          patchSelectedStyle({
+                            glow: e.target.checked
+                              ? { color: '#5b8cff', blur: 22, opacity: 0.8 }
+                              : null,
+                          })
+                        }
+                      />
+                      Quầng sáng (glow)
+                    </label>
+                    {selectedOverlay.style?.glow && (
+                      <div className="measure-row">
+                        <input
+                          type="color"
+                          value={selectedOverlay.style.glow.color}
+                          aria-label="Màu glow"
+                          onChange={(e) =>
+                            patchSelectedStyle({
+                              glow: {
+                                ...selectedOverlay.style!.glow!,
+                                color: e.target.value,
+                              },
+                            })
+                          }
+                        />
+                        <input
+                          type="range"
+                          min={0}
+                          max={60}
+                          value={selectedOverlay.style.glow.blur}
+                          aria-label="Blur glow"
+                          onChange={(e) =>
+                            patchSelectedStyle({
+                              glow: {
+                                ...selectedOverlay.style!.glow!,
+                                blur: Number(e.target.value),
+                              },
+                            })
+                          }
+                        />
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={selectedOverlay.style.glow.opacity}
+                          aria-label="Độ mờ glow"
+                          onChange={(e) =>
+                            patchSelectedStyle({
+                              glow: {
+                                ...selectedOverlay.style!.glow!,
+                                opacity: Number(e.target.value),
+                              },
+                            })
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="field">
+                    <label className="style-toggle">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedOverlay.style?.gradientOverlay)}
+                        onChange={(e) =>
+                          patchSelectedStyle({
+                            gradientOverlay: e.target.checked
+                              ? {
+                                  from: '#5b8cff',
+                                  to: '#ff5ba8',
+                                  angle: 0,
+                                  opacity: 0.55,
+                                  blendMode: 'normal',
+                                }
+                              : null,
+                          })
+                        }
+                      />
+                      Phủ gradient (gradient overlay)
+                    </label>
+                    {selectedOverlay.style?.gradientOverlay && (
+                      <div className="measure-row" style={{ flexWrap: 'wrap' }}>
+                        <input
+                          type="color"
+                          value={selectedOverlay.style.gradientOverlay.from}
+                          aria-label="Màu gradient bắt đầu"
+                          onChange={(e) =>
+                            patchSelectedStyle({
+                              gradientOverlay: {
+                                ...selectedOverlay.style!.gradientOverlay!,
+                                from: e.target.value,
+                              },
+                            })
+                          }
+                        />
+                        <input
+                          type="color"
+                          value={selectedOverlay.style.gradientOverlay.to}
+                          aria-label="Màu gradient kết thúc"
+                          onChange={(e) =>
+                            patchSelectedStyle({
+                              gradientOverlay: {
+                                ...selectedOverlay.style!.gradientOverlay!,
+                                to: e.target.value,
+                              },
+                            })
+                          }
+                        />
+                        <input
+                          type="range"
+                          min={0}
+                          max={360}
+                          value={selectedOverlay.style.gradientOverlay.angle}
+                          aria-label="Góc gradient"
+                          onChange={(e) =>
+                            patchSelectedStyle({
+                              gradientOverlay: {
+                                ...selectedOverlay.style!.gradientOverlay!,
+                                angle: Number(e.target.value),
+                              },
+                            })
+                          }
+                        />
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={selectedOverlay.style.gradientOverlay.opacity}
+                          aria-label="Độ mờ gradient"
+                          onChange={(e) =>
+                            patchSelectedStyle({
+                              gradientOverlay: {
+                                ...selectedOverlay.style!.gradientOverlay!,
+                                opacity: Number(e.target.value),
+                              },
+                            })
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {editTab === 'effects' && (!selectedOverlay || selectedOverlay.type === 'adjust') && (
+                <div className="section-card">
+                  <div className="hint">
+                    Chọn một lớp (không phải lớp điều chỉnh) để thêm viền, bóng
+                    đổ, quầng sáng hoặc gradient overlay.
+                  </div>
+                </div>
+              )}
+
+              {editTab === 'layer' && (
+                <>
+              {selectedOverlay && (
+                <div className="section-card">
+                  <div className="field-head">
+                    <label>Layer nâng cao</label>
+                  </div>
+                  <div className="measure-row" style={{ flexWrap: 'wrap' }}>
+                    <select
+                      className="select"
+                      value={selectedOverlay.colorTag ?? ''}
+                      aria-label="Nhãn màu layer"
+                      onChange={(e) =>
+                        updateOverlay(selectedOverlay.id, {
+                          colorTag: (e.target.value || null) as LayerColorTag | null,
+                        } as Partial<Overlay>)
+                      }
+                      style={{ flex: '1 1 100px' }}
+                    >
+                      <option value="">Không nhãn màu</option>
+                      <option value="red">Đỏ</option>
+                      <option value="orange">Cam</option>
+                      <option value="yellow">Vàng</option>
+                      <option value="green">Xanh lá</option>
+                      <option value="blue">Xanh dương</option>
+                      <option value="purple">Tím</option>
+                      <option value="pink">Hồng</option>
+                      <option value="gray">Xám</option>
+                    </select>
+                    <button
+                      type="button"
+                      className={`btn btn-sm${selectedOverlay.lockAlpha ? ' btn-primary' : ' btn-ghost'}`}
+                      onClick={() =>
+                        updateOverlay(selectedOverlay.id, {
+                          lockAlpha: !selectedOverlay.lockAlpha,
+                        } as Partial<Overlay>)
+                      }
+                      aria-pressed={Boolean(selectedOverlay.lockAlpha)}
+                      title="Khoá pixel trong suốt: fill chỉ tác động phần đã có"
+                    >
+                      Khoá alpha
+                    </button>
+                    {selectedOverlay.type !== 'adjust' && (
+                      <button
+                        type="button"
+                        className={`btn btn-sm${selectedOverlay.clippedTo ? ' btn-primary' : ' btn-ghost'}`}
+                        onClick={toggleClipping}
+                        aria-pressed={Boolean(selectedOverlay.clippedTo)}
+                        title="Clipping mask vào layer ngay bên dưới"
+                      >
+                        Clipping
+                      </button>
+                    )}
+                  </div>
+                  {selectedOverlay.type !== 'adjust' && (
+                    <>
+                      <MeasureField
+                        label="Fill opacity"
+                        value={Math.round((selectedOverlay.fillOpacity ?? 1) * 100)}
+                        min={0}
+                        max={100}
+                        suffix="%"
+                        presets={OPACITY_PRESETS}
+                        onChange={(value) =>
+                          updateOverlay(selectedOverlay.id, {
+                            fillOpacity: value / 100,
+                          } as Partial<Overlay>)
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => void mergeDown()}
+                        disabled={
+                          overlays.findIndex(
+                            (overlay) => overlay.id === selectedOverlay.id
+                          ) <= 0
+                        }
+                      >
+                        Gộp xuống (Ctrl+E)
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
 
               {selectedOverlay?.type === 'image' && (
                 <div className="field">
@@ -3191,6 +5085,141 @@ export default function ComposePanel() {
                           </button>
                         );
                       })}
+                    </div>
+                  </div>
+
+                  {isClosedShape(selectedOverlay.shape) && (
+                    <div className="field">
+                      <div className="field-head">
+                        <label>Gradient nền</label>
+                        <button
+                          type="button"
+                          className={`btn btn-sm${selectedOverlay.fillGradient ? ' btn-primary' : ' btn-ghost'}`}
+                          onClick={() =>
+                            updateOverlay(selectedOverlay.id, {
+                              fillGradient: selectedOverlay.fillGradient
+                                ? null
+                                : {
+                                    from: selectedOverlay.fill ?? '#5b8cff',
+                                    to: '#ffffff',
+                                    angle: 0,
+                                  },
+                            })
+                          }
+                          aria-pressed={Boolean(selectedOverlay.fillGradient)}
+                        >
+                          {selectedOverlay.fillGradient ? 'Bật' : 'Tắt'}
+                        </button>
+                      </div>
+                      {selectedOverlay.fillGradient && (
+                        <div className="measure-row">
+                          <input
+                            type="color"
+                            value={selectedOverlay.fillGradient.from}
+                            aria-label="Gradient từ màu"
+                            onChange={(e) =>
+                              updateOverlay(selectedOverlay.id, {
+                                fillGradient: {
+                                  ...selectedOverlay.fillGradient!,
+                                  from: e.target.value,
+                                },
+                              })
+                            }
+                          />
+                          <input
+                            type="color"
+                            value={selectedOverlay.fillGradient.to}
+                            aria-label="Gradient đến màu"
+                            onChange={(e) =>
+                              updateOverlay(selectedOverlay.id, {
+                                fillGradient: {
+                                  ...selectedOverlay.fillGradient!,
+                                  to: e.target.value,
+                                },
+                              })
+                            }
+                          />
+                          <input
+                            type="range"
+                            min={0}
+                            max={360}
+                            value={selectedOverlay.fillGradient.angle}
+                            aria-label="Góc gradient nền"
+                            onChange={(e) =>
+                              updateOverlay(selectedOverlay.id, {
+                                fillGradient: {
+                                  ...selectedOverlay.fillGradient!,
+                                  angle: Number(e.target.value),
+                                },
+                              })
+                            }
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="field">
+                    <label>Kiểu nét</label>
+                    <div className="measure-row">
+                      <select
+                        className="select"
+                        aria-label="Kiểu nét đứt"
+                        value={
+                          !selectedOverlay.strokeDash?.length
+                            ? 'solid'
+                            : selectedOverlay.strokeDash[0] === 2
+                              ? 'dot'
+                              : (selectedOverlay.strokeDash[0] ?? 0) >= 24
+                                ? 'long'
+                                : 'dash'
+                        }
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          const dash =
+                            value === 'dash'
+                              ? [12, 8]
+                              : value === 'dot'
+                                ? [2, 6]
+                                : value === 'long'
+                                  ? [24, 10]
+                                  : null;
+                          updateOverlay(selectedOverlay.id, { strokeDash: dash });
+                        }}
+                      >
+                        <option value="solid">Liền</option>
+                        <option value="dash">Đứt</option>
+                        <option value="dot">Chấm</option>
+                        <option value="long">Đứt dài</option>
+                      </select>
+                      <select
+                        className="select"
+                        aria-label="Đầu nét"
+                        value={selectedOverlay.lineCap ?? 'round'}
+                        onChange={(e) =>
+                          updateOverlay(selectedOverlay.id, {
+                            lineCap: e.target.value as CanvasLineCap,
+                          })
+                        }
+                      >
+                        <option value="round">Tròn</option>
+                        <option value="butt">Phẳng</option>
+                        <option value="square">Vuông</option>
+                      </select>
+                      <select
+                        className="select"
+                        aria-label="Nối nét"
+                        value={selectedOverlay.lineJoin ?? 'round'}
+                        onChange={(e) =>
+                          updateOverlay(selectedOverlay.id, {
+                            lineJoin: e.target.value as CanvasLineJoin,
+                          })
+                        }
+                      >
+                        <option value="round">Tròn</option>
+                        <option value="miter">Nhọn</option>
+                        <option value="bevel">Vát</option>
+                      </select>
                     </div>
                   </div>
 
@@ -3510,6 +5539,158 @@ export default function ComposePanel() {
                     }
                   />
                   <div className="field">
+                    <label htmlFor="ov-font">Font chữ</label>
+                    <div className="measure-row">
+                      <select
+                        id="ov-font"
+                        className="select"
+                        value={selectedOverlay.fontId ?? 'be-vietnam-pro'}
+                        onChange={(e) => applyFontToSelected(e.target.value)}
+                      >
+                        {fontList.map((font) => (
+                          <option key={font.id} value={font.id}>
+                            {font.label}
+                            {font.source === 'custom' ? ' (của tôi)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => fontInput.current?.click()}
+                        title="Tải lên font .ttf/.otf/.woff2 (tối đa 5MB)"
+                        aria-label="Tải lên font"
+                      >
+                        <ImagePlus size={13} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label>Độ đậm &amp; căn lề</label>
+                    <div className="measure-row">
+                      <select
+                        className="select"
+                        aria-label="Độ đậm chữ"
+                        value={String(
+                          Number(
+                            selectedOverlay.fontWeight ??
+                              (selectedOverlay.bold ? 700 : 400)
+                          )
+                        )}
+                        onChange={(e) => {
+                          const weight = Number(e.target.value);
+                          updateOverlay(selectedOverlay.id, {
+                            fontWeight: weight,
+                            bold: weight >= 600,
+                          });
+                        }}
+                      >
+                        <option value="400">Thường 400</option>
+                        <option value="500">Medium 500</option>
+                        <option value="600">SemiBold 600</option>
+                        <option value="700">Bold 700</option>
+                        <option value="800">ExtraBold 800</option>
+                      </select>
+                      <select
+                        className="select"
+                        aria-label="Căn lề chữ"
+                        value={selectedOverlay.textAlign ?? 'left'}
+                        onChange={(e) =>
+                          updateOverlay(selectedOverlay.id, {
+                            textAlign: e.target.value as 'left' | 'center' | 'right',
+                          })
+                        }
+                      >
+                        <option value="left">Trái</option>
+                        <option value="center">Giữa</option>
+                        <option value="right">Phải</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label>Giãn cách chữ &amp; dòng</label>
+                    <div className="measure-row">
+                      <input
+                        className="input"
+                        type="number"
+                        min={-20}
+                        max={100}
+                        value={Math.round(Number(selectedOverlay.letterSpacing ?? 0))}
+                        onChange={(e) =>
+                          updateOverlay(selectedOverlay.id, {
+                            letterSpacing: Number(e.target.value) || 0,
+                          })
+                        }
+                        aria-label="Giãn cách chữ (px)"
+                        title="Letter spacing (px)"
+                      />
+                      <input
+                        className="input"
+                        type="number"
+                        min={0.6}
+                        max={4}
+                        step={0.05}
+                        value={Number(selectedOverlay.lineHeight ?? 1.24)}
+                        onChange={(e) =>
+                          updateOverlay(selectedOverlay.id, {
+                            lineHeight: Number(e.target.value) || 1.24,
+                          })
+                        }
+                        aria-label="Chiều cao dòng"
+                        title="Line height"
+                      />
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label>Khung chữ (wrap)</label>
+                    <div className="measure-row">
+                      <input
+                        className="input"
+                        type="number"
+                        min={0}
+                        max={Math.max(200, natural?.w ?? 4000)}
+                        value={Math.round(Number(selectedOverlay.boxWidth ?? 0))}
+                        onChange={(e) =>
+                          updateOverlay(selectedOverlay.id, {
+                            boxWidth: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        aria-label="Rộng khung chữ (0 = tự do)"
+                        placeholder="Tự do"
+                      />
+                      <button
+                        type="button"
+                        className={`btn btn-sm${selectedOverlay.autoFit ? ' btn-primary' : ' btn-ghost'}`}
+                        onClick={() =>
+                          updateOverlay(selectedOverlay.id, {
+                            autoFit: !selectedOverlay.autoFit,
+                          })
+                        }
+                        aria-pressed={Boolean(selectedOverlay.autoFit)}
+                        title="Tự giảm cỡ chữ cho vừa khung"
+                      >
+                        Auto-fit
+                      </button>
+                      <input
+                        className="input"
+                        type="number"
+                        min={0}
+                        max={200}
+                        value={Math.round(Number(selectedOverlay.backgroundRadius ?? 0))}
+                        onChange={(e) =>
+                          updateOverlay(selectedOverlay.id, {
+                            backgroundRadius: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        aria-label="Bo góc nền chữ"
+                        title="Bo góc nền chữ"
+                      />
+                    </div>
+                    <div className="hint">
+                      Khung rộng = 0 để chữ trải tự do. Auto-fit giảm cỡ chữ khi tràn khung.
+                    </div>
+                  </div>
+                  <div className="field">
                     <label>Viền chữ</label>
                     <div
                       style={{ display: 'flex', alignItems: 'center', gap: 8 }}
@@ -3600,6 +5781,7 @@ export default function ComposePanel() {
                       onClick={() =>
                         updateOverlay(selectedOverlay.id, {
                           bold: !selectedOverlay.bold,
+                          fontWeight: !selectedOverlay.bold ? 700 : 400,
                         })
                       }
                     >
@@ -3692,8 +5874,23 @@ export default function ComposePanel() {
                   </div>
                 </>
               )}
+                </>
+              )}
             </div>
-            <div className="inspector-actions sr-only">{picker.input}</div>
+                        <div className="inspector-actions sr-only">
+              <input
+                ref={fontInput}
+                type="file"
+                accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
+                aria-label="Tệp font chữ cần tải lên"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void uploadFont(file);
+                  e.target.value = '';
+                }}
+              />
+              {picker.input}
+            </div>
           </>
         }
       />
@@ -3720,6 +5917,7 @@ export default function ComposePanel() {
           items={
             menuOverlay
               ? [
+                  ...selectionMenuItems,
                   {
                     id: 'duplicate',
                     label: 'Nhân bản lớp',
@@ -3811,6 +6009,7 @@ export default function ComposePanel() {
                   },
                 ]
               : [
+                  ...selectionMenuItems,
                   {
                     id: 'paste',
                     label: 'Dán ảnh từ clipboard',

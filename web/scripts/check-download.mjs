@@ -96,6 +96,7 @@ await p3
   .last()
   .setInputFiles({ name: "c.png", mimeType: "image/png", buffer: readFileSync(FIXTURE) });
 await p3.waitForTimeout(900);
+await p3.getByRole("tab", { name: "Thêm" }).click();
 await p3.getByRole("button", { name: /Thêm chữ/i }).click();
 await p3.waitForTimeout(1200);
 await p3.locator(".topbar").getByRole("button", { name: /Tải xuống/i }).click();

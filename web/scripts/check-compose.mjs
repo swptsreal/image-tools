@@ -60,15 +60,19 @@ try {
   });
   await page.waitForTimeout(1500);
 
-  await page.waitForFunction(() => {
+  await page.getByRole("tab", { name: "Thêm" }).click();
+  const button = await page.evaluate(() => {
     const button = document.querySelector('button[aria-label="Thêm chữ"]');
     return button instanceof HTMLButtonElement && !button.disabled;
-  }, undefined, { timeout: 15000 });
+  });
   await page.getByRole("button", { name: /Thêm chữ/i }).click();
   await page.waitForTimeout(250);
+  await page.getByRole("tab", { name: "Lớp" }).click();
   await page.locator("#ov-text").fill("SHOP ABC");
+  await page.getByRole("tab", { name: "Thêm" }).click();
   await page.getByRole("button", { name: /Thêm chữ/i }).click();
   await page.waitForTimeout(300);
+  await page.getByRole("tab", { name: "Lớp" }).click();
   await page.locator("#ov-text").fill("KHUYEN MAI 50%");
   await page.waitForTimeout(300);
 
@@ -223,10 +227,12 @@ try {
   });
   await page4.waitForTimeout(900);
 
+  await page4.getByRole("tab", { name: "Thêm" }).click();
   await page4
     .locator('select[aria-label="Chèn template"]')
     .selectOption("sale");
   await page4.waitForTimeout(250);
+  await page4.getByRole("tab", { name: "Vẽ" }).click();
   await page4.getByRole("button", { name: /Thêm sticker Sao/i }).click();
   await page4.waitForTimeout(300);
 

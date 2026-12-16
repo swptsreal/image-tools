@@ -34,6 +34,7 @@ const layers = () => page.locator(".layers-panel .layer-row").count();
 const canvasBox = await page.locator(".canvas-layer").first().boundingBox();
 async function addShapeByDrag() {
   if (!canvasBox) throw new Error("không có canvas");
+  await page.getByRole("tab", { name: "Vẽ" }).click();
   await page.getByRole("button", { name: /^Chữ nhật$/ }).click();
   await page.mouse.move(canvasBox.x + canvasBox.width * 0.2, canvasBox.y + canvasBox.height * 0.2);
   await page.mouse.down();
@@ -43,6 +44,7 @@ async function addShapeByDrag() {
   await page.mouse.up();
 }
 
+await page.getByRole("tab", { name: "Thêm" }).click();
 await page.getByRole("button", { name: /Thêm chữ/i }).click();
 await page.waitForTimeout(900);
 const afterText = await layers();
@@ -77,6 +79,7 @@ log(
 );
 
 // F5 vẫn giữ lịch sử và undo được.
+await page.getByRole("tab", { name: "Thêm" }).click();
 await page.getByRole("button", { name: /Thêm chữ/i }).click();
 await page.waitForTimeout(700);
 await addShapeByDrag();

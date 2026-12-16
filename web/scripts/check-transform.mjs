@@ -87,8 +87,10 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.on("pageerror", (err) => console.log("PAGEERROR", err.message.slice(0, 160)));
 
 await seed(page);
+await page.getByRole("tab", { name: "Thêm" }).click();
 await page.getByRole("button", { name: /Thêm chữ/i }).click();
 await page.waitForTimeout(700);
+await page.getByRole("tab", { name: "Lớp" }).click();
 await page.locator("#ov-text").fill("MOVE");
 await page.waitForTimeout(700);
 

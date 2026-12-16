@@ -151,7 +151,7 @@ export default function ContextMenu({
       buttons[next]?.focus();
     };
     window.addEventListener("pointerdown", onPointer, true);
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onClose);
     window.addEventListener("scroll", onClose, true);
     const timer = window.setTimeout(() => {
@@ -161,7 +161,7 @@ export default function ContextMenu({
     }, 0);
     return () => {
       window.removeEventListener("pointerdown", onPointer, true);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("resize", onClose);
       window.removeEventListener("scroll", onClose, true);
       window.clearTimeout(timer);
@@ -205,9 +205,13 @@ export default function ContextMenu({
               aria-expanded={hasSub ? subState?.index === index : undefined}
               className={`context-menu-item${item.danger ? " danger" : ""}${item.active ? " active" : ""}${hasSub && subState?.index === index ? " open" : ""}`}
               disabled={item.disabled}
-              onMouseEnter={(e) => {
-                if (hasSub) openSubmenu(index, item, e.currentTarget);
-                else setSubState(null);
+              onMouseMove={(e) => {
+                if (hasSub) {
+                  if (subState?.index === index) return;
+                  openSubmenu(index, item, e.currentTarget);
+                } else if (subState) {
+                  setSubState(null);
+                }
               }}
               onKeyDown={(e) => {
                 if (hasSub && e.key === "ArrowRight") {

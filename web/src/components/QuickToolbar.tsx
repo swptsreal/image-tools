@@ -1,20 +1,24 @@
 import {
   Brush,
+  CircleDashed,
   FlipHorizontal,
   FlipVertical,
   Hand,
+  Lasso,
   MousePointer2,
   Pipette,
   RotateCcw,
   RotateCw,
   Shapes,
   Sparkles,
-} from "lucide-react";
-import { QUICK_TOOL_IDS, TOOLS } from "../tools";
-import { useEditor } from "../editor-context";
-import { useToolMode } from "../tool-mode-context";
-import { useAgent } from "../agent/agent-context";
-import { ToolIcon } from "../icons";
+  SquareDashedMousePointer,
+  WandSparkles,
+} from 'lucide-react';
+import { QUICK_TOOL_IDS, TOOLS } from '../tools';
+import { useEditor } from '../editor-context';
+import { useToolMode } from '../tool-mode-context';
+import { useAgent } from '../agent/agent-context';
+import { ToolIcon } from '../icons';
 
 const QUICK_IDS = QUICK_TOOL_IDS;
 
@@ -23,8 +27,8 @@ interface Props {
   hasResult: boolean;
   compare: boolean;
   showEdit?: boolean;
-  onRotate: (direction: "left" | "right") => void;
-  onFlip: (axis: "h" | "v") => void;
+  onRotate: (direction: 'left' | 'right') => void;
+  onFlip: (axis: 'h' | 'v') => void;
   onToggleCompare: () => void;
 }
 
@@ -40,9 +44,9 @@ export default function QuickToolbar({
   const { toolId, openTool } = useEditor();
   const { mode, setMode } = useToolMode();
   const { toggle: toggleAgent } = useAgent();
-  const quick = QUICK_IDS.map((id) => TOOLS.find((tool) => tool.id === id)).filter(
-    (tool): tool is NonNullable<typeof tool> => Boolean(tool),
-  );
+  const quick = QUICK_IDS.map((id) =>
+    TOOLS.find((tool) => tool.id === id)
+  ).filter((tool): tool is NonNullable<typeof tool> => Boolean(tool));
 
   return (
     <div className="editor-toolbar">
@@ -54,7 +58,7 @@ export default function QuickToolbar({
             onClick={() => openTool(tool.id)}
             title={tool.title}
             aria-pressed={toolId === tool.id}
-            className={`quick-tool${toolId === tool.id ? " active" : ""}`}
+            className={`quick-tool${toolId === tool.id ? ' active' : ''}`}
           >
             <ToolIcon id={tool.id} size={15} />
             <span className="quick-tool-label">{tool.short}</span>
@@ -78,58 +82,92 @@ export default function QuickToolbar({
         <div className="editor-tools" role="group" aria-label="Chế độ chỉnh">
           <button
             type="button"
-            className={`zoom-btn${mode === "select" ? " active" : ""}`}
-            onClick={() => setMode("select")}
+            className={`zoom-btn${mode === 'select' ? ' active' : ''}`}
+            onClick={() => setMode('select')}
             title="Chọn (V)"
             aria-label="Chọn"
-            aria-pressed={mode === "select"}
+            aria-pressed={mode === 'select'}
           >
             <MousePointer2 size={15} />
           </button>
-          {toolId === "edit" && (
+          <button
+            type="button"
+            className={`zoom-btn${mode === 'pan' ? ' active' : ''}`}
+            onClick={() => setMode('pan')}
+            title="Di chuyển (H)"
+            aria-label="Di chuyển"
+            aria-pressed={mode === 'pan'}
+          >
+            <Hand size={15} />
+          </button>
+
+          {toolId === 'edit' && (
             <>
               <button
                 type="button"
-                className={`zoom-btn${mode === "brush" ? " active" : ""}`}
-                onClick={() => setMode("brush")}
+                className={`zoom-btn${mode === 'brush' ? ' active' : ''}`}
+                onClick={() => setMode('brush')}
                 title="Vẽ tay (B)"
                 aria-label="Vẽ tay"
-                aria-pressed={mode === "brush"}
+                aria-pressed={mode === 'brush'}
               >
                 <Brush size={15} />
               </button>
               <button
                 type="button"
-                className={`zoom-btn${mode === "shape" ? " active" : ""}`}
-                onClick={() => setMode("shape")}
-                title="Vẽ hình (S)"
-                aria-label="Vẽ hình"
-                aria-pressed={mode === "shape"}
-              >
-                <Shapes size={15} />
-              </button>
-              <button
-                type="button"
-                className={`zoom-btn${mode === "eyedropper" ? " active" : ""}`}
-                onClick={() => setMode("eyedropper")}
-                title="Hút màu (I)"
-                aria-label="Hút màu"
-                aria-pressed={mode === "eyedropper"}
+                className={`zoom-btn${mode === 'eyedropper' ? ' active' : ''}`}
+                onClick={() => setMode('eyedropper')}
+                title="Tìm màu (I)"
+                aria-label="Tìm màu"
+                aria-pressed={mode === 'eyedropper'}
               >
                 <Pipette size={15} />
               </button>
+
+              <span className="toolbar-sep" aria-hidden="true" />
+
+              <button
+                type="button"
+                className={`zoom-btn${mode === 'marquee' ? ' active' : ''}`}
+                onClick={() => setMode('marquee')}
+                title="Vùng chọn chữ nhật (M)"
+                aria-label="Chọn chữ nhật"
+                aria-pressed={mode === 'marquee'}
+              >
+                <SquareDashedMousePointer size={15} />
+              </button>
+              <button
+                type="button"
+                className={`zoom-btn${mode === 'ellipse' ? ' active' : ''}`}
+                onClick={() => setMode('ellipse')}
+                title="Vùng chọn ellipse (Shift+M)"
+                aria-label="Chọn ellipse"
+                aria-pressed={mode === 'ellipse'}
+              >
+                <CircleDashed size={15} />
+              </button>
+              <button
+                type="button"
+                className={`zoom-btn${mode === 'lasso' ? ' active' : ''}`}
+                onClick={() => setMode('lasso')}
+                title="Vùng chọn tự do (L)"
+                aria-label="Chọn lasso"
+                aria-pressed={mode === 'lasso'}
+              >
+                <Lasso size={15} />
+              </button>
+              <button
+                type="button"
+                className={`zoom-btn${mode === 'wand' ? ' active' : ''}`}
+                onClick={() => setMode('wand')}
+                title="Magic wand (W)"
+                aria-label="Magic wand"
+                aria-pressed={mode === 'wand'}
+              >
+                <WandSparkles size={15} />
+              </button>
             </>
           )}
-          <button
-            type="button"
-            className={`zoom-btn${mode === "pan" ? " active" : ""}`}
-            onClick={() => setMode("pan")}
-            title="Di chuyển (H)"
-            aria-label="Di chuyển"
-            aria-pressed={mode === "pan"}
-          >
-            <Hand size={15} />
-          </button>
         </div>
 
         <span className="toolbar-sep" aria-hidden="true" />
@@ -140,7 +178,7 @@ export default function QuickToolbar({
               <button
                 type="button"
                 className="zoom-btn"
-                onClick={() => onRotate("left")}
+                onClick={() => onRotate('left')}
                 disabled={!canEdit}
                 title="Xoay trái 90°"
                 aria-label="Xoay trái 90°"
@@ -150,7 +188,7 @@ export default function QuickToolbar({
               <button
                 type="button"
                 className="zoom-btn"
-                onClick={() => onRotate("right")}
+                onClick={() => onRotate('right')}
                 disabled={!canEdit}
                 title="Xoay phải 90°"
                 aria-label="Xoay phải 90°"
@@ -160,7 +198,7 @@ export default function QuickToolbar({
               <button
                 type="button"
                 className="zoom-btn"
-                onClick={() => onFlip("h")}
+                onClick={() => onFlip('h')}
                 disabled={!canEdit}
                 title="Lật ngang"
                 aria-label="Lật ngang"
@@ -170,7 +208,7 @@ export default function QuickToolbar({
               <button
                 type="button"
                 className="zoom-btn"
-                onClick={() => onFlip("v")}
+                onClick={() => onFlip('v')}
                 disabled={!canEdit}
                 title="Lật dọc"
                 aria-label="Lật dọc"
@@ -183,11 +221,11 @@ export default function QuickToolbar({
           {hasResult && (
             <button
               type="button"
-              className={`btn btn-sm${compare ? " btn-primary" : " btn-ghost"}`}
+              className={`btn btn-sm${compare ? ' btn-primary' : ' btn-ghost'}`}
               onClick={onToggleCompare}
               title="So sánh với ảnh gốc"
             >
-              {compare ? "Đang so sánh" : "So sánh"}
+              {compare ? 'Đang so sánh' : 'So sánh'}
             </button>
           )}
         </div>

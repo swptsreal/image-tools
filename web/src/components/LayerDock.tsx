@@ -18,7 +18,7 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 
 import { zip } from "fflate";
 import { useFiles } from "../files";
 import { useEditor } from "../editor-context";
-import ContextMenu from "./ContextMenu";
+import ContextMenu, { type ContextMenuItem } from "./ContextMenu";
 import { saveFile } from "../lib/download";
 import { downloadBlob } from "../lib/canvas";
 import { flattenDocument } from "../lib/render-layers";
@@ -28,7 +28,9 @@ import {
   layerTypeLabel,
   overlayName,
   type Layer,
+  type LayerColorTag,
   type LayerGroup,
+  type LayerStyle,
   type OverlayLayer,
 } from "../lib/layers";
 import { translateStrokes, type DrawStroke } from "../lib/strokes";
@@ -43,6 +45,17 @@ const BLEND_MODES = [
   { value: "lighten", label: "Lighten" },
   { value: "soft-light", label: "Soft Light" },
   { value: "hard-light", label: "Hard Light" },
+];
+
+const LAYER_COLOR_TAGS: { value: LayerColorTag; label: string }[] = [
+  { value: "red", label: "Đỏ" },
+  { value: "orange", label: "Cam" },
+  { value: "yellow", label: "Vàng" },
+  { value: "green", label: "Xanh lá" },
+  { value: "blue", label: "Xanh dương" },
+  { value: "purple", label: "Tím" },
+  { value: "pink", label: "Hồng" },
+  { value: "gray", label: "Xám" },
 ];
 
 export default function LayerDock() {
@@ -64,6 +77,7 @@ export default function LayerDock() {
   const [renameValue, setRenameValue] = useState("");
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const pressTimer = useRef<number | null>(null);
+  const styleClipboard = useRef<LayerStyle | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>(
     selectedId ? [selectedId] : [],
   );
@@ -383,6 +397,61 @@ export default function LayerDock() {
     );
   }
 
+  function toggleClipping(layer: OverlayLayer) {
+    if (layer.clippedTo) {
+      updateOverlay(layer.id, { clippedTo: null });
+      return;
+    }
+    const overlays = layers.filter(
+      (item): item is OverlayLayer => !isBackground(item),
+    );
+    const index = overlays.findIndex((item) => item.id === layer.id);
+    const below = index > 0 ? overlays[index - 1] : null;
+    if (!below || below.type === "adjust") return;
+    updateOverlay(layer.id, { clippedTo: below.id });
+  }
+
+  function toggleLayerMask(layer: OverlayLayer) {
+    if (!layer.mask) return;
+    updateOverlay(layer.id, {
+      mask: { ...layer.mask, enabled: layer.mask.enabled === false },
+    });
+  }
+
+  function removeLayerMask(layer: OverlayLayer) {
+    if (!layer.mask) return;
+    updateOverlay(layer.id, { mask: undefined });
+  }
+
+  function copyLayerStyle(layer: OverlayLayer) {
+    styleClipboard.current = layer.style
+      ? (JSON.parse(JSON.stringify(layer.style)) as LayerStyle)
+      : null;
+  }
+
+  function pasteLayerStyle(layer: OverlayLayer) {
+    const style = styleClipboard.current;
+    if (!style) return;
+    updateOverlay(layer.id, {
+      style: JSON.parse(JSON.stringify(style)) as LayerStyle,
+    });
+  }
+
+  function clearLayerStyle(layer: OverlayLayer) {
+    updateOverlay(layer.id, { style: undefined });
+  }
+
+  function mergeDownFromDock(layer: OverlayLayer) {
+    if (!active) return;
+    setActiveLayerId(active.key, layer.id);
+    setMenu(null);
+    window.setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent("it:compose-action", { detail: "merge-down" }),
+      );
+    }, 60);
+  }
+
   function updateGroup(id: string, patch: Partial<LayerGroup>) {
     setGroups(
       active!.key,
@@ -524,12 +593,124 @@ export default function LayerDock() {
   const menuGroup = menu?.groupId
     ? groups.find((group) => group.id === menu.groupId) ?? null
     : null;
+  const menuOverlay =
+    menuLayer && !isBackground(menuLayer) ? (menuLayer as OverlayLayer) : null;
   const menuIds =
     menuLayer && selectedIds.includes(menuLayer.id)
       ? selectedIds
       : menuLayer
         ? [menuLayer.id]
         : [];
+  const layerExtraItems: ContextMenuItem[] = (() => {
+    if (!menuOverlay) return [];
+    const items: ContextMenuItem[] = [];
+    if (menuOverlay.type !== "adjust") {
+      const overlays = layers.filter(
+        (layer): layer is OverlayLayer => !isBackground(layer),
+      );
+      const index = overlays.findIndex((layer) => layer.id === menuOverlay.id);
+      const below = index > 0 ? overlays[index - 1] : null;
+      const canClip =
+        Boolean(menuOverlay.clippedTo) ||
+        Boolean(below && below.type !== "adjust");
+      items.push({
+        id: "clip-toggle",
+        label: menuOverlay.clippedTo
+          ? "Bỏ clipping mask"
+          : "Clipping mask (vào lớp dưới)",
+        icon: Scissors,
+        disabled: !canClip,
+        onSelect: () => toggleClipping(menuOverlay),
+      });
+      const hasStyle = Boolean(
+        menuOverlay.style &&
+          Object.values(menuOverlay.style).some((value) => Boolean(value)),
+      );
+      items.push({
+        id: "style-copy",
+        label: "Sao chép layer style",
+        icon: Copy,
+        disabled: !hasStyle,
+        onSelect: () => copyLayerStyle(menuOverlay),
+      });
+      items.push({
+        id: "style-paste",
+        label: "Dán layer style",
+        icon: Copy,
+        disabled: !styleClipboard.current,
+        onSelect: () => pasteLayerStyle(menuOverlay),
+      });
+      if (hasStyle) {
+        items.push({
+          id: "style-clear",
+          label: "Xoá layer style",
+          icon: Trash2,
+          onSelect: () => clearLayerStyle(menuOverlay),
+        });
+      }
+      items.push({
+        id: "lock-alpha",
+        label: menuOverlay.lockAlpha ? "Mở khoá alpha" : "Khoá alpha",
+        icon: menuOverlay.lockAlpha ? Unlock : Lock,
+        active: Boolean(menuOverlay.lockAlpha),
+        onSelect: () =>
+          updateOverlay(menuOverlay.id, { lockAlpha: !menuOverlay.lockAlpha }),
+      });
+      items.push({
+        id: "color-tag-sub",
+        label: "Nhãn màu layer",
+        children: [
+          {
+            id: "tag-none",
+            label: "Không nhãn",
+            active: !menuOverlay.colorTag,
+            onSelect: () => updateOverlay(menuOverlay.id, { colorTag: null }),
+          },
+          ...LAYER_COLOR_TAGS.map((tag) => ({
+            id: `tag-${tag.value}`,
+            label: tag.label,
+            active: menuOverlay.colorTag === tag.value,
+            onSelect: () =>
+              updateOverlay(menuOverlay.id, { colorTag: tag.value }),
+          })),
+        ],
+      });
+    }
+    if (menuOverlay.mask?.ref) {
+      items.push({
+        id: "mask-toggle",
+        label:
+          menuOverlay.mask.enabled === false
+            ? "Bật layer mask"
+            : "Tắt layer mask",
+        icon: Eye,
+        onSelect: () => toggleLayerMask(menuOverlay),
+      });
+      items.push({
+        id: "mask-remove",
+        label: "Xoá layer mask",
+        icon: Trash2,
+        onSelect: () => removeLayerMask(menuOverlay),
+      });
+    }
+    if (editMode && menuOverlay.type !== "adjust") {
+      const overlays = layers.filter(
+        (layer): layer is OverlayLayer => !isBackground(layer),
+      );
+      const index = overlays.findIndex((layer) => layer.id === menuOverlay.id);
+      if (index > 0) {
+        items.push({
+          id: "merge-down",
+          label: "Gộp xuống (Merge down)",
+          icon: ChevronDown,
+          shortcut: "Ctrl/Cmd+E",
+          onSelect: () => mergeDownFromDock(menuOverlay),
+        });
+      }
+    }
+    if (items.length > 0) items.push({ kind: "separator" });
+    return items;
+  })();
 
   return (
     <div className="layers-panel layer-dock">
@@ -917,22 +1098,13 @@ export default function LayerDock() {
                       shortcut: "Ctrl/Cmd+J",
                       onSelect: () => duplicate(menuLayer.id),
                     },
-                    ...(groups.length > 0
-                      ? [
-                          {
-                            id: "move-group-sub",
-                            label: "Chuyển vào nhóm",
-                            icon: Folder,
-                            children: groups.map((group) => ({
-                              id: `move-${group.id}`,
-                              label: group.name,
-                              icon: Folder,
-                              active: menuLayer.groupId === group.id,
-                              onSelect: () => moveLayersToGroup([menuLayer.id], group.id),
-                            })),
-                          },
-                        ]
-                      : []),
+                    ...groups.map((group) => ({
+                      id: `move-${group.id}`,
+                      label: `Chuyển vào ${group.name}`,
+                      icon: Folder,
+                      active: menuLayer.groupId === group.id,
+                      onSelect: () => moveLayersToGroup([menuLayer.id], group.id),
+                    })),
                     ...(menuLayer.groupId
                       ? [
                           {
@@ -997,6 +1169,7 @@ export default function LayerDock() {
                         onSelect: () => updateOverlay(menuLayer.id, { blendMode: b.value }),
                       })),
                     },
+                    ...layerExtraItems,
                     { kind: "separator" },
                     {
                       id: "export",
@@ -1041,7 +1214,7 @@ export default function LayerDock() {
         data-layer-id={layer.id}
         className={`layer-row${selectedIds.includes(layer.id) ? " selected" : ""}${
           child ? " child" : ""
-        }`}
+        }${overlay?.clippedTo ? " clipped" : ""}`}
         onClick={(e) => selectRow(e, layer.id)}
         onContextMenu={(e) => openLayerMenu(e, layer)}
         onPointerDown={(e) => startLongPress(e, layer)}
@@ -1117,7 +1290,32 @@ export default function LayerDock() {
               }}
             />
           )}
+          {overlay?.type === "adjust" && (
+            <span className="layer-swatch layer-swatch-adjust" title="Adjustment layer">
+              A
+            </span>
+          )}
         </span>
+
+        {overlay?.clippedTo && (
+          <span className="layer-clip" title="Clipping mask" aria-label="Clipping mask">
+            ↳
+          </span>
+        )}
+        {overlay?.mask?.ref && (
+          <span
+            className={`layer-mask-badge${overlay.mask.enabled === false ? " off" : ""}`}
+            title={overlay.mask.enabled === false ? "Mask đang tắt" : "Layer mask"}
+            aria-label="Layer mask"
+          >
+            M
+          </span>
+        )}
+        {overlay?.lockAlpha && (
+          <span className="layer-alpha-badge" title="Khoá alpha" aria-label="Khoá alpha">
+            α
+          </span>
+        )}
 
         {renaming === layer.id ? (
           <input
@@ -1149,6 +1347,13 @@ export default function LayerDock() {
           </button>
         )}
         <span className="layer-type">{layerTypeLabel(layer)}</span>
+        {overlay?.colorTag && (
+          <span
+            className={`layer-tag layer-tag-${overlay.colorTag}`}
+            title={`Nhãn màu: ${overlay.colorTag}`}
+            aria-label={`Nhãn màu ${overlay.colorTag}`}
+          />
+        )}
 
         <button
           type="button"

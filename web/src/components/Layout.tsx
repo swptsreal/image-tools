@@ -130,6 +130,34 @@ export default function Layout() {
           if (toolId === "edit") setMode("eyedropper");
         },
       },
+      {
+        keys: "m",
+        label: "Vùng chọn chữ nhật (Edit)",
+        handler: () => {
+          if (toolId === "edit") setMode("marquee");
+        },
+      },
+      {
+        keys: "shift+m",
+        label: "Vùng chọn ellipse (Edit)",
+        handler: () => {
+          if (toolId === "edit") setMode("ellipse");
+        },
+      },
+      {
+        keys: "l",
+        label: "Vùng chọn lasso (Edit)",
+        handler: () => {
+          if (toolId === "edit") setMode("lasso");
+        },
+      },
+      {
+        keys: "w",
+        label: "Magic wand (Edit)",
+        handler: () => {
+          if (toolId === "edit") setMode("wand");
+        },
+      },
       { keys: "h", label: "Chế độ di chuyển", handler: () => setMode("pan") },
       ...QUICK_TOOL_IDS.map((id, index) => ({
         keys: `alt+${index + 1}`,
@@ -142,14 +170,16 @@ export default function Layout() {
 
   useShortcuts(
     "help",
-    [
-      {
-        keys: "escape",
-        label: "Đóng phím tắt",
-        allowInInput: true,
-        handler: () => setHelpOpen(false),
-      },
-    ],
+    helpOpen
+      ? [
+          {
+            keys: "escape",
+            label: "Đóng phím tắt",
+            allowInInput: true,
+            handler: () => setHelpOpen(false),
+          },
+        ]
+      : [],
     50,
   );
 

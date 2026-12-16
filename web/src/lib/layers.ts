@@ -2,6 +2,7 @@
 
 import { SHAPE_LABELS, type ShapeKind } from "./shapes";
 import { strokesBounds, type DrawStroke } from "./strokes";
+import { measureTextOverlay } from "./typography";
 
 export interface BackgroundLayer {
   id: string;
@@ -17,16 +18,79 @@ export interface BackgroundLayer {
   maskUrl?: string;
 }
 
-/** Text / shape / sticker / logo / brush / draw / ảnh chèn lưu dạng object tự do. */
+/** Text / shape / sticker / logo / brush / draw / ảnh / adjustment lưu dạng object tự do. */
 export type OverlayLayer = Record<string, unknown> & {
   id: string;
-  type: "text" | "shape" | "sticker" | "logo" | "brush" | "draw" | "image";
+  type: "text" | "shape" | "sticker" | "logo" | "brush" | "draw" | "image" | "adjust";
   hidden: boolean;
   locked: boolean;
   groupId?: string | null;
   /** Các lỗ tẩy đã khoét trên object (hình/sticker). */
   eraseHoles?: EraseHole[];
+  /** Layer mask không phá huỷ (PNG/doc-size, alpha = hiển thị). */
+  mask?: LayerMask;
+  /** Clipping mask: chỉ hiện trong alpha của layer base. */
+  clippedTo?: string | null;
+  /** Layer style (stroke, shadow, glow, gradient overlay). */
+  style?: LayerStyle;
+  /** Khoá pixel trong suốt (fill chỉ tác động phần đã có). */
+  lockAlpha?: boolean;
+  /** Độ đục của nội dung (tách khỏi opacity của cả style). */
+  fillOpacity?: number;
+  /** Nhãn màu layer kiểu Photoshop. */
+  colorTag?: LayerColorTag | null;
 };
+
+export type LayerColorTag = "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink" | "gray";
+
+export interface LayerMask {
+  /** ref ảnh PNG cùng kích thước document (alpha 0 = ẩn, 255 = hiện). */
+  ref: string;
+  enabled?: boolean;
+  linked?: boolean;
+  feather?: number;
+}
+
+export interface LayerStyleShadow {
+  color: string;
+  blur: number;
+  x: number;
+  y: number;
+  opacity: number;
+}
+
+export interface LayerStyleGlow {
+  color: string;
+  blur: number;
+  opacity: number;
+}
+
+export interface LayerStyleStroke {
+  color: string;
+  width: number;
+  opacity?: number;
+}
+
+export interface LayerStyleGradientOverlay {
+  from: string;
+  to: string;
+  angle: number;
+  opacity: number;
+  blendMode?: string;
+}
+
+export interface LayerStyle {
+  stroke?: LayerStyleStroke | null;
+  dropShadow?: LayerStyleShadow | null;
+  glow?: LayerStyleGlow | null;
+  gradientOverlay?: LayerStyleGradientOverlay | null;
+}
+
+export interface GuideLine {
+  id: string;
+  axis: "x" | "y";
+  pos: number;
+}
 
 export type ImageLayer = OverlayLayer & {
   type: "image";
@@ -86,6 +150,7 @@ export function overlayName(layer: Layer): string {
   }
   if (layer.type === "sticker") return String(value.icon ?? "Sticker");
   if (layer.type === "draw") return String(value.name ?? "Vẽ tay");
+  if (layer.type === "adjust") return String(value.name ?? "Điều chỉnh");
   return "Nét vẽ";
 }
 
@@ -97,6 +162,7 @@ export function layerTypeLabel(layer: Layer): string {
   if (layer.type === "shape") return "Hình";
   if (layer.type === "sticker") return "Sticker";
   if (layer.type === "draw") return "Vẽ";
+  if (layer.type === "adjust") return "Màu";
   return "Nét";
 }
 
@@ -165,39 +231,13 @@ export interface LayerTransform {
   flipY?: boolean;
 }
 
-const FONT_STACK = '"Be Vietnam Pro", "Segoe UI", sans-serif';
-const LINE_HEIGHT = 1.24;
-let measureCtx: CanvasRenderingContext2D | null = null;
-
 function textBounds(layer: OverlayLayer) {
-  const fontSize = Number(layer.fontSize ?? 32);
-  const lines = String(layer.text ?? "").split("\n");
-  const x = Number(layer.x ?? 0);
-  const y = Number(layer.y ?? 0);
-  let width = 0;
-  try {
-    if (!measureCtx && typeof document !== "undefined") {
-      measureCtx = document.createElement("canvas").getContext("2d");
-    }
-    if (measureCtx) {
-      measureCtx.font = `${layer.italic ? "italic " : ""}${
-        layer.bold ? "700" : "400"
-      } ${fontSize}px ${FONT_STACK}`;
-      for (const line of lines) {
-        width = Math.max(width, measureCtx.measureText(line || " ").width);
-      }
-    }
-  } catch {
-    /* dùng ước lượng bên dưới */
-  }
-  if (width <= 0) {
-    width = Math.max(...lines.map((line) => line.length), 1) * fontSize * 0.56;
-  }
+  const size = measureTextOverlay(layer);
   return {
-    x,
-    y,
-    w: width,
-    h: Math.max(1, lines.length) * fontSize * LINE_HEIGHT,
+    x: Number(layer.x ?? 0),
+    y: Number(layer.y ?? 0),
+    w: size.width,
+    h: size.height,
   };
 }
 
@@ -267,6 +307,30 @@ export function transformLayers(layers: Layer[], t: LayerTransform): Layer[] {  
     if (typeof layer.fontSize === "number") {
       next.fontSize = layer.fontSize * Math.min(sx, sy);
     }
+    if (typeof layer.letterSpacing === "number") {
+      next.letterSpacing = layer.letterSpacing * Math.min(sx, sy);
+    }
+    if (typeof layer.boxWidth === "number") next.boxWidth = layer.boxWidth * sx;
+    if (typeof layer.boxHeight === "number") next.boxHeight = layer.boxHeight * sy;
+    if (layer.style && typeof layer.style === "object") {
+      const style = layer.style as LayerStyle;
+      const scale = Math.min(sx, sy);
+      next.style = {
+        stroke: style.stroke
+          ? { ...style.stroke, width: style.stroke.width * scale }
+          : style.stroke,
+        dropShadow: style.dropShadow
+          ? {
+              ...style.dropShadow,
+              blur: style.dropShadow.blur * scale,
+              x: style.dropShadow.x * sx,
+              y: style.dropShadow.y * sy,
+            }
+          : style.dropShadow,
+        glow: style.glow ? { ...style.glow, blur: style.glow.blur * scale } : style.glow,
+        gradientOverlay: style.gradientOverlay,
+      };
+    }
     if (typeof layer.radius === "number") next.radius = layer.radius * Math.min(sx, sy);
     if (typeof layer.strokeWidth === "number") {
       next.strokeWidth = layer.strokeWidth * Math.min(sx, sy);
@@ -322,6 +386,8 @@ export function transformLayers(layers: Layer[], t: LayerTransform): Layer[] {  
       }
       return next;
     }
+
+    if (next.type === "adjust") return next;
 
     const box = overlayBox(next);
     const localW = box.w;

@@ -29,8 +29,10 @@ await page.locator('.inspector-actions input[type="file"]').last().setInputFiles
   buffer: Buffer.from(dataUrl.split(",")[1], "base64"),
 });
 await page.waitForTimeout(1400);
+await page.getByRole("tab", { name: "Thêm" }).click();
 await page.getByRole("button", { name: /Thêm chữ/i }).click();
 await page.waitForTimeout(700);
+await page.getByRole("tab", { name: "Lớp" }).click();
 
 const rows = () => page.locator(".layer-dock .layer-row").count();
 const readLayers = () =>
@@ -116,6 +118,7 @@ const removed = await rows();
 log("Menu xoá layer", removed === duplicated - 1, `${duplicated} → ${removed}`);
 
 // Multi-select bằng Ctrl/Cmd+Click rồi thao tác hàng loạt.
+await page.getByRole("tab", { name: "Thêm" }).click();
 await page.getByRole("button", { name: /Thêm chữ/i }).click();
 await page.waitForTimeout(600);
 const textRows = page.locator(".layer-dock .layer-row").filter({ hasText: "Nội dung mới" });

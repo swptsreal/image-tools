@@ -1,10 +1,31 @@
 import { ctx2d, makeCanvas, toBlob } from "./canvas";
 import { loadImage } from "./image-cache";
-import { drawShape, type ShapeKind } from "./shapes";
+import { drawShape, type ShapeGradient, type ShapeKind } from "./shapes";
 import { drawStroke, type DrawStroke } from "./strokes";
-import { isBackground, type EraseHole, type Layer, type LayerGroup } from "./layers";
+import {
+  isBackground,
+  type EraseHole,
+  type Layer,
+  type LayerGroup,
+  type LayerMask,
+} from "./layers";
+import { measureTextOverlay, paintTextOverlay } from "./typography";
+import { ensureCustomFontsLoaded, ensureFontLoaded } from "./fonts";
+import {
+  applyAdjustmentToCanvas,
+  type AdjustmentKind,
+  type AdjustmentParams,
+} from "./adjustments";
+import {
+  applyEraseHolesToCanvas,
+  applyLayerStyleToCanvas,
+  applyMaskToContentCanvas,
+  ensureMaskImage,
+  hasActiveMask,
+  hasActiveStyle,
+  overlayExtraPad,
+} from "./layer-effects";
 
-const LINE = 1.24;
 const FONT = '"Be Vietnam Pro", "Segoe UI", sans-serif';
 
 /** Cache canvas đã áp mask theo cặp url|mask để live preview không decode lại. */
@@ -40,37 +61,19 @@ async function rasterCanvas(
   return canvas;
 }
 
-
-function fontOf(text: Record<string, unknown>, scale: number): string {
-  return `${text.italic ? "italic " : ""}${text.bold ? "700" : "400"} ${
-    Number(text.fontSize ?? 32) * scale
-  }px ${FONT}`;
-}
-
-function textBox(
-  ctx: CanvasRenderingContext2D,
-  text: Record<string, unknown>,
-  scale: number,
-) {
-  ctx.font = fontOf(text, scale);
-  const lines = String(text.text ?? "").split("\n");
-  let width = 0;
-  for (const line of lines) {
-    width = Math.max(width, ctx.measureText(line || " ").width);
-  }
-  const height =
-    Math.max(1, lines.length) * Number(text.fontSize ?? 32) * scale * LINE;
-  return { width, height, lines };
-}
-
 function boxOf(
   ctx: CanvasRenderingContext2D,
   overlay: Record<string, unknown>,
   scale: number,
 ) {
   if (overlay.type === "text") {
-    const box = textBox(ctx, overlay, scale);
-    return { x: Number(overlay.x ?? 0), y: Number(overlay.y ?? 0), w: box.width, h: box.height };
+    const size = measureTextOverlay(overlay);
+    return {
+      x: Number(overlay.x ?? 0),
+      y: Number(overlay.y ?? 0),
+      w: size.width * scale,
+      h: size.height * scale,
+    };
   }
   if (overlay.type === "brush") {
     const points = (overlay.points ?? []) as { x: number; y: number }[];
@@ -88,7 +91,12 @@ function boxOf(
       maxX = Math.max(maxX, point.x * scale);
       maxY = Math.max(maxY, point.y * scale);
     }
-    return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
+    return {
+      x: minX - pad,
+      y: minY - pad,
+      w: maxX - minX + pad * 2,
+      h: maxY - minY + pad * 2,
+    };
   }
   if (overlay.type === "draw") {
     const strokes = (overlay.strokes ?? []) as DrawStroke[];
@@ -109,7 +117,15 @@ function boxOf(
         maxY = Math.max(maxY, point.y * scale);
       }
     }
-    return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
+    return {
+      x: minX - pad,
+      y: minY - pad,
+      w: maxX - minX + pad * 2,
+      h: maxY - minY + pad * 2,
+    };
+  }
+  if (overlay.type === "adjust") {
+    return { x: 0, y: 0, w: 0, h: 0 };
   }
   return {
     x: Number(overlay.x ?? 0),
@@ -148,32 +164,7 @@ async function drawOverlayContent(
   scale = 1,
 ) {
   if (overlay.type === "text") {
-    const box = textBox(ctx, overlay, scale);
-    const x = Number(overlay.x ?? 0);
-    const y = Number(overlay.y ?? 0);
-    const fontSize = Number(overlay.fontSize ?? 32) * scale;
-    if (overlay.background) {
-      ctx.fillStyle = String(overlay.background);
-      const pad = fontSize * 0.18;
-      ctx.fillRect(x - pad, y - pad, box.width + pad * 2, box.height + pad * 2);
-    }
-    ctx.font = fontOf(overlay, scale);
-    ctx.textBaseline = "top";
-    ctx.fillStyle = String(overlay.color ?? "#FFFFFF");
-    if (overlay.shadow) {
-      ctx.shadowColor = "rgba(0,0,0,0.55)";
-      ctx.shadowBlur = fontSize * 0.16;
-      ctx.shadowOffsetY = fontSize * 0.05;
-    }
-    box.lines.forEach((line, index) => {
-      if (overlay.outline) {
-        ctx.strokeStyle = String(overlay.outline);
-        ctx.lineWidth = Math.max(1, Number(overlay.outlineWidth ?? 2) * scale);
-        ctx.lineJoin = "round";
-        ctx.strokeText(line, x, y + index * fontSize * LINE);
-      }
-      ctx.fillText(line, x, y + index * fontSize * LINE);
-    });
+    paintTextOverlay(ctx, overlay, scale);
     return;
   }
 
@@ -187,8 +178,19 @@ async function drawOverlayContent(
         width: Number(overlay.width ?? 0),
         height: Number(overlay.height ?? 0),
         fill: overlay.fill ? String(overlay.fill) : null,
+        fillGradient:
+          overlay.fillGradient && typeof overlay.fillGradient === "object"
+            ? (overlay.fillGradient as ShapeGradient)
+            : null,
         stroke: overlay.stroke ? String(overlay.stroke) : null,
         strokeWidth: Number(overlay.strokeWidth ?? 2),
+        strokeDash: Array.isArray(overlay.strokeDash)
+          ? (overlay.strokeDash as number[])
+          : null,
+        lineCap: overlay.lineCap ? (String(overlay.lineCap) as CanvasLineCap) : undefined,
+        lineJoin: overlay.lineJoin
+          ? (String(overlay.lineJoin) as CanvasLineJoin)
+          : undefined,
         radius: Number(overlay.radius ?? 0),
         invertX: Boolean(overlay.invertX),
         invertY: Boolean(overlay.invertY),
@@ -254,72 +256,108 @@ async function drawOverlayContent(
   }
 }
 
-/** Hình/sticker có lỗ tẩy: render ra offscreen rồi khoét lỗ trước khi ghép. */
-async function drawMaskedOverlay(
+async function resolveMaskImage(overlay: Record<string, unknown>) {
+  const mask = overlay.mask as LayerMask | undefined;
+  if (!hasActiveMask({ mask }) || !mask?.ref) return null;
+  return ensureMaskImage(mask.ref);
+}
+
+function blendOf(value: unknown): GlobalCompositeOperation {
+  const blend = String(value ?? "normal");
+  return blend === "normal" ? "source-over" : (blend as GlobalCompositeOperation);
+}
+
+/**
+ * Vẽ overlay: nhanh khi không có mask/style, còn lại render offscreen để áp
+ * erase holes → layer mask → layer styles → opacity/blend/fillOpacity.
+ */
+async function drawOverlay(
   ctx: CanvasRenderingContext2D,
   overlay: Record<string, unknown>,
-  holes: EraseHole[],
   scale = 1,
 ) {
+  if (overlay.hidden || overlay.type === "adjust") return;
+  const holes =
+    (overlay.type === "shape" || overlay.type === "sticker") &&
+    Array.isArray(overlay.eraseHoles)
+      ? (overlay.eraseHoles as EraseHole[])
+      : [];
+  const maskActive = hasActiveMask({ mask: overlay.mask as LayerMask | undefined });
+  const styleActive = hasActiveStyle(overlay.style as never);
+  const fillOpacity = Math.max(0, Math.min(1, Number(overlay.fillOpacity ?? 1)));
+  const opacity = Number(overlay.opacity ?? 1);
+
+  if (!holes.length && !maskActive && !styleActive) {
+    ctx.save();
+    ctx.globalAlpha = opacity * fillOpacity;
+    ctx.globalCompositeOperation = blendOf(overlay.blendMode);
+    orient(ctx, overlay, scale);
+    await drawOverlayContent(ctx, overlay, scale);
+    ctx.restore();
+    return;
+  }
+
   const box = boxOf(ctx, overlay, 1);
-  const shadowPad = overlay.shadow
-    ? (Number(overlay.shadowBlur ?? 18) +
-        Math.abs(Number(overlay.shadowOffsetY ?? 8))) *
-      1.15
-    : 0;
-  const pad = Math.max(6, shadowPad);
+  const pad = Math.max(
+    overlayExtraPad(overlay),
+    holes.length > 0 ? 6 : 2,
+  );
   const width = Math.max(1, Math.ceil(box.w + pad * 2));
   const height = Math.max(1, Math.ceil(box.h + pad * 2));
-  const offscreen = makeCanvas(width, height);
-  const octx = ctx2d(offscreen);
-  octx.save();
-  octx.translate(-(box.x - pad), -(box.y - pad));
+  const content = makeCanvas(width, height);
+  const cctx = ctx2d(content);
+  cctx.save();
+  cctx.translate(-(box.x - pad), -(box.y - pad));
   await drawOverlayContent(
-    octx,
+    cctx,
     {
       ...overlay,
+      eraseHoles: [],
+      style: undefined,
+      mask: undefined,
+      fillOpacity: 1,
+      opacity: 1,
+      blendMode: "normal",
       rotation: 0,
       mirror: false,
       flipX: false,
       flipY: false,
-      opacity: 1,
-      eraseHoles: [],
     },
     1,
   );
-  octx.restore();
+  cctx.restore();
 
-  octx.globalCompositeOperation = "destination-out";
-  const minSide = Math.max(1, Math.min(box.w, box.h));
-  for (const hole of holes) {
-    const cx = pad + box.w * hole.x;
-    const cy = pad + box.h * hole.y;
-    const radius = Math.max(0.5, hole.r * minSide);
-    const gradient = octx.createRadialGradient(
-      cx,
-      cy,
-      radius * 0.45,
-      cx,
-      cy,
-      radius,
-    );
-    gradient.addColorStop(0, "rgba(0,0,0,1)");
-    gradient.addColorStop(1, "rgba(0,0,0,0)");
-    octx.fillStyle = gradient;
-    octx.beginPath();
-    octx.arc(cx, cy, radius, 0, Math.PI * 2);
-    octx.fill();
+  if (holes.length > 0) {
+    applyEraseHolesToCanvas(content, holes, box.w, box.h, pad);
   }
-  octx.globalCompositeOperation = "source-over";
+  if (maskActive) {
+    const maskImage = await resolveMaskImage(overlay);
+    if (maskImage) {
+      const mw =
+        maskImage instanceof HTMLCanvasElement
+          ? maskImage.width
+          : maskImage.naturalWidth || ctx.canvas.width;
+      const mh =
+        maskImage instanceof HTMLCanvasElement
+          ? maskImage.height
+          : maskImage.naturalHeight || ctx.canvas.height;
+      applyMaskToContentCanvas(content, maskImage, box.x - pad, box.y - pad, mw, mh);
+    }
+  }
+  const finalCanvas = applyLayerStyleToCanvas(
+    content,
+    overlay,
+    { w: box.w, h: box.h },
+    pad,
+    fillOpacity,
+  );
 
   ctx.save();
-  ctx.globalAlpha = Number(overlay.opacity ?? 1);
-  const blend = String(overlay.blendMode ?? "normal");
-  ctx.globalCompositeOperation =
-    blend === "normal" ? "source-over" : (blend as GlobalCompositeOperation);
+  ctx.globalAlpha = opacity;
+  ctx.globalCompositeOperation = blendOf(overlay.blendMode);
   orient(ctx, overlay, scale);
   ctx.drawImage(
-    offscreen,
+    finalCanvas,
     box.x - pad,
     box.y - pad,
     (box.w + pad * 2) * scale,
@@ -328,31 +366,6 @@ async function drawMaskedOverlay(
   ctx.restore();
 }
 
-async function drawOverlay(
-  ctx: CanvasRenderingContext2D,
-  overlay: Record<string, unknown>,
-  scale = 1,
-) {
-  if (overlay.hidden) return;
-  const holes =
-    (overlay.type === "shape" || overlay.type === "sticker") &&
-    Array.isArray(overlay.eraseHoles)
-      ? (overlay.eraseHoles as EraseHole[])
-      : [];
-  if (holes.length > 0) {
-    await drawMaskedOverlay(ctx, overlay, holes, scale);
-    return;
-  }
-
-  ctx.save();
-  ctx.globalAlpha = Number(overlay.opacity ?? 1);
-  const blend = String(overlay.blendMode ?? "normal");
-  ctx.globalCompositeOperation =
-    blend === "normal" ? "source-over" : (blend as GlobalCompositeOperation);
-  orient(ctx, overlay, scale);
-  await drawOverlayContent(ctx, overlay, scale);
-  ctx.restore();
-}
 export interface LayerOverride {
   url: string;
   width?: number;
@@ -389,18 +402,69 @@ async function paintLayer(
   await drawOverlay(ctx, source, scale);
 }
 
-export async function renderLayers(
+async function paintOne(
+  ctx: CanvasRenderingContext2D,
+  layer: Layer,
+  scale: number,
+  overrides: Map<string, LayerOverride> | undefined,
+  includeBackground: boolean,
+) {
+  if (layer.type === "adjust") {
+    const overlay = layer as unknown as Record<string, unknown>;
+    const kind = String(overlay.adjustment ?? "levels") as AdjustmentKind;
+    const params = (overlay.params ?? {}) as AdjustmentParams;
+    if (kind === "lut" && (!(params as { size?: number }).size || !(params as { data?: number[] }).data?.length)) {
+      return;
+    }
+    const maskImage = await resolveMaskImage(overlay);
+    applyAdjustmentToCanvas(ctx, kind, params, maskImage);
+    return;
+  }
+  await paintLayer(ctx, layer, scale, overrides, includeBackground);
+}
+
+async function renderLayerWithClips(
+  ctx: CanvasRenderingContext2D,
+  layer: Layer,
+  children: Layer[] | undefined,
+  scale: number,
+  overrides: Map<string, LayerOverride> | undefined,
+  includeBackground: boolean,
+) {
+  await paintOne(ctx, layer, scale, overrides, includeBackground);
+  if (!children || children.length === 0 || layer.type === "adjust") return;
+  const visibleChildren = children.filter((child) => !child.hidden);
+  if (visibleChildren.length === 0) return;
+  const width = ctx.canvas.width;
+  const height = ctx.canvas.height;
+  const baseCanvas = makeCanvas(width, height);
+  const bctx = ctx2d(baseCanvas);
+  await paintOne(bctx, layer, scale, overrides, false);
+  for (const child of visibleChildren) {
+    const childCanvas = makeCanvas(width, height);
+    const cctx = ctx2d(childCanvas);
+    await paintOne(cctx, child, scale, overrides, false);
+    cctx.save();
+    cctx.globalCompositeOperation = "destination-in";
+    cctx.drawImage(baseCanvas, 0, 0);
+    cctx.restore();
+    ctx.drawImage(childCanvas, 0, 0);
+  }
+}
+
+async function renderScope(
   ctx: CanvasRenderingContext2D,
   layers: Layer[],
   groups: LayerGroup[],
-  scale = 1,
-  includeBackground = true,
-  overrides?: Map<string, LayerOverride>,
+  scale: number,
+  overrides: Map<string, LayerOverride> | undefined,
+  includeBackground: boolean,
 ) {
   const groupById = new Map(groups.map((group) => [group.id, group]));
   const drawnGroups = new Set<string>();
   const items: Array<
-    { kind: "layer"; layer: Layer } | { kind: "group"; group: LayerGroup; children: Layer[] }
+    | { kind: "layer"; layer: Layer }
+    | { kind: "group"; group: LayerGroup; children: Layer[] }
   > = [];
 
   for (const layer of layers) {
@@ -418,10 +482,28 @@ export async function renderLayers(
     });
   }
 
+  const clipChildren = new Map<string, Layer[]>();
+  for (const layer of layers) {
+    const clippedTo = (layer as unknown as Record<string, unknown>).clippedTo;
+    if (typeof clippedTo === "string" && clippedTo) {
+      const list = clipChildren.get(clippedTo) ?? [];
+      list.push(layer);
+      clipChildren.set(clippedTo, list);
+    }
+  }
+
   for (const item of items) {
     if (item.kind === "layer") {
-      if (item.layer.hidden) continue;
-      await paintLayer(ctx, item.layer, scale, overrides, includeBackground);
+      const clippedTo = (item.layer as unknown as Record<string, unknown>).clippedTo;
+      if (item.layer.hidden || (typeof clippedTo === "string" && clippedTo)) continue;
+      await renderLayerWithClips(
+        ctx,
+        item.layer,
+        clipChildren.get(item.layer.id),
+        scale,
+        overrides,
+        includeBackground,
+      );
       continue;
     }
 
@@ -429,18 +511,24 @@ export async function renderLayers(
     if (group.hidden) continue;
     const offscreen = makeCanvas(ctx.canvas.width, ctx.canvas.height);
     const octx = ctx2d(offscreen);
-    for (const child of children) {
-      if (child.hidden) continue;
-      await paintLayer(octx, child, scale, overrides, includeBackground);
-    }
+    await renderScope(octx, children, [], scale, overrides, includeBackground);
     ctx.save();
     ctx.globalAlpha = group.opacity ?? 1;
-    const blend = String(group.blendMode ?? "normal");
-    ctx.globalCompositeOperation =
-      blend === "normal" ? "source-over" : (blend as GlobalCompositeOperation);
+    ctx.globalCompositeOperation = blendOf(group.blendMode);
     ctx.drawImage(offscreen, 0, 0);
     ctx.restore();
   }
+}
+
+export async function renderLayers(
+  ctx: CanvasRenderingContext2D,
+  layers: Layer[],
+  groups: LayerGroup[],
+  scale = 1,
+  includeBackground = true,
+  overrides?: Map<string, LayerOverride>,
+) {
+  await renderScope(ctx, layers, groups, scale, overrides, includeBackground);
 }
 
 /** Xuất riêng Background đã áp mask thành file (giữ định dạng gốc khi có thể). */
@@ -461,12 +549,25 @@ export async function backgroundFile(doc: {
   return new File([blob], `${base}-masked.png`, { type: "image/png" });
 }
 
+async function prepareLayerFonts(layers: Layer[]) {
+  await document.fonts.load(`700 24px ${FONT}`).catch(() => undefined);
+  await ensureCustomFontsLoaded().catch(() => undefined);
+  const ids = new Set<string>();
+  for (const layer of layers) {
+    const value = layer as unknown as Record<string, unknown>;
+    if (value.type === "text" && typeof value.fontId === "string" && value.fontId) {
+      ids.add(value.fontId);
+    }
+  }
+  await Promise.all([...ids].map((id) => ensureFontLoaded(id)));
+}
+
 export async function flattenDocument(doc: {
   layers: Layer[];
   groups: LayerGroup[];
   file: File;
 }): Promise<File> {
-  await document.fonts.load(`700 24px ${FONT}`).catch(() => undefined);
+  await prepareLayerFonts(doc.layers);
   const background = doc.layers.find(isBackground);
   if (!background) throw new Error("Không tìm thấy Background.");
   const image = await loadImage(background.url);
@@ -488,7 +589,7 @@ export async function flattenDocumentWithLayer(
   layerId: string,
   file: File,
 ): Promise<File> {
-  await document.fonts.load(`700 24px ${FONT}`).catch(() => undefined);
+  await prepareLayerFonts(doc.layers);
   const background = doc.layers.find(isBackground);
   if (!background) throw new Error("Không tìm thấy Background.");
   const image = await loadImage(background.url);

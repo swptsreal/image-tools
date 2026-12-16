@@ -88,7 +88,7 @@ Cập nhật: bản deploy prod `66cffd87-a52d-4044-bdea-e1cb01b6fdba`.
 
 ## Đã xong v2.3 (và Gemini Agent BYOK)
 
-- [x] **AI Agent BYOK (Gemini direct)** — gọi trực tiếp Google Gemini API từ trình duyệt, API key mã hoá bằng passphrase; planner `gemini-3.5-flash-lite`, sửa ảnh `gemini-2.5-flash-image` / `gemini-3.1-flash-image`, kèm 22 tool thao tác document/layer/v2.3.
+- [x] **AI Agent BYOK (Gemini direct)** — gọi trực tiếp Google Gemini API từ trình duyệt, API key mã hoá bằng passphrase; planner `gemini-3.5-flash-lite`, sửa ảnh `gemini-2.5-flash-image` / `gemini-3.1-flash-image`, kèm 33 tool thao tác document/layer/v2.4.
 - [x] **Blob store + dedupe history** — kho `image-tools-blobs` (SHA-256) tách riêng trên IndexedDB, dedupe ảnh giữa document hiện tại, layer ảnh/logo/mask và toàn bộ history snapshot; tự GC blob mồ côi khi xoá document/truncate history, tương thích ngược bản lưu v1.
 - [x] **Histogram (RGB & Độ sáng)** — biểu đồ 256 mức cập nhật trực tiếp theo slider/preset trong panel Chỉnh màu (`AdjustPanel`).
 - [x] **Bảng màu chủ đạo (Color Palette)** — median-cut trích 6 màu chủ đạo trong `Edit` & `Adjust`, bấm để copy HEX hoặc áp nhanh vào layer/bút đang chọn.
@@ -99,16 +99,28 @@ Cập nhật: bản deploy prod `66cffd87-a52d-4044-bdea-e1cb01b6fdba`.
 - [x] **Command Palette (`Ctrl/Cmd+Shift+P`)** — tìm kiếm tiếng Việt không dấu mọi công cụ, sub-tool v2.3, thao tác xoay/lật/hoàn tác/tải file; giữ nguyên `Ctrl/Cmd+K` cho Trợ lý AI.
 - [x] **Expose v2.3 cho Gemini Agent** — bổ sung 4 tool `add_qr_layer`, `extract_palette`, `straighten`, `perspective`.
 
-## Chuyển sang v2.4
+## Đã xong v2.4 — Edit chuyên nghiệp (Photoshop-lite)
 
-- [ ] Smart object / thay ảnh nguồn cho layer ảnh.
-- [ ] Clipping mask, layer mask vẽ tay.
-- [ ] Ruler, guide kéo tay.
-- [ ] Skew layer, merge down riêng lẻ, color tag layer.
+PRD chi tiết: [`PRD-v2.4.md`](PRD-v2.4.md) — toàn bộ tính năng v2.4 chạy client-first, 0 lượt Cloudflare, giữ tương thích Blob Store / IndexedDB / document v2.3.
+
+- [x] **Vùng chọn & fill/gradient** — marquee / ellipse / lasso / magic wand, add / subtract / intersect, feather, fill màu đặc / gradient, copy / cut / paste vùng chọn, xoá tạo layer mask; shortcut `M`, `Shift+M`, `L`, `W`, `Ctrl/Cmd+A/C/X/V/D`, `Alt+Backspace`; Command Palette + context menu.
+- [x] **Layer mask, clipping mask & mask brush** — mask PNG doc-size từ vùng chọn, cọ trắng / tẩy, bật / tắt / xoá mask, clipping mask theo alpha layer dưới, badge LayerDock; render / export / flatten parity; F5 + undo.
+- [x] **Adjustment layer + preset + LUT `.cube`** — Curves / Levels / HSL không phá huỷ, mask adjustment, preset màu built-in + preset người dùng, import `.cube` (giới hạn 2MB), hoạt động trong group / clipping; F5 + undo + export. Toàn bộ UI chuyển sang công cụ **Chỉnh màu & filter** với 2 tab **Bộ lọc** / **Lớp điều chỉnh**; inspector Edit chỉ còn tool vẽ / hình dạng.
+- [x] **Layer style & layer nâng cao** — stroke, drop shadow, glow, gradient overlay; copy / paste layer style; fill opacity, lock alpha, color tag, merge down (context menu / `Ctrl/Cmd+E`), F5 + undo.
+- [x] **Typography nâng cao** — `lib/fonts.ts` + `lib/typography.ts` dùng chung preview / export; Be Vietnam Pro self-host, Google Fonts lazy, upload font (Blob Store), weight, letterSpacing, line-height, khung wrap, auto-fit, căn lề, background radius.
+- [x] **Ruler, guide, grid & snap** — thước px ngang / dọc, kéo guide từ thước, grid + cỡ ô, snap layer vào guide / grid, lưu `localStorage` theo document, F5 giữ nguyên.
+- [x] **Shape nâng cao** — gradient nền, nét đứt (dash), line cap / join.
+- [x] **Tích hợp W9** — Command Palette (vùng chọn, fill/gradient, mask, adjustment, merge, font, ruler/grid/guide), Context Menu LayerDock (mask, clipping, copy/paste style, lock alpha, color tag, merge down), ShortcutHelp cập nhật, Gemini Agent schema + 11 tool mới (`select_region`, `fill_selection`, `delete_selection`, `create_layer_mask`, `toggle_clip`, `add_adjustment_layer`, `set_text_style`, `set_layer_style`, `merge_down`, `add_guide`, `clear_guides`).
+- [x] **Inspector Edit 4 tab** — **Vẽ** (bút, màu nét, độ dày/mờ, hình dạng, sticker, bảng màu), **Thêm** (thêm chữ/logo/QR/template, thước/lưới/guide), **Lớp** (mask, layer nâng cao, thuộc tính layer theo loại), **Hiệu ứng** (layer style) — giảm chiều dài thanh công cụ, mobile/tablet không tràn ngang.
+- [x] **Test Playwright v2.4** — `check-selection` 6/6, `check-mask-clip` 4/4, `check-adjustments-style` 8/8, `check-typography-guides` 6/6, `check-layer-advanced` 5/5, `check-v24-integration` 6/6, `check-v24-agent` 10/10, `check-mobile` mở rộng 10/10; `npm run typecheck` + `npm run build` pass.
+
+### Lộ trình tiếp theo
+
+- [ ] Smart object / thay ảnh nguồn cho layer ảnh; skew layer; template gallery, multi-page, brand kit, magic resize, CSV data merge, SVG (**v2.5 Canva-lite**).
+- [ ] Generative fill theo vùng chọn, thay nền, retouch chân dung, clone/heal, batch recipe (**v2.6 AI & Retouch**).
 
 Đề xuất chi tiết v2.2, gồm layer nâng cao và right-click context menu:
 [`docs/V2.2-PROPOSALS.md`](V2.2-PROPOSALS.md).
-
 ## Kiểm thử
 
 Đã pass trên bản deploy prod `1ac13f0f-99f9-4999-90a5-c2a773b291b4`:

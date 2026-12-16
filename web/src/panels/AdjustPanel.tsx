@@ -4,6 +4,10 @@ import EditorCanvas from '../components/EditorCanvas';
 import Filmstrip from '../components/Filmstrip';
 import Histogram from '../components/Histogram';
 import PaletteStrip from '../components/PaletteStrip';
+import {
+  AdjustmentInspector,
+  PresetQuickRow,
+} from '../components/InspectorExtras';
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
 import {
   computeHistogram,
@@ -12,8 +16,19 @@ import {
   type PaletteSwatch,
 } from '../lib/color-analysis';
 import { formatBytes } from '../api';
+import {
+  ADJUSTMENT_LABELS,
+  addUserPreset,
+  defaultAdjustmentParams,
+  parseCubeFile,
+  type AdjustmentKind,
+  type AdjustmentParams,
+  type AdjustmentPreset,
+  type LutParams,
+} from '../lib/adjustments';
+import { isBackground, type OverlayLayer } from '../lib/layers';
 import { usePreview } from '../preview-context';
-import { usePanelStatus } from '../status-context';
+import { usePanelStatus, useStatus } from '../status-context';
 import {
   ClientToolbar,
   toFilmItems,
@@ -32,6 +47,15 @@ interface Adjust {
   highlights: number;
   shadows: number;
   sharpen: number;
+}
+
+type AdjustTab = 'filters' | 'layers';
+
+interface AdjustLayerOverlay extends OverlayLayer {
+  type: 'adjust';
+  adjustment: AdjustmentKind;
+  params: AdjustmentParams;
+  name?: string;
 }
 
 const DEFAULTS: Adjust = {
@@ -248,6 +272,8 @@ function Slider({
 export default function AdjustPanel() {
   const image = useActiveImage({ layerTarget: true });
   const { setPreviewFile } = usePreview();
+  const { notify } = useStatus();
+  const [tab, setTab] = useState<AdjustTab>('filters');
   const [values, setValues] = useState<Adjust>(DEFAULTS);
   const [preset, setPreset] = useState('original');
   const [busy, setBusy] = useState(false);
@@ -256,8 +282,11 @@ export default function AdjustPanel() {
   const [error, setError] = useState<string | null>(null);
   const [applied, setApplied] = useState(false);
   const [histogram, setHistogram] = useState<HistogramData | null>(null);
-  const [baseHistogram, setBaseHistogram] = useState<HistogramData | null>(null);
+  const [baseHistogram, setBaseHistogram] = useState<HistogramData | null>(
+    null
+  );
   const [palette, setPalette] = useState<PaletteSwatch[]>([]);
+  const lutInput = useRef<HTMLInputElement>(null);
   usePanelStatus({
     busy,
     busyMessage: 'Đang chỉnh màu…',
@@ -268,6 +297,167 @@ export default function AdjustPanel() {
   const urlRef = useRef<string | null>(null);
   const token = useRef(0);
   const picker = useFilePicker(image.addFiles);
+
+  const overlays = useMemo(
+    () =>
+      (image.active?.layers ?? []).filter(
+        (layer): layer is OverlayLayer => !isBackground(layer)
+      ),
+    [image.active?.layers]
+  );
+  const adjustLayers = useMemo(
+    () =>
+      overlays.filter(
+        (layer): layer is AdjustLayerOverlay => layer.type === 'adjust'
+      ),
+    [overlays]
+  );
+  const selectedLayer =
+    image.active?.layers.find(
+      (layer) => layer.id === image.active?.activeLayerId
+    ) ?? null;
+  const selectedAdjust =
+    selectedLayer && selectedLayer.type === 'adjust'
+      ? (selectedLayer as AdjustLayerOverlay)
+      : null;
+
+  function addAdjustment(
+    kind: AdjustmentKind,
+    params?: AdjustmentParams,
+    name?: string
+  ) {
+    if (!image.active) return;
+    const current = image.active;
+    const id = crypto.randomUUID();
+    const selectedOverlay = current.layers.find(
+      (layer) => layer.id === current.activeLayerId
+    );
+    const overlay: AdjustLayerOverlay = {
+      id,
+      type: 'adjust',
+      adjustment: kind,
+      params: params ?? defaultAdjustmentParams(kind),
+      name: name ?? ADJUSTMENT_LABELS[kind],
+      x: 0,
+      y: 0,
+      opacity: 1,
+      hidden: false,
+      locked: false,
+      groupId:
+        selectedOverlay && !isBackground(selectedOverlay)
+          ? (selectedOverlay.groupId ?? null)
+          : null,
+    };
+    const next = [...overlays];
+    const index =
+      selectedOverlay && !isBackground(selectedOverlay)
+        ? next.findIndex((layer) => layer.id === selectedOverlay.id)
+        : -1;
+    if (index >= 0) next.splice(index + 1, 0, overlay);
+    else next.push(overlay);
+    image.setLayers(current.key, next);
+    image.setActiveLayerId(current.key, id);
+    setTab('layers');
+    notify(
+      `Đã thêm lớp điều chỉnh ${name ?? ADJUSTMENT_LABELS[kind]}.`,
+      'success'
+    );
+  }
+
+  function patchAdjustment(id: string, patch: Partial<AdjustLayerOverlay>) {
+    if (!image.active) return;
+    image.setLayers(
+      image.active.key,
+      overlays.map((layer) =>
+        layer.id === id ? ({ ...layer, ...patch } as OverlayLayer) : layer
+      )
+    );
+  }
+
+  function applyPresetToAdjustment(preset: AdjustmentPreset) {
+    const params = JSON.parse(
+      JSON.stringify(preset.params)
+    ) as AdjustmentParams;
+    if (selectedAdjust) {
+      patchAdjustment(selectedAdjust.id, {
+        adjustment: preset.adjustment,
+        params,
+        name: preset.name,
+      });
+    } else {
+      addAdjustment(preset.adjustment, params, preset.name);
+    }
+  }
+
+  function addUserPresetFromSelected(name: string) {
+    if (!selectedAdjust) {
+      notify('Chọn một lớp điều chỉnh để lưu preset.', 'info');
+      return;
+    }
+    addUserPreset(
+      name ||
+        selectedAdjust.name ||
+        ADJUSTMENT_LABELS[selectedAdjust.adjustment],
+      selectedAdjust.adjustment,
+      selectedAdjust.params
+    );
+    notify('Đã lưu preset màu.', 'success');
+  }
+
+  async function importLutFile(file: File) {
+    if (file.size > 2 * 1024 * 1024) {
+      notify('File .cube tối đa 2MB.', 'error');
+      return;
+    }
+    try {
+      const text = await file.text();
+      const lut = parseCubeFile(text, file.name);
+      const params: LutParams = lut;
+      if (selectedAdjust && selectedAdjust.adjustment === 'lut') {
+        patchAdjustment(selectedAdjust.id, { params });
+      } else {
+        addAdjustment(
+          'lut',
+          params,
+          file.name.replace(/\.[^.]+$/, '') || 'LUT'
+        );
+      }
+      notify('Đã nhập LUT .cube.', 'success');
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : 'Không đọc được file .cube.',
+        'error'
+      );
+    }
+  }
+
+  useEffect(() => {
+    const onAction = (event: Event) => {
+      const action = String((event as CustomEvent<unknown>).detail ?? '');
+      switch (action) {
+        case 'add-adjustment':
+          setTab('layers');
+          addAdjustment('curves');
+          break;
+        case 'add-adjustment-levels':
+          setTab('layers');
+          addAdjustment('levels');
+          break;
+        case 'add-adjustment-hsl':
+          setTab('layers');
+          addAdjustment('hsl');
+          break;
+        case 'import-lut':
+          setTab('layers');
+          lutInput.current?.click();
+          break;
+        default:
+          break;
+      }
+    };
+    window.addEventListener('it:compose-action', onAction);
+    return () => window.removeEventListener('it:compose-action', onAction);
+  });
 
   function setValue<K extends keyof Adjust>(key: K, next: Adjust[K]) {
     setValues((prev) => ({ ...prev, [key]: next }));
@@ -475,18 +665,20 @@ export default function AdjustPanel() {
     return () => setPreviewFile(null);
   }, [previewFile, setPreviewFile]);
 
+  const activePreviewUrl = tab === 'filters' ? previewUrl : null;
+
   return (
     <EditorShell
       toolbar={<ClientToolbar />}
       canvas={
         <EditorCanvas
-          src={previewUrl ?? image.active?.url ?? null}
+          src={activePreviewUrl ?? image.active?.url ?? null}
           maskSrc={image.backgroundMaskUrl}
           alt={image.active?.file.name ?? ''}
           onDropFiles={image.addFiles}
           onPick={picker.open}
-          processing={busy}
-          showDocumentOverlay={image.targetBackground}
+          processing={busy && tab === 'filters'}
+          showDocumentOverlay={activePreviewUrl ? image.targetBackground : true}
         />
       }
       filmstrip={
@@ -512,134 +704,295 @@ export default function AdjustPanel() {
           <div className="inspector-head">
             <div className="inspector-title">Chỉnh màu &amp; filter</div>
             <div className="inspector-sub">
-              Kéo slider để xem ngay trên ảnh.
+              {tab === 'filters'
+                ? 'Kéo slider để xem ngay trên ảnh.'
+                : 'Thêm và tinh chỉnh lớp điều chỉnh không phá huỷ.'}
             </div>
           </div>
-
-          <div className="inspector-body">
-            {image.active && <Histogram data={histogram} />}
-            {image.active && palette.length > 0 && <PaletteStrip swatches={palette} />}
-
-            <div className="field">
-              <label>Preset</label>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {PRESETS.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`btn btn-sm${preset === item.id ? ' btn-primary' : ' btn-ghost'}`}
-                    onClick={() => {
-                      setValues(item.values);
-                      setPreset(item.id);
-                      setApplied(false);
-                    }}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
+          <div
+            className="seg-tabs"
+            role="tablist"
+            aria-label="Chế độ chỉnh màu"
+            style={{ margin: '0 14px 10px' }}
+          >
             <button
               type="button"
-              className="btn btn-block"
-              onClick={() => void autoEnhance()}
-              disabled={busy || !image.active}
+              role="tab"
+              aria-selected={tab === 'filters'}
+              className={`seg-tab${tab === 'filters' ? ' active' : ''}`}
+              onClick={() => setTab('filters')}
             >
-              Tự động cân bằng
+              Bộ lọc
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'layers'}
+              className={`seg-tab${tab === 'layers' ? ' active' : ''}`}
+              onClick={() => setTab('layers')}
+            >
+              Lớp điều chỉnh
+            </button>
+          </div>
+          <input
+            ref={lutInput}
+            type="file"
+            accept=".cube"
+            className="sr-only"
+            aria-label="Tệp LUT .cube"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void importLutFile(file);
+              e.target.value = '';
+            }}
+          />
 
-            <Slider
-              label="Độ sáng"
-              value={values.brightness}
-              min={0.5}
-              max={1.8}
-              step={0.01}
-              onChange={(v) => setValue('brightness', v)}
-              format={(v) => v.toFixed(2)}
-            />
-            <Slider
-              label="Tương phản"
-              value={values.contrast}
-              min={0.5}
-              max={1.8}
-              step={0.01}
-              onChange={(v) => setValue('contrast', v)}
-              format={(v) => v.toFixed(2)}
-            />
-            <Slider
-              label="Bão hoà"
-              value={values.saturation}
-              min={0}
-              max={2}
-              step={0.01}
-              onChange={(v) => setValue('saturation', v)}
-              format={(v) => v.toFixed(2)}
-            />
-            <Slider
-              label="Nhiệt độ"
-              value={values.temperature}
-              min={-100}
-              max={100}
-              step={1}
-              onChange={(v) => setValue('temperature', v)}
-            />
-            <Slider
-              label="Tint"
-              value={values.tint}
-              min={-100}
-              max={100}
-              step={1}
-              onChange={(v) => setValue('tint', v)}
-            />
-            <Slider
-              label="Vùng sáng"
-              value={values.highlights}
-              min={-100}
-              max={100}
-              step={1}
-              onChange={(v) => setValue('highlights', v)}
-            />
-            <Slider
-              label="Vùng tối"
-              value={values.shadows}
-              min={-100}
-              max={100}
-              step={1}
-              onChange={(v) => setValue('shadows', v)}
-            />
-            <Slider
-              label="Làm nét"
-              value={values.sharpen}
-              min={0}
-              max={5}
-              step={0.1}
-              onChange={(v) => setValue('sharpen', v)}
-              format={(v) => v.toFixed(1)}
-            />
+          <div className="inspector-body">
+            {tab === 'filters' ? (
+              <>
+                {image.active && <Histogram data={histogram} />}
+                {image.active && palette.length > 0 && (
+                  <PaletteStrip swatches={palette} />
+                )}
+                {applied && (
+                  <div className="hint">
+                    Đã áp dụng. Ảnh có thể đi tiếp sang tool khác.
+                  </div>
+                )}
+
+                <div className="field">
+                  <label>Preset</label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {PRESETS.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`btn btn-sm${preset === item.id ? ' btn-primary' : ' btn-ghost'}`}
+                        onClick={() => {
+                          setValues(item.values);
+                          setPreset(item.id);
+                          setApplied(false);
+                        }}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="btn btn-block"
+                  onClick={() => void autoEnhance()}
+                  disabled={busy || !image.active}
+                >
+                  Tự động cân bằng
+                </button>
+
+                <Slider
+                  label="Độ sáng"
+                  value={values.brightness}
+                  min={0.5}
+                  max={1.8}
+                  step={0.01}
+                  onChange={(v) => setValue('brightness', v)}
+                  format={(v) => v.toFixed(2)}
+                />
+                <Slider
+                  label="Tương phản"
+                  value={values.contrast}
+                  min={0.5}
+                  max={1.8}
+                  step={0.01}
+                  onChange={(v) => setValue('contrast', v)}
+                  format={(v) => v.toFixed(2)}
+                />
+                <Slider
+                  label="Bão hoà"
+                  value={values.saturation}
+                  min={0}
+                  max={2}
+                  step={0.01}
+                  onChange={(v) => setValue('saturation', v)}
+                  format={(v) => v.toFixed(2)}
+                />
+                <Slider
+                  label="Nhiệt độ"
+                  value={values.temperature}
+                  min={-100}
+                  max={100}
+                  step={1}
+                  onChange={(v) => setValue('temperature', v)}
+                />
+                <Slider
+                  label="Tint"
+                  value={values.tint}
+                  min={-100}
+                  max={100}
+                  step={1}
+                  onChange={(v) => setValue('tint', v)}
+                />
+                <Slider
+                  label="Vùng sáng"
+                  value={values.highlights}
+                  min={-100}
+                  max={100}
+                  step={1}
+                  onChange={(v) => setValue('highlights', v)}
+                />
+                <Slider
+                  label="Vùng tối"
+                  value={values.shadows}
+                  min={-100}
+                  max={100}
+                  step={1}
+                  onChange={(v) => setValue('shadows', v)}
+                />
+                <Slider
+                  label="Làm nét"
+                  value={values.sharpen}
+                  min={0}
+                  max={5}
+                  step={0.1}
+                  onChange={(v) => setValue('sharpen', v)}
+                  format={(v) => v.toFixed(1)}
+                />
+              </>
+            ) : (
+              <>
+                <div className="section-card">
+                  <div className="field-head">
+                    <label>Thêm lớp điều chỉnh</label>
+                  </div>
+                  <div className="adj-add-row">
+                    {(['curves', 'levels', 'hsl'] as AdjustmentKind[]).map(
+                      (kind) => (
+                        <button
+                          key={kind}
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => addAdjustment(kind)}
+                          disabled={!image.active}
+                          title={`Thêm lớp điều chỉnh ${ADJUSTMENT_LABELS[kind]}`}
+                        >
+                          {ADJUSTMENT_LABELS[kind]}
+                        </button>
+                      )
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => lutInput.current?.click()}
+                      disabled={!image.active}
+                      title="Nhập LUT 3D .cube"
+                    >
+                      LUT .cube
+                    </button>
+                  </div>
+                  <PresetQuickRow
+                    onApply={applyPresetToAdjustment}
+                    onSave={addUserPresetFromSelected}
+                    currentName={
+                      selectedAdjust ? String(selectedAdjust.name ?? '') : ''
+                    }
+                  />
+                  <div className="hint">
+                    Lớp điều chỉnh không phá huỷ: áp lên các layer bên dưới
+                    (trong cùng nhóm); thêm mask để giới hạn vùng.
+                  </div>
+                </div>
+
+                {adjustLayers.length > 0 && (
+                  <div className="section-card">
+                    <div className="field-head">
+                      <label>Lớp điều chỉnh trong ảnh</label>
+                    </div>
+                    <div className="preset-row">
+                      {adjustLayers.map((layer) => (
+                        <button
+                          key={layer.id}
+                          type="button"
+                          className={`btn btn-sm${
+                            selectedAdjust?.id === layer.id
+                              ? ' btn-primary'
+                              : ' btn-ghost'
+                          }`}
+                          onClick={() =>
+                            image.active &&
+                            image.setActiveLayerId(image.active.key, layer.id)
+                          }
+                        >
+                          {layer.name ?? ADJUSTMENT_LABELS[layer.adjustment]}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="hint">
+                      Chọn lớp điều chỉnh trong danh sách hoặc trong bảng Layer
+                      bên dưới để sửa thông số.
+                    </div>
+                  </div>
+                )}
+
+                {selectedAdjust ? (
+                  <div className="section-card">
+                    <div className="field-head">
+                      <label>
+                        Điều chỉnh —{' '}
+                        {selectedAdjust.name ??
+                          ADJUSTMENT_LABELS[selectedAdjust.adjustment]}
+                      </label>
+                    </div>
+                    <AdjustmentInspector
+                      adjustment={selectedAdjust.adjustment}
+                      params={selectedAdjust.params}
+                      onPatch={(patch) =>
+                        patchAdjustment(selectedAdjust.id, patch)
+                      }
+                      onImportLut={() => lutInput.current?.click()}
+                    />
+                    <div className="hint">
+                      Adjustment không phá huỷ: áp lên các layer phía dưới. Thêm
+                      mask để giới hạn vùng ảnh hưởng.
+                    </div>
+                  </div>
+                ) : (
+                  <div className="section-card">
+                    <div className="hint">
+                      {image.active
+                        ? 'Chọn một lớp điều chỉnh để sửa thông số, hoặc thêm lớp mới ở trên.'
+                        : 'Mở một ảnh để thêm lớp điều chỉnh.'}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </div>
 
           <div className="inspector-actions">
-            <button
-              type="button"
-              className="btn btn-primary btn-block"
-              onClick={() => void apply()}
-              disabled={busy || !image.active || isDefault}
-            >
-              {busy ? 'Đang xử lý…' : 'Chỉnh màu'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-block"
-              onClick={() => {
-                setValues(DEFAULTS);
-                setPreset('original');
-                setApplied(false);
-              }}
-              disabled={busy}
-            >
-              Đặt lại
-            </button>
+            {tab === 'filters' ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-block"
+                  onClick={() => void apply()}
+                  disabled={busy || !image.active || isDefault}
+                >
+                  {busy ? 'Đang xử lý…' : 'Chỉnh màu'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-block"
+                  onClick={() => {
+                    setValues(DEFAULTS);
+                    setPreset('original');
+                    setApplied(false);
+                  }}
+                  disabled={busy}
+                >
+                  Đặt lại
+                </button>
+              </>
+            ) : null}
             {picker.input}
           </div>
         </>

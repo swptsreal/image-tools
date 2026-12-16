@@ -57,6 +57,7 @@ await page.getByRole("menuitem", { name: /Thêm vào layer/i }).click();
 await page.waitForTimeout(800);
 
 // Thêm thêm 2 bước history chữ để tạo nhiều snapshot cùng trỏ tới cùng 1 ảnh.
+await page.getByRole("tab", { name: "Thêm" }).click();
 await page.getByRole("button", { name: /Thêm chữ/i }).click();
 await page.waitForTimeout(800);
 await page.getByRole("button", { name: /Thêm chữ/i }).click();

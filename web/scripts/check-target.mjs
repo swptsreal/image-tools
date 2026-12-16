@@ -46,8 +46,10 @@ await page.locator('.inspector-actions input[type="file"]').last().setInputFiles
   buffer: Buffer.from(dataUrl.split(",")[1], "base64"),
 });
 await page.waitForTimeout(1200);
+await page.getByRole("tab", { name: "Thêm" }).click();
 await page.getByRole("button", { name: /Thêm chữ/i }).click();
 await page.waitForTimeout(300);
+await page.getByRole("tab", { name: "Lớp" }).click();
 await page.locator("#ov-text").fill("TARGET");
 await page.waitForTimeout(800);
 

@@ -4,7 +4,10 @@ import { Maximize2, Minus, Plus } from "lucide-react";
 import { getCachedImage, loadImage } from "../lib/image-cache";
 import { useShortcuts } from "../shortcuts-context";
 import { useFiles } from "../files";
+import type { GuideLine } from "../lib/layers";
 import DocumentOverlay from "./DocumentOverlay";
+
+const RULER = 18;
 
 interface Props {
   src: string | null;
@@ -25,6 +28,11 @@ interface Props {
   children?: ReactNode;
   /** Tắt lớp vẽ layer toàn cục khi preview đã là bản tổng hợp. */
   showDocumentOverlay?: boolean;
+  /** UI nổi phía trên canvas (thanh vùng chọn...). */
+  floating?: ReactNode;
+  /** Hiện thước px trên/trái; kéo từ thước để tạo guide. */
+  rulers?: boolean;
+  onAddGuide?: (axis: "x" | "y", pos: number) => void;
 }
 
 const MIN_SCALE = 0.05;
@@ -47,6 +55,9 @@ export default function EditorCanvas({
   onImageSize,
   children,
   showDocumentOverlay = true,
+  floating,
+  rulers = false,
+  onAddGuide,
 }: Props) {
   const shellRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -78,6 +89,10 @@ export default function EditorCanvas({
   // khi mở tool mới nhưng danh sách ảnh đã có sẵn.
   const [hasImage, setHasImage] = useState(Boolean(src));
   const autoFit = useRef(true);
+  const [shellSize, setShellSize] = useState({ w: 0, h: 0 });
+  const [guideGhost, setGuideGhost] = useState<{ axis: "x" | "y"; pos: number } | null>(null);
+  const rulerTopRef = useRef<HTMLCanvasElement>(null);
+  const rulerLeftRef = useRef<HTMLCanvasElement>(null);
 
   const fitWith = useCallback((size: { w: number; h: number } | null) => {
     const shell = shellRef.current;
@@ -189,12 +204,128 @@ export default function EditorCanvas({
   useEffect(() => {
     const shell = shellRef.current;
     if (!shell) return;
+    const sync = () => setShellSize({ w: shell.clientWidth, h: shell.clientHeight });
+    sync();
     const observer = new ResizeObserver(() => {
+      sync();
       if (autoFit.current) fitWith(natural);
     });
     observer.observe(shell);
     return () => observer.disconnect();
   }, [fitWith, natural]);
+
+  // Thước px trên/trái: vẽ tick theo zoom/pan.
+  useEffect(() => {
+    if (!rulers || !natural || shellSize.w === 0 || shellSize.h === 0) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const drawRuler = (
+      canvas: HTMLCanvasElement | null,
+      length: number,
+      thickness: number,
+      vertical: boolean,
+    ) => {
+      if (!canvas || length <= 0) return;
+      canvas.width = Math.round((vertical ? thickness : length) * dpr);
+      canvas.height = Math.round((vertical ? length : thickness) * dpr);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = "#0f1219";
+      ctx.fillRect(0, 0, vertical ? thickness : length, vertical ? length : thickness);
+      ctx.strokeStyle = "rgba(255,255,255,0.14)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (vertical) {
+        ctx.moveTo(thickness - 0.5, 0);
+        ctx.lineTo(thickness - 0.5, length);
+      } else {
+        ctx.moveTo(0, thickness - 0.5);
+        ctx.lineTo(length, thickness - 0.5);
+      }
+      ctx.stroke();
+      const origin = vertical
+        ? shellSize.h / 2 + pos.y - (natural.h * scale) / 2
+        : shellSize.w / 2 + pos.x - (natural.w * scale) / 2;
+      const docSize = vertical ? natural.h : natural.w;
+      const raw = 72 / scale;
+      const mag = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1e-6))));
+      const norm = raw / mag;
+      const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag;
+      const minor = step / 5;
+      ctx.fillStyle = "#7b8496";
+      ctx.strokeStyle = "rgba(255,255,255,0.32)";
+      ctx.font = "9px ui-monospace, SFMono-Regular, Consolas, monospace";
+      ctx.textBaseline = "top";
+      const first = Math.max(0, Math.floor(-origin / scale / minor) * minor);
+      ctx.beginPath();
+      for (let value = first; value <= docSize; value += minor) {
+        const screen = origin + value * scale;
+        if (screen < 0 || screen > length) continue;
+        const major = Math.abs(value / step - Math.round(value / step)) < 1e-4;
+        const tick = major ? 11 : 5;
+        const p = Math.round(screen) + 0.5;
+        if (vertical) {
+          ctx.moveTo(thickness - tick, p);
+          ctx.lineTo(thickness, p);
+        } else {
+          ctx.moveTo(p, thickness - tick);
+          ctx.lineTo(p, thickness);
+        }
+        if (major) {
+          ctx.save();
+          if (vertical) {
+            ctx.translate(2, screen + 2);
+            ctx.rotate(-Math.PI / 2);
+            ctx.fillText(String(Math.round(value)), 0, 0);
+          } else {
+            ctx.fillText(String(Math.round(value)), screen + 2, 1);
+          }
+          ctx.restore();
+        }
+      }
+      ctx.stroke();
+    };
+    drawRuler(rulerTopRef.current, shellSize.w, RULER, false);
+    drawRuler(rulerLeftRef.current, shellSize.h, RULER, true);
+  }, [rulers, natural, scale, pos, shellSize]);
+
+  function startGuideDrag(axis: "x" | "y", event: React.PointerEvent<HTMLCanvasElement>) {
+    if (!natural || !onAddGuide) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const shell = shellRef.current;
+    if (!shell) return;
+    const rect = shell.getBoundingClientRect();
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    const move = (ev: PointerEvent) => {
+      if (axis === "y") {
+        setGuideGhost({ axis, pos: ev.clientY - rect.top });
+      } else {
+        setGuideGhost({ axis, pos: ev.clientX - rect.left });
+      }
+    };
+    const finish = (ev: PointerEvent) => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", finish);
+      target.removeEventListener("pointercancel", finish);
+      setGuideGhost(null);
+      const frameX =
+        rect.left + rect.width / 2 + pos.x - (natural.w * scale) / 2;
+      const frameY =
+        rect.top + rect.height / 2 + pos.y - (natural.h * scale) / 2;
+      if (axis === "y") {
+        const doc = (ev.clientY - frameY) / scale;
+        if (doc >= 0 && doc <= natural.h) onAddGuide("y", doc);
+      } else {
+        const doc = (ev.clientX - frameX) / scale;
+        if (doc >= 0 && doc <= natural.w) onAddGuide("x", doc);
+      }
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", finish);
+    target.addEventListener("pointercancel", finish);
+  }
 
   const zoomBy = useCallback((factor: number) => {
     autoFit.current = false;
@@ -225,7 +356,7 @@ export default function EditorCanvas({
 
   return (
     <div
-      className={`canvas-shell${over ? " over" : ""}${hasImage ? "" : " empty"}`}
+      className={`canvas-shell${over ? " over" : ""}${hasImage ? "" : " empty"}${rulers && hasImage ? " has-rulers" : ""}`}
       ref={shellRef}
       onPointerDownCapture={(e) => {
         if (!e.nativeEvent.isTrusted || !hasImage) return;
@@ -442,6 +573,46 @@ export default function EditorCanvas({
           <Maximize2 size={13} />
         </button>
       </div>
+
+      {rulers && hasImage && natural && (
+        <>
+          <canvas
+            ref={rulerTopRef}
+            className="ruler ruler-top"
+            style={{ height: RULER }}
+            aria-label="Thước ngang — kéo xuống để tạo guide"
+            onPointerDown={(e) => startGuideDrag("y", e)}
+          />
+          <canvas
+            ref={rulerLeftRef}
+            className="ruler ruler-left"
+            style={{ width: RULER }}
+            aria-label="Thước dọc — kéo sang phải để tạo guide"
+            onPointerDown={(e) => startGuideDrag("x", e)}
+          />
+        </>
+      )}
+      {guideGhost && (
+        <div
+          className={`guide-ghost${guideGhost.axis === "x" ? " vertical" : " horizontal"}`}
+          style={
+            guideGhost.axis === "x"
+              ? { left: guideGhost.pos }
+              : { top: guideGhost.pos }
+          }
+        />
+      )}
+      {floating && (
+        <div
+          className="canvas-floating"
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.stopPropagation()}
+        >
+          {floating}
+        </div>
+      )}
     </div>
   );
 }

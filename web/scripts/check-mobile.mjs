@@ -157,6 +157,86 @@ try {
   );
   log("Mobile: chạm nền đóng sheet", closedVisibility === "hidden", `visibility=${closedVisibility}`);
 
+  // v2.4: vùng chọn + tô màu + adjustment + layer style trên mobile.
+  const mobileCanvasBox = await page.locator(".canvas-layer").first().boundingBox();
+  await page.locator('button[aria-label="Chọn chữ nhật"]').click();
+  await page.waitForTimeout(200);
+  await page.mouse.move(mobileCanvasBox.x + mobileCanvasBox.width * 0.2, mobileCanvasBox.y + mobileCanvasBox.height * 0.3);
+  await page.mouse.down();
+  await page.mouse.move(mobileCanvasBox.x + mobileCanvasBox.width * 0.5, mobileCanvasBox.y + mobileCanvasBox.height * 0.55, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(350);
+  const barInfo = await page.evaluate(() => {
+    const bar = document.querySelector(".selection-bar");
+    if (!bar) return null;
+    const rect = bar.getBoundingClientRect();
+    const buttons = [...bar.querySelectorAll("button")].map((button) => button.getBoundingClientRect().height);
+    return {
+      visible: rect.width > 0 && rect.height > 0,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      minBtn: buttons.length ? Math.round(Math.min(...buttons)) : 0,
+      buttons: buttons.length,
+      top: Math.round(rect.top),
+    };
+  });
+  await page.getByRole("button", { name: /^Tô màu vùng chọn$/ }).click();
+  await page.waitForTimeout(450);
+  const rowsAfterFill = await page.locator(".layers-panel .layer-row").count();
+  await page.locator(".inspector-fab").click();
+  await page.waitForTimeout(350);
+  const v24SheetTabs = await page.locator(".edit-tabs .seg-tab").allTextContents();
+  await page.getByRole("tab", { name: "Hiệu ứng" }).click();
+  await page.waitForTimeout(250);
+  const v24Sheet = await page.evaluate(() => ({
+    visible: getComputedStyle(document.querySelector(".editor .inspector")).visibility === "visible",
+    styleToggles: document.querySelectorAll(".style-toggle").length,
+    editAdjustButtons: [...document.querySelectorAll(".adj-add-row button")].map((el) => el.textContent?.trim() ?? ""),
+    overflow: document.documentElement.scrollWidth - window.innerWidth,
+  }));
+  await page.locator(".inspector-close").click();
+  await page.waitForTimeout(300);
+  await page.locator('.quick-tool[title="Chỉnh màu & filter"]').click();
+  await page.waitForSelector(".seg-tabs", { state: "attached" });
+  await page.locator(".inspector-fab").click();
+  await page.waitForTimeout(350);
+  await page.getByRole("tab", { name: "Lớp điều chỉnh" }).click();
+  await page.waitForTimeout(250);
+  const adjustSheet = await page.evaluate(() => ({
+    visible: getComputedStyle(document.querySelector(".editor .inspector")).visibility === "visible",
+    adjButtons: document.querySelectorAll(".adj-add-row button").length,
+    overflow: document.documentElement.scrollWidth - window.innerWidth,
+    tabs: document.querySelectorAll(".seg-tabs .seg-tab").length,
+  }));
+  await page.locator(".adj-add-row button", { hasText: "HSL" }).click();
+  await page.waitForTimeout(450);
+  const mobileLayers = await page.locator(".layers-panel .layer-row .layer-name").allTextContents();
+  await page.locator(".inspector-close").click();
+  await page.waitForTimeout(300);
+  await page.locator('.rail-btn[aria-label="Edit"]').click();
+  await page.waitForTimeout(350);
+  log(
+    "Mobile: vùng chọn + tô (Edit) + công cụ Chỉnh màu 2 tab (Lớp điều chỉnh HSL)",
+    Boolean(
+      barInfo &&
+        barInfo.visible &&
+        barInfo.buttons >= 5 &&
+        barInfo.minBtn >= 30 &&
+        barInfo.overflow <= 0 &&
+        rowsAfterFill >= 2 &&
+        v24Sheet.visible &&
+        v24Sheet.styleToggles > 0 &&
+        v24SheetTabs.join("|") === "Vẽ|Thêm|Lớp|Hiệu ứng" &&
+        !v24Sheet.editAdjustButtons.some((label) => /Curves|Levels|HSL|LUT/.test(label)) &&
+        v24Sheet.overflow <= 0 &&
+        adjustSheet.visible &&
+        adjustSheet.tabs === 2 &&
+        adjustSheet.adjButtons >= 4 &&
+        adjustSheet.overflow <= 0 &&
+        mobileLayers.some((name) => /HSL/.test(name)),
+    ),
+    `bar=${JSON.stringify(barInfo)} rows=${rowsAfterFill} editTabs=${v24SheetTabs.join("|")} editSheet=${JSON.stringify(v24Sheet)} adjustSheet=${JSON.stringify(adjustSheet)} layers=${mobileLayers.join(",")}`,
+  );
+
   // Vẽ bằng cảm ứng.
   await page.locator('button[aria-label="Vẽ tay"]').click();
   await page.waitForTimeout(250);
