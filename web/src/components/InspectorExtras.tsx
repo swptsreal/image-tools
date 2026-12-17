@@ -143,6 +143,44 @@ export function CurveEditor({
   );
 }
 
+function AdjRange({
+  label,
+  ariaLabel,
+  value,
+  min,
+  max,
+  step = 1,
+  display,
+  onChange,
+}: {
+  label: string;
+  ariaLabel: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  display?: string;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div className="field adj-field">
+      <div className="adj-field-head">
+        <label>{label}</label>
+        <span className="adj-value">{display ?? String(value)}</span>
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        aria-label={ariaLabel}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+    </div>
+  );
+}
+
 export interface AdjustmentInspectorProps {
   adjustment: AdjustmentKind;
   params: AdjustmentParams;
@@ -157,11 +195,15 @@ export function AdjustmentInspector({
   onPatch,
   onImportLut,
 }: AdjustmentInspectorProps) {
+  const levels = params as LevelsParams;
+  const hsl = params as HslParams;
+  const lut = params as LutParams;
   return (
-    <>
-      <div className="field">
-        <label>Loại điều chỉnh</label>
+    <div className="adj-controls">
+      <div className="field adj-type-field">
+        <label htmlFor="adj-type-select">Loại</label>
         <select
+          id="adj-type-select"
           className="select"
           value={adjustment}
           aria-label="Loại adjustment"
@@ -179,8 +221,8 @@ export function AdjustmentInspector({
       </div>
 
       {adjustment === "curves" && (
-        <div className="field">
-          <label>Đường cong (kéo các điểm)</label>
+        <div className="field adj-curve-field">
+          <label>Đường cong</label>
           <CurveEditor
             points={(params as CurvesParams).points ?? []}
             onChange={(points) => onPatch({ params: { points } })}
@@ -189,184 +231,99 @@ export function AdjustmentInspector({
       )}
 
       {adjustment === "levels" && (
-        <>
-          <div className="field">
-            <label>
-              Điểm đen vào — {(params as LevelsParams).inBlack ?? 0}
-            </label>
-            <input
-              type="range"
-              min={0}
-              max={250}
-              aria-label="Levels điểm đen vào"
-              value={(params as LevelsParams).inBlack ?? 0}
-              onChange={(e) =>
-                onPatch({
-                  params: {
-                    ...(params as LevelsParams),
-                    inBlack: Number(e.target.value),
-                  },
-                })
-              }
-            />
-          </div>
-          <div className="field">
-            <label>
-              Điểm trắng vào — {(params as LevelsParams).inWhite ?? 255}
-            </label>
-            <input
-              type="range"
-              min={5}
-              max={255}
-              aria-label="Levels điểm trắng vào"
-              value={(params as LevelsParams).inWhite ?? 255}
-              onChange={(e) =>
-                onPatch({
-                  params: {
-                    ...(params as LevelsParams),
-                    inWhite: Number(e.target.value),
-                  },
-                })
-              }
-            />
-          </div>
-          <div className="field">
-            <label>Gamma — {((params as LevelsParams).gamma ?? 1).toFixed(2)}</label>
-            <input
-              type="range"
-              min={0.2}
-              max={3}
-              step={0.05}
-              aria-label="Levels gamma"
-              value={(params as LevelsParams).gamma ?? 1}
-              onChange={(e) =>
-                onPatch({
-                  params: {
-                    ...(params as LevelsParams),
-                    gamma: Number(e.target.value),
-                  },
-                })
-              }
-            />
-          </div>
-          <div className="field">
-            <label>
-              Điểm đen ra — {(params as LevelsParams).outBlack ?? 0}
-            </label>
-            <input
-              type="range"
-              min={0}
-              max={255}
-              aria-label="Levels điểm đen ra"
-              value={(params as LevelsParams).outBlack ?? 0}
-              onChange={(e) =>
-                onPatch({
-                  params: {
-                    ...(params as LevelsParams),
-                    outBlack: Number(e.target.value),
-                  },
-                })
-              }
-            />
-          </div>
-          <div className="field">
-            <label>
-              Điểm trắng ra — {(params as LevelsParams).outWhite ?? 255}
-            </label>
-            <input
-              type="range"
-              min={0}
-              max={255}
-              aria-label="Levels điểm trắng ra"
-              value={(params as LevelsParams).outWhite ?? 255}
-              onChange={(e) =>
-                onPatch({
-                  params: {
-                    ...(params as LevelsParams),
-                    outWhite: Number(e.target.value),
-                  },
-                })
-              }
-            />
-          </div>
-        </>
+        <div className="adj-slider-list">
+          <AdjRange
+            label="Đen vào"
+            ariaLabel="Levels điểm đen vào"
+            value={levels.inBlack ?? 0}
+            min={0}
+            max={250}
+            onChange={(value) => onPatch({ params: { ...levels, inBlack: value } })}
+          />
+          <AdjRange
+            label="Trắng vào"
+            ariaLabel="Levels điểm trắng vào"
+            value={levels.inWhite ?? 255}
+            min={5}
+            max={255}
+            onChange={(value) => onPatch({ params: { ...levels, inWhite: value } })}
+          />
+          <AdjRange
+            label="Gamma"
+            ariaLabel="Levels gamma"
+            value={levels.gamma ?? 1}
+            min={0.2}
+            max={3}
+            step={0.05}
+            display={(levels.gamma ?? 1).toFixed(2)}
+            onChange={(value) => onPatch({ params: { ...levels, gamma: value } })}
+          />
+          <AdjRange
+            label="Đen ra"
+            ariaLabel="Levels điểm đen ra"
+            value={levels.outBlack ?? 0}
+            min={0}
+            max={255}
+            onChange={(value) => onPatch({ params: { ...levels, outBlack: value } })}
+          />
+          <AdjRange
+            label="Trắng ra"
+            ariaLabel="Levels điểm trắng ra"
+            value={levels.outWhite ?? 255}
+            min={0}
+            max={255}
+            onChange={(value) => onPatch({ params: { ...levels, outWhite: value } })}
+          />
+        </div>
       )}
 
       {adjustment === "hsl" && (
-        <>
-          <div className="field">
-            <label>Hue — {(params as HslParams).hue ?? 0}°</label>
-            <input
-              type="range"
-              min={-180}
-              max={180}
-              aria-label="Hue"
-              value={(params as HslParams).hue ?? 0}
-              onChange={(e) =>
-                onPatch({
-                  params: { ...(params as HslParams), hue: Number(e.target.value) },
-                })
-              }
-            />
-          </div>
-          <div className="field">
-            <label>Độ bão hoà — {(params as HslParams).saturation ?? 0}%</label>
-            <input
-              type="range"
-              min={-100}
-              max={100}
-              aria-label="Độ bão hoà"
-              value={(params as HslParams).saturation ?? 0}
-              onChange={(e) =>
-                onPatch({
-                  params: {
-                    ...(params as HslParams),
-                    saturation: Number(e.target.value),
-                  },
-                })
-              }
-            />
-          </div>
-          <div className="field">
-            <label>Độ sáng — {(params as HslParams).lightness ?? 0}%</label>
-            <input
-              type="range"
-              min={-100}
-              max={100}
-              aria-label="Độ sáng"
-              value={(params as HslParams).lightness ?? 0}
-              onChange={(e) =>
-                onPatch({
-                  params: {
-                    ...(params as HslParams),
-                    lightness: Number(e.target.value),
-                  },
-                })
-              }
-            />
-          </div>
-        </>
+        <div className="adj-slider-list">
+          <AdjRange
+            label="Hue"
+            ariaLabel="Hue"
+            value={hsl.hue ?? 0}
+            min={-180}
+            max={180}
+            display={`${hsl.hue ?? 0}°`}
+            onChange={(value) => onPatch({ params: { ...hsl, hue: value } })}
+          />
+          <AdjRange
+            label="Độ bão hoà"
+            ariaLabel="Độ bão hoà"
+            value={hsl.saturation ?? 0}
+            min={-100}
+            max={100}
+            display={`${hsl.saturation ?? 0}%`}
+            onChange={(value) => onPatch({ params: { ...hsl, saturation: value } })}
+          />
+          <AdjRange
+            label="Độ sáng"
+            ariaLabel="Độ sáng"
+            value={hsl.lightness ?? 0}
+            min={-100}
+            max={100}
+            display={`${hsl.lightness ?? 0}%`}
+            onChange={(value) => onPatch({ params: { ...hsl, lightness: value } })}
+          />
+        </div>
       )}
 
       {adjustment === "lut" && (
-        <div className="field">
-          <label>LUT 3D</label>
-          <div className="hint">
-            {(params as LutParams).size
-              ? `${(params as LutParams).name || "LUT"} · ${(params as LutParams).size}³`
-              : "Chưa nhập file .cube"}
+        <div className="field adj-lut-field">
+          <div className="adj-lut-name">
+            {lut.size ? `${lut.name || "LUT"} · ${lut.size}³` : "Chưa nhập LUT"}
           </div>
           <button type="button" className="btn btn-sm" onClick={onImportLut}>
-            <Upload size={13} aria-hidden="true" />{" "}
-            {(params as LutParams).size ? "Đổi file .cube" : "Nhập file .cube"}
+            <Upload size={13} aria-hidden="true" /> {lut.size ? "Đổi file .cube" : "Nhập file .cube"}
           </button>
         </div>
       )}
-    </>
+    </div>
   );
 }
 
-/** Hàng nút preset nhanh + lưu preset (dùng ở panel điều chỉnh). */
+/** Chọn preset màu (built-in + người dùng) và lưu preset mới. */
 export function PresetQuickRow({
   onApply,
   onSave,
@@ -378,30 +335,53 @@ export function PresetQuickRow({
 }) {
   const [name, setName] = useState(currentName);
   const [version, setVersion] = useState(0);
+  const [selectedId, setSelectedId] = useState("");
   useEffect(() => {
     setName(currentName);
   }, [currentName]);
   const userPresets = loadUserPresets();
   void version;
+  const selectedUser = userPresets.find((preset) => preset.id === selectedId) ?? null;
+
+  function applyById(id: string) {
+    setSelectedId(id);
+    if (!id) return;
+    const preset = [...BUILTIN_PRESETS, ...userPresets].find((item) => item.id === id);
+    if (preset) onApply(preset);
+  }
+
   return (
-    <div className="field">
-      <label>Preset nhanh</label>
-      <div className="preset-row">
-        {BUILTIN_PRESETS.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            className="btn btn-sm btn-ghost"
-            onClick={() => onApply(preset)}
-          >
-            {preset.name}
-          </button>
-        ))}
-      </div>
+    <div className="field preset-select-field">
+      <label htmlFor="adj-preset-select">Preset</label>
+      <select
+        id="adj-preset-select"
+        className="select"
+        aria-label="Chọn preset"
+        value={selectedId}
+        onChange={(e) => applyById(e.target.value)}
+      >
+        <option value="">Chọn preset…</option>
+        <optgroup label="Có sẵn">
+          {BUILTIN_PRESETS.map((preset) => (
+            <option key={preset.id} value={preset.id}>
+              {preset.name}
+            </option>
+          ))}
+        </optgroup>
+        {userPresets.length > 0 && (
+          <optgroup label="Của tôi">
+            {userPresets.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {preset.name}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
       <div className="measure-row">
         <input
           className="input"
-          placeholder="Tên preset…"
+          placeholder="Tên preset mới…"
           value={name}
           onChange={(e) => setName(e.target.value)}
           aria-label="Tên preset màu"
@@ -416,28 +396,22 @@ export function PresetQuickRow({
         >
           <Save size={13} aria-hidden="true" /> Lưu
         </button>
+        {selectedUser && (
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            aria-label={`Xoá preset ${selectedUser.name}`}
+            title="Xoá preset"
+            onClick={() => {
+              removeUserPreset(selectedUser.id);
+              setVersion((v) => v + 1);
+              setSelectedId("");
+            }}
+          >
+            <Trash2 size={13} aria-hidden="true" />
+          </button>
+        )}
       </div>
-      {userPresets.length > 0 && (
-        <div className="preset-row">
-          {userPresets.map((preset) => (
-            <span key={preset.id} className="preset-chip">
-              <button type="button" onClick={() => onApply(preset)}>
-                {preset.name}
-              </button>
-              <button
-                type="button"
-                aria-label={`Xoá preset ${preset.name}`}
-                onClick={() => {
-                  removeUserPreset(preset.id);
-                  setVersion((v) => v + 1);
-                }}
-              >
-                <Trash2 size={11} aria-hidden="true" />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

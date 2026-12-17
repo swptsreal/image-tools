@@ -56,6 +56,25 @@ import {
 import { docSize, fitImageFile, summarizeDoc, targetImageFile, targetKind } from "./context";
 import { chooseImageModel, generateImage, imageCost } from "./providers/gemini";
 import {
+  BUILTIN_TEMPLATES,
+  listAllTemplates,
+  materializeTemplatePages,
+  normalizeSearch,
+} from "../lib/templates";
+import { listFonts } from "../lib/fonts";
+import {
+  addBrandColor,
+  addBrandFont,
+  addBrandLogo,
+  brandLogoUrl,
+} from "../lib/brand-kit";
+import { loadBrandKit, listUserTemplates, normalizeHex, saveBrandKit } from "../lib/library";
+import { createBlankPageSeed, validatePageSize, type DocPage } from "../lib/pages";
+import { magicResizePage, magicResizePages } from "../lib/magic-resize";
+import { parseCsv } from "../lib/csv";
+import { collectPlaceholders, mergeCsvPages } from "../lib/data-merge";
+import { svgToImageLayer } from "../lib/svg-import";
+import {
   AGENT_MAX_IMAGES,
   AGENT_MAX_SERVER_TOOLS,
   AGENT_TEXT_LIMIT,
@@ -75,6 +94,13 @@ type FilesApi = Pick<
   | "setMask"
   | "beginBatch"
   | "endBatch"
+  | "addDesignDocument"
+  | "addPage"
+  | "deletePage"
+  | "setActivePage"
+  | "renamePage"
+  | "reorderPage"
+  | "replacePages"
 >;
 
 export interface ToolContext {
@@ -629,6 +655,170 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
       required: ["prompt"],
     },
   },
+  {
+    name: "list_templates",
+    description: "Liệt kê mẫu thiết kế có sẵn (built-in + Của tôi), lọc theo query/danh mục.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        query: { type: "STRING", description: "Từ khoá tìm kiếm (không dấu cũng được)" },
+        category: { type: "STRING", description: "Danh mục mẫu" },
+      },
+    },
+  },
+  {
+    name: "create_from_template",
+    description: "Tạo thiết kế mới từ mẫu (templateId lấy từ list_templates), có thể chỉ định kích thước.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        templateId: { type: "STRING" },
+        width: { type: "NUMBER" },
+        height: { type: "NUMBER" },
+      },
+      required: ["templateId"],
+    },
+  },
+  {
+    name: "create_blank_design",
+    description: "Tạo thiết kế trống mới với kích thước/ nền cho trước (client-side, không cần ảnh).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        width: { type: "NUMBER" },
+        height: { type: "NUMBER" },
+        background: { type: "STRING", description: "white | transparent | #hex" },
+        name: { type: "STRING" },
+      },
+      required: ["width", "height"],
+    },
+  },
+  {
+    name: "add_page",
+    description: "Thêm trang trống hoặc nhân bản một trang có sẵn (duplicateOfIndex).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        duplicateOfIndex: { type: "NUMBER", description: "Chỉ số trang (0-based) cần nhân bản" },
+        name: { type: "STRING" },
+        atIndex: { type: "NUMBER" },
+      },
+    },
+  },
+  {
+    name: "delete_page",
+    description: "Xoá một trang trong thiết kế (không cho xoá trang cuối).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        pageId: { type: "STRING" },
+        index: { type: "NUMBER" },
+      },
+    },
+  },
+  {
+    name: "set_active_page",
+    description: "Chuyển sang trang khác (pageId hoặc index 0-based).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        pageId: { type: "STRING" },
+        index: { type: "NUMBER" },
+      },
+    },
+  },
+  {
+    name: "update_page",
+    description: "Đổi tên và/hoặc đổi thứ tự trang (index mới 0-based).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        pageId: { type: "STRING" },
+        index: { type: "NUMBER", description: "Chỉ số trang hiện tại nếu không có pageId" },
+        name: { type: "STRING", description: "Tên mới" },
+        newIndex: { type: "NUMBER", description: "Vị trí mới 0-based" },
+      },
+    },
+  },
+  {
+    name: "magic_resize",
+    description: "Magic Resize trang hiện tại hoặc tất cả trang với neo thông minh (smart/uniform/stretch).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        width: { type: "NUMBER" },
+        height: { type: "NUMBER" },
+        scope: { type: "STRING", enum: ["page", "all"] },
+        layout: { type: "STRING", enum: ["smart", "uniform", "stretch"] },
+        backgroundMode: { type: "STRING", enum: ["cover", "contain", "stretch"] },
+        fillColor: { type: "STRING" },
+      },
+      required: ["width", "height"],
+    },
+  },
+  {
+    name: "apply_brand",
+    description: "Quản lý/áp Brand Kit: add_color, add_font, add_logo, apply_color, apply_font, insert_logo.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        action: {
+          type: "STRING",
+          enum: ["add_color", "add_font", "add_logo", "apply_color", "apply_font", "insert_logo"],
+        },
+        name: { type: "STRING" },
+        color: { type: "STRING", description: "Mã hex hoặc tên màu" },
+        fontId: { type: "STRING" },
+        role: { type: "STRING", enum: ["heading", "body"] },
+        layerId: { type: "STRING" },
+        logoId: { type: "STRING" },
+        dataUrl: { type: "STRING", description: "Ảnh logo dạng data URL" },
+      },
+      required: ["action"],
+    },
+  },
+  {
+    name: "set_text_path",
+    description: "Gắn/gỡ chữ cong trên đường (circle/arc/curve/none) cho text layer.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        layerId: { type: "STRING", description: "Mặc định layer đang chọn" },
+        kind: { type: "STRING", enum: ["none", "circle", "arc", "curve"] },
+        radius: { type: "NUMBER" },
+        startAngle: { type: "NUMBER" },
+        sweep: { type: "NUMBER" },
+        bend: { type: "NUMBER" },
+        offset: { type: "NUMBER" },
+        flip: { type: "BOOLEAN" },
+      },
+      required: ["kind"],
+    },
+  },
+  {
+    name: "import_svg",
+    description: "Nhập SVG (đã sanitize) thành layer ảnh; hỗ trợ chuỗi svg hoặc svgBase64.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        svg: { type: "STRING", description: "Nội dung SVG (≤ 200KB trong tool call)" },
+        svgBase64: { type: "STRING", description: "Nội dung SVG base64 (≤ 2MB)" },
+        name: { type: "STRING" },
+      },
+    },
+  },
+  {
+    name: "merge_csv",
+    description: "Trộn CSV vào trang đang chọn (placeholder {{Tên cột}}) tạo thiết kế nhiều trang mới.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        csv: { type: "STRING", description: "Nội dung CSV (tối đa 200KB, 100 dòng qua Agent)" },
+        name: { type: "STRING" },
+      },
+      required: ["csv"],
+    },
+  },
 ];
 
 /* --------------------------------------------------------------- helpers */
@@ -894,6 +1084,116 @@ export async function executeTool(
 ): Promise<ToolOutcome> {
   try {
     const doc = ctx.getDoc();
+
+    if (name === "list_templates") {
+      const query = normalizeSearch(asString(args.query, ""));
+      const category = asString(args.category, "");
+      const userTemplates = await listUserTemplates();
+      const all = listAllTemplates(userTemplates);
+      const tokens = query.split(/\s+/).filter(Boolean);
+      const filtered = all.filter((template) => {
+        if (category && template.category !== category) return false;
+        if (tokens.length === 0) return true;
+        const hay = normalizeSearch(
+          `${template.name} ${template.category} ${(template.tags ?? []).join(" ")}`,
+        );
+        return tokens.every((token) => hay.includes(token));
+      });
+      return {
+        ok: true,
+        data: {
+          count: filtered.length,
+          templates: filtered.slice(0, 20).map((template) => ({
+            id: template.id,
+            name: template.name,
+            category: template.category,
+            width: template.size.width,
+            height: template.size.height,
+            placeholders: template.placeholders.map((p) => p.key),
+            source: template.source,
+          })),
+        },
+      };
+    }
+
+    if (name === "create_blank_design") {
+      const width = Math.round(asNumber(args.width, 1080, 16, 8192));
+      const height = Math.round(asNumber(args.height, 1080, 16, 8192));
+      const sizeError = validatePageSize(width, height);
+      if (sizeError) return { ok: false, error: sizeError };
+      const rawBg = asString(args.background, "white").trim();
+      const kind = rawBg.toLowerCase() === "transparent" ? "transparent" : "solid";
+      const color = rawBg.startsWith("#") ? rawBg : "#ffffff";
+      const displayName = asString(args.name, "").trim();
+      const seed = await createBlankPageSeed({
+        name: "Trang 1",
+        width,
+        height,
+        kind,
+        color,
+      });
+      const key = ctx.files.addDesignDocument({
+        name: displayName || `thiet-ke-${width}x${height}`,
+        title: displayName || "Thiết kế mới",
+        pages: [seed],
+      });
+      await ctx.refresh();
+      return {
+        ok: true,
+        data: {
+          key,
+          width,
+          height,
+          background: kind === "solid" ? color : "transparent",
+          pages: 1,
+        },
+      };
+    }
+
+    if (name === "create_from_template") {
+      const templateId = asString(args.templateId);
+      const userTemplates = await listUserTemplates();
+      const template = listAllTemplates(userTemplates).find((item) => item.id === templateId);
+      if (!template) return { ok: false, error: "Không tìm thấy mẫu." };
+      const pages = await materializeTemplatePages(template);
+      const key = ctx.files.addDesignDocument({
+        name: template.name,
+        title: template.name,
+        pages,
+        activePageId: pages[0]?.id,
+      });
+      await ctx.refresh();
+      let outW = template.size.width;
+      let outH = template.size.height;
+      if (args.width !== undefined || args.height !== undefined) {
+        outW = Math.round(asNumber(args.width, outW, 16, 8192));
+        outH = Math.round(asNumber(args.height, outH, 16, 8192));
+        if (outW !== template.size.width || outH !== template.size.height) {
+          const fresh = ctx.getDoc();
+          if (fresh && fresh.key === key) {
+            const resized = await magicResizePages(fresh.pages, outW, outH, {
+              layout: "smart",
+              backgroundMode: "cover",
+              fillColor: "#ffffff",
+            });
+            ctx.files.replacePages(key, resized, fresh.activePageId, "Magic Resize");
+            await ctx.refresh();
+          }
+        }
+      }
+      return {
+        ok: true,
+        data: {
+          key,
+          templateId: template.id,
+          name: template.name,
+          pages: template.pages.length,
+          width: outW,
+          height: outH,
+        },
+      };
+    }
+
     if (!doc) throw new AgentError("NO_DOC", "Chưa có ảnh đang mở.");
 
     switch (name) {
@@ -1780,6 +2080,348 @@ export async function executeTool(
             size: result.size,
             cost: imageCost(result.model, result.size),
             tokens: result.usage?.totalTokenCount ?? null,
+          },
+        };
+      }
+
+      case "add_page": {
+        const dupIndex =
+          args.duplicateOfIndex !== undefined
+            ? Math.round(asNumber(args.duplicateOfIndex, -1, -1, doc.pages.length - 1))
+            : -1;
+        const duplicateOf = dupIndex >= 0 ? doc.pages[dupIndex]?.id : undefined;
+        if (args.duplicateOfIndex !== undefined && !duplicateOf) {
+          return { ok: false, error: "Không tìm thấy trang cần nhân bản." };
+        }
+        const at =
+          args.atIndex !== undefined
+            ? Math.round(asNumber(args.atIndex, doc.pages.length, 0, doc.pages.length))
+            : undefined;
+        const pageId = ctx.files.addPage(doc.key, {
+          duplicateOf,
+          name: asString(args.name) || undefined,
+          at,
+        });
+        if (!pageId) return { ok: false, error: "Không thêm được trang (đã đạt giới hạn 100)." };
+        await ctx.refresh();
+        return {
+          ok: true,
+          data: { pageId, pages: doc.pages.length + 1, activePageId: pageId },
+        };
+      }
+
+      case "delete_page": {
+        if (doc.pages.length <= 1) return { ok: false, error: "Không thể xoá trang cuối cùng." };
+        const pageId =
+          asString(args.pageId) ||
+          (args.index !== undefined
+            ? doc.pages[Math.round(asNumber(args.index, -1))]?.id
+            : doc.activePageId);
+        if (!pageId || !doc.pages.some((page) => page.id === pageId)) {
+          return { ok: false, error: "Không tìm thấy trang." };
+        }
+        ctx.files.deletePage(doc.key, pageId);
+        await ctx.refresh();
+        return { ok: true, data: { deletedPageId: pageId, pages: doc.pages.length - 1 } };
+      }
+
+      case "set_active_page": {
+        const pageId =
+          asString(args.pageId) ||
+          (args.index !== undefined ? doc.pages[Math.round(asNumber(args.index, -1))]?.id : "");
+        if (!pageId || !doc.pages.some((page) => page.id === pageId)) {
+          return { ok: false, error: "Không tìm thấy trang." };
+        }
+        ctx.files.setActivePage(doc.key, pageId);
+        await ctx.refresh();
+        return { ok: true, data: { activePageId: pageId } };
+      }
+
+      case "update_page": {
+        const pageId =
+          asString(args.pageId) ||
+          (args.index !== undefined
+            ? doc.pages[Math.round(asNumber(args.index, -1))]?.id
+            : doc.activePageId);
+        if (!pageId || !doc.pages.some((page) => page.id === pageId)) {
+          return { ok: false, error: "Không tìm thấy trang." };
+        }
+        const name = asString(args.name).trim();
+        let renamed = false;
+        if (name) {
+          ctx.files.renamePage(doc.key, pageId, name);
+          renamed = true;
+        }
+        let moved = false;
+        if (args.newIndex !== undefined) {
+          const target = Math.round(asNumber(args.newIndex, 0, 0, doc.pages.length - 1));
+          ctx.files.reorderPage(doc.key, pageId, target);
+          moved = true;
+        }
+        if (!renamed && !moved) return { ok: false, error: "Cần name hoặc newIndex." };
+        await ctx.refresh();
+        return { ok: true, data: { pageId, name: name || undefined, moved } };
+      }
+
+      case "magic_resize": {
+        const width = Math.round(asNumber(args.width, 1080, 16, 8192));
+        const height = Math.round(asNumber(args.height, 1080, 16, 8192));
+        const sizeError = validatePageSize(width, height);
+        if (sizeError) return { ok: false, error: sizeError };
+        const scope = asString(args.scope, "page") === "all" ? "all" : "page";
+        const layoutRaw = asString(args.layout, "smart");
+        const layout =
+          layoutRaw === "uniform" || layoutRaw === "stretch" ? layoutRaw : "smart";
+        const bgRaw = asString(args.backgroundMode, "cover");
+        const backgroundMode =
+          bgRaw === "contain" || bgRaw === "stretch" ? bgRaw : "cover";
+        const fillColor = asString(args.fillColor, "#ffffff") || "#ffffff";
+        const nextPages: DocPage[] = [];
+        for (const page of doc.pages) {
+          if (scope === "all" || page.id === doc.activePageId) {
+            nextPages.push(
+              await magicResizePage(page, width, height, {
+                layout,
+                backgroundMode,
+                fillColor,
+              }),
+            );
+          } else {
+            nextPages.push(page);
+          }
+        }
+        ctx.files.replacePages(doc.key, nextPages, doc.activePageId, "AI: Magic Resize");
+        await ctx.refresh();
+        return {
+          ok: true,
+          data: {
+            width,
+            height,
+            scope,
+            layout,
+            backgroundMode,
+            resizedPages: scope === "all" ? doc.pages.length : 1,
+          },
+        };
+      }
+
+      case "apply_brand": {
+        const action = asString(args.action);
+        const kit = await loadBrandKit();
+        if (action === "add_color") {
+          const color = asString(args.color, "#F97316") || "#F97316";
+          const next = addBrandColor(kit, asString(args.name) || color, color);
+          await saveBrandKit(next);
+          return { ok: true, data: { colors: next.colors.length, added: next.colors[next.colors.length - 1] } };
+        }
+        if (action === "add_font") {
+          const fontId = asString(args.fontId, "be-vietnam-pro") || "be-vietnam-pro";
+          const roleRaw = asString(args.role, "");
+          const role = roleRaw === "body" ? "body" : roleRaw === "heading" ? "heading" : undefined;
+          const def = listFonts().find((font) => font.id === fontId);
+          const next = addBrandFont(kit, asString(args.name) || def?.label || fontId, fontId, role);
+          await saveBrandKit(next);
+          return { ok: true, data: { fonts: next.fonts.length, added: next.fonts[next.fonts.length - 1] } };
+        }
+        if (action === "add_logo") {
+          const dataUrl = asString(args.dataUrl, "");
+          if (!dataUrl.startsWith("data:image/")) {
+            return { ok: false, error: "dataUrl logo không hợp lệ." };
+          }
+          const file = await dataUrlToFile(dataUrl, `${asString(args.name, "logo") || "logo"}.png`);
+          const next = await addBrandLogo(kit, file, asString(args.name) || undefined);
+          await saveBrandKit(next);
+          return { ok: true, data: { logos: next.logos.length, added: next.logos[next.logos.length - 1] } };
+        }
+        if (action === "apply_color") {
+          const hex = normalizeHex(asString(args.color, ""));
+          if (!hex) return { ok: false, error: "Mã màu không hợp lệ." };
+          const layerId = asString(args.layerId) || doc.activeLayerId || "";
+          const overlays = overlaysOf(doc);
+          const index = overlays.findIndex((layer) => layer.id === layerId);
+          if (index < 0) return { ok: false, error: "Không tìm thấy layer." };
+          const layer = { ...(overlays[index] as unknown as Record<string, unknown>) };
+          if (layer.type === "text" || layer.type === "sticker") layer.color = hex;
+          else if (layer.type === "shape") {
+            if (layer.fill) layer.fill = hex;
+            else layer.stroke = hex;
+          } else if (layer.type === "image" && layer.qrConfig) {
+            const qrConfig = { ...(layer.qrConfig as QrConfig), fg: hex };
+            layer.qrConfig = qrConfig;
+            layer.url = renderQrToDataUrl(qrConfig);
+          } else {
+            return { ok: false, error: "Layer này không hỗ trợ áp màu." };
+          }
+          const next = overlays.map((item, i) =>
+            i === index ? (layer as unknown as OverlayLayer) : item,
+          );
+          await setOverlays(ctx, doc, next, layerId);
+          return { ok: true, data: { layerId, color: hex } };
+        }
+        if (action === "apply_font") {
+          const fontId = asString(args.fontId, "");
+          if (!fontId) return { ok: false, error: "Thiếu fontId." };
+          const layerId = asString(args.layerId) || doc.activeLayerId || "";
+          const overlays = overlaysOf(doc);
+          const index = overlays.findIndex((layer) => layer.id === layerId);
+          if (index < 0) return { ok: false, error: "Không tìm thấy layer." };
+          const layer = overlays[index] as unknown as Record<string, unknown>;
+          if (layer.type !== "text") return { ok: false, error: "Chỉ áp font cho layer chữ." };
+          const def = listFonts().find((font) => font.id === fontId);
+          const next = overlays.map((item, i) =>
+            i === index
+              ? ({ ...item, fontId, fontFamily: def?.label ?? fontId } as OverlayLayer)
+              : item,
+          );
+          await setOverlays(ctx, doc, next, layerId);
+          return { ok: true, data: { layerId, fontId } };
+        }
+        if (action === "insert_logo") {
+          const logo = kit.logos.find(
+            (item) =>
+              (asString(args.logoId) && item.id === asString(args.logoId)) ||
+              (asString(args.name) && item.name === asString(args.name)),
+          ) ?? kit.logos[0];
+          if (!logo) return { ok: false, error: "Brand Kit chưa có logo." };
+          const url = await brandLogoUrl(logo);
+          if (!url) return { ok: false, error: "Không đọc được logo." };
+          const image = await loadImage(url);
+          const size = await docSize(doc);
+          const width = Math.max(24, Math.round(size.width * 0.25));
+          const height = Math.max(
+            1,
+            Math.round(width * ((image.naturalHeight || 1) / Math.max(1, image.naturalWidth))),
+          );
+          const layerId = crypto.randomUUID();
+          const layer: OverlayLayer = {
+            id: layerId,
+            type: "logo",
+            url,
+            name: logo.name,
+            x: Math.round((size.width - width) / 2),
+            y: Math.round((size.height - height) / 2),
+            width,
+            height,
+            opacity: 1,
+            hidden: false,
+            locked: false,
+            groupId: null,
+          } as OverlayLayer;
+          await setOverlays(ctx, doc, [...overlaysOf(doc), layer], layerId);
+          return { ok: true, data: { layerId, logoId: logo.id, width, height } };
+        }
+        return { ok: false, error: "action không hợp lệ." };
+      }
+
+      case "set_text_path": {
+        const layerId = asString(args.layerId) || doc.activeLayerId || "";
+        const overlays = overlaysOf(doc);
+        const index = overlays.findIndex((layer) => layer.id === layerId);
+        if (index < 0) return { ok: false, error: "Không tìm thấy layer." };
+        const current = overlays[index] as unknown as Record<string, unknown>;
+        if (current.type !== "text") return { ok: false, error: "Chỉ áp dụng cho layer chữ." };
+        const kindRaw = asString(args.kind, "none");
+        let textPath: Record<string, unknown> | undefined;
+        if (kindRaw !== "none") {
+          const kind = kindRaw === "circle" || kindRaw === "curve" || kindRaw === "arc" ? kindRaw : "arc";
+          textPath = { kind };
+          if (args.radius !== undefined) textPath.radius = Math.round(asNumber(args.radius, 200, 20, 5000));
+          if (args.startAngle !== undefined) textPath.startAngle = asNumber(args.startAngle, -90, -180, 180);
+          if (args.sweep !== undefined) textPath.sweep = asNumber(args.sweep, 120, 10, 350);
+          if (args.bend !== undefined) textPath.bend = asNumber(args.bend, 0.5, -1, 1);
+          if (args.offset !== undefined) textPath.offset = asNumber(args.offset, 0, -100, 100);
+          if (args.flip !== undefined) textPath.flip = asBool(args.flip, false);
+        }
+        const next = overlays.map((item, i) =>
+          i === index ? ({ ...item, textPath } as OverlayLayer) : item,
+        );
+        await setOverlays(ctx, doc, next, layerId);
+        return { ok: true, data: { layerId, textPath: textPath ?? null } };
+      }
+
+      case "import_svg": {
+        const svgBase64 = asString(args.svgBase64, "");
+        let svg = typeof args.svg === "string" ? args.svg : "";
+        if (!svg && svgBase64) {
+          try {
+            const binary = atob(svgBase64);
+            const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+            if (bytes.length > 2 * 1024 * 1024) return { ok: false, error: "SVG vượt quá 2MB." };
+            svg = new TextDecoder().decode(bytes);
+          } catch {
+            return { ok: false, error: "svgBase64 không hợp lệ." };
+          }
+        }
+        if (!svg.trim()) return { ok: false, error: "Thiếu nội dung SVG." };
+        if (svg.length > 2 * 1024 * 1024) return { ok: false, error: "SVG vượt quá 2MB." };
+        const size = await docSize(doc);
+        const imported = await svgToImageLayer({
+          svg,
+          name: asString(args.name, "SVG") || "SVG",
+          pageWidth: size.width,
+          pageHeight: size.height,
+        });
+        const layer = imported.layer as unknown as OverlayLayer;
+        await setOverlays(ctx, doc, [...overlaysOf(doc), layer], layer.id);
+        return {
+          ok: true,
+          data: {
+            layerId: layer.id,
+            width: imported.width,
+            height: imported.height,
+            displayWidth: imported.displayWidth,
+            displayHeight: imported.displayHeight,
+            warnings: imported.warnings,
+          },
+        };
+      }
+
+      case "merge_csv": {
+        const csv = typeof args.csv === "string" ? args.csv : "";
+        if (!csv.trim()) return { ok: false, error: "Thiếu nội dung CSV." };
+        if (csv.length > 200 * 1024) return { ok: false, error: "CSV vượt quá 200KB." };
+        const parsed = parseCsv(csv, { maxRows: 100, maxCols: 100 });
+        const page = doc.pages.find((item) => item.id === doc.activePageId) ?? doc.pages[0];
+        if (!page) return { ok: false, error: "Không tìm thấy trang." };
+        const bgLayer = page.layers.find(isBackground);
+        const bgFile = bgLayer?.file ?? page.background.file ?? doc.file;
+        const natural = page.width && page.height ? { width: page.width, height: page.height } : await docSize(doc);
+        const templateLayers = page.layers.filter(
+          (layer) => !isBackground(layer),
+        ) as Layer[];
+        if (collectPlaceholders(templateLayers).length === 0) {
+          return { ok: false, error: "Trang mẫu chưa có placeholder {{Tên cột}} trong text." };
+        }
+        const result = await mergeCsvPages(
+          {
+            width: natural.width,
+            height: natural.height,
+            file: bgFile,
+            background: page.background,
+            layers: templateLayers,
+            groups: page.groups,
+            guides: page.guides,
+            grid: page.grid,
+          },
+          parsed,
+          { limit: 100 },
+        );
+        const baseName = asString(args.name, "").trim() || `${doc.title ?? doc.file.name.replace(/\.[^.]+$/, "")} (CSV)`;
+        const key = ctx.files.addDesignDocument({
+          name: baseName,
+          title: baseName,
+          pages: result.pages,
+          activePageId: result.pages[0]?.id,
+        });
+        await ctx.refresh();
+        return {
+          ok: true,
+          data: {
+            key,
+            name: baseName,
+            pages: result.rowCount,
+            usedPlaceholders: result.usedPlaceholders,
+            missingPlaceholders: result.missingPlaceholders,
           },
         };
       }

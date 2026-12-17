@@ -58,7 +58,7 @@ await page.waitForTimeout(150);
 await page.keyboard.press("i");
 await page.waitForTimeout(150);
 const eyedropPressed = await page
-  .locator('button[aria-label="Hút màu"]')
+  .locator('button[aria-label="Tìm màu"]')
   .getAttribute("aria-pressed");
 
 const box = await page.locator(".canvas-layer").first().boundingBox();

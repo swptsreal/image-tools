@@ -67,6 +67,9 @@ export interface StoredSnapshot {
   layersJson: string;
   groupsJson: string;
   activeLayerId: string | null;
+  /** v2.5: snapshot nhiều trang (blob-ref đã externalize). */
+  pagesJson?: string;
+  activePageId?: string;
 }
 
 export interface StoredFile {
@@ -89,6 +92,12 @@ export interface StoredFile {
   /** Snapshot undo/redo để F5 vẫn giữ lịch sử. */
   history?: StoredSnapshot[];
   historyCursor?: number;
+  /** v2.5: danh sách trang (khi docVersion 2 / nhiều trang). */
+  pagesJson?: string;
+  activePageId?: string;
+  docVersion?: number;
+  title?: string;
+  isDesign?: boolean;
 }
 
 export async function putFile(record: StoredFile): Promise<void> {

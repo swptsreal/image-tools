@@ -60,6 +60,13 @@ export default function AgentPanel() {
     setMask,
     beginBatch,
     endBatch,
+    addDesignDocument,
+    addPage,
+    deletePage,
+    setActivePage,
+    renamePage,
+    reorderPage,
+    replacePages,
   } = useFiles();
 
   const [stored, setStored] = useState(false);
@@ -184,6 +191,13 @@ export default function AgentPanel() {
           setMask,
           beginBatch,
           endBatch,
+          addDesignDocument,
+          addPage,
+          deletePage,
+          setActivePage,
+          renamePage,
+          reorderPage,
+          replacePages,
         },
         applyUsage,
         signal: controller.signal,

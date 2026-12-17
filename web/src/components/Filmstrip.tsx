@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useState, type MouseEvent as ReactMouseEvent } from "react";
-import { Copy, Download, ImagePlus, PenTool, Redo2, Trash2, Undo2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Copy, Download, ImagePlus, PenTool, Redo2, Trash2, Undo2, X } from "lucide-react";
 import { useFiles } from "../files";
 import { useEditor } from "../editor-context";
 import ContextMenu from "./ContextMenu";
@@ -39,6 +39,13 @@ export default function Filmstrip({
   const { pending, undoPending, redoPending, setActiveKey } = useFiles();
   const { openTool } = useEditor();
   const [menu, setMenu] = useState<{ x: number; y: number; key: string } | null>(null);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("it_filmstrip_collapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
   const current = pending.find((item) => item.key === activeId) ?? null;
   const canUndo = Boolean(current && current.cursor > 0);
   const canRedo = Boolean(current && current.cursor < current.history.length - 1);
@@ -70,8 +77,20 @@ export default function Filmstrip({
     }
   }
 
+  function toggleCollapsed() {
+    setCollapsed((value) => {
+      const next = !value;
+      try {
+        localStorage.setItem("it_filmstrip_collapsed", next ? "1" : "0");
+      } catch {
+        /* bỏ qua */
+      }
+      return next;
+    });
+  }
+
   return (
-    <div className="filmstrip">
+    <div className={`filmstrip${collapsed ? " collapsed" : ""}`}>
       <div className="film-head">
         <span>{left}</span>
         <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -96,6 +115,16 @@ export default function Filmstrip({
             <Redo2 size={14} />
           </button>
           {actions}
+          <button
+            type="button"
+            className="zoom-btn film-toggle"
+            onClick={toggleCollapsed}
+            title={collapsed ? "Mở rộng filmstrip" : "Thu gọn filmstrip"}
+            aria-label={collapsed ? "Mở rộng filmstrip" : "Thu gọn filmstrip"}
+            aria-expanded={!collapsed}
+          >
+            {collapsed ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+          </button>
         </span>
       </div>
 

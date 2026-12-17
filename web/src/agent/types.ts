@@ -71,6 +71,10 @@ export interface DocSummary {
   activeLayerId: string | null;
   layers: LayerSummary[];
   groups: GroupSummary[];
+  title?: string;
+  activePageId?: string;
+  pages?: { id: string; name: string; width: number; height: number; active: boolean }[];
+  placeholders?: string[];
 }
 
 /* ---------------------------------------------------------------- tools */

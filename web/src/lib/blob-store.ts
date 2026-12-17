@@ -12,6 +12,7 @@ import {
   putBlob,
   type StoredFile,
 } from "./idb";
+import { allLibraryRecordsJson } from "./library";
 
 export const BLOB_REF_PREFIX = "blob-ref://";
 
@@ -165,9 +166,40 @@ async function externalizeUrl(
   return `${BLOB_REF_PREFIX}${stored.hash}`;
 }
 
+async function externalizeLayer(
+  raw: unknown,
+  refs: Map<string, number>,
+): Promise<{ value: unknown; changed: boolean }> {
+  if (!raw || typeof raw !== "object") return { value: raw, changed: false };
+  const layer = { ...(raw as Record<string, unknown>) };
+  let changed = false;
+  for (const field of ["maskUrl", "url", "svgSource", "thumbnail"] as const) {
+    const value = layer[field];
+    if (typeof value === "string" && value) {
+      const next = await externalizeUrl(value, refs);
+      if (next !== value) {
+        layer[field] = next;
+        changed = true;
+      }
+    }
+  }
+  if (layer.mask && typeof layer.mask === "object") {
+    const mask = { ...(layer.mask as Record<string, unknown>) };
+    if (typeof mask.ref === "string" && mask.ref) {
+      const next = await externalizeUrl(mask.ref, refs);
+      if (next !== mask.ref) {
+        mask.ref = next;
+        layer.mask = mask;
+        changed = true;
+      }
+    }
+  }
+  return { value: layer, changed };
+}
+
 /**
- * Thay mọi data:/blob: URL trong layersJson (maskUrl, image/logo url) thành
- * `blob-ref://<hash>` và lưu blob vào store `blobs`.
+ * Thay mọi data:/blob: URL trong layersJson (mask, maskUrl, url ảnh/logo/sticker,
+ * svgSource…) thành `blob-ref://<hash>` và lưu blob vào store `blobs`.
  */
 export async function externalizeLayersJson(
   layersJson: string,
@@ -181,34 +213,14 @@ export async function externalizeLayersJson(
     return { json: layersJson, refs };
   }
   if (!Array.isArray(parsed)) return { json: layersJson, refs };
-
   let changed = false;
   const out = await Promise.all(
     parsed.map(async (raw) => {
-      if (!raw || typeof raw !== "object") return raw;
-      const layer = { ...(raw as Record<string, unknown>) };
-      if (typeof layer.maskUrl === "string" && layer.maskUrl) {
-        const next = await externalizeUrl(layer.maskUrl, refs);
-        if (next !== layer.maskUrl) {
-          layer.maskUrl = next;
-          changed = true;
-        }
-      }
-      if (
-        (layer.type === "image" || layer.type === "logo") &&
-        typeof layer.url === "string" &&
-        layer.url
-      ) {
-        const next = await externalizeUrl(layer.url, refs);
-        if (next !== layer.url) {
-          layer.url = next;
-          changed = true;
-        }
-      }
-      return layer;
+      const result = await externalizeLayer(raw, refs);
+      if (result.changed) changed = true;
+      return result.value;
     }),
   );
-
   return { json: changed ? JSON.stringify(out) : layersJson, refs };
 }
 
@@ -223,43 +235,46 @@ export async function hydrateLayersJson(
   try {
     parsed = JSON.parse(layersJson);
   } catch {
-    return layersJson;
+    return layersJson ?? "";
   }
-  if (!Array.isArray(parsed)) return layersJson;
-
+  if (!Array.isArray(parsed)) return layersJson ?? "";
   let changed = false;
   const out = await Promise.all(
     parsed.map(async (raw) => {
       if (!raw || typeof raw !== "object") return raw;
       const layer = { ...(raw as Record<string, unknown>) };
-      if (typeof layer.maskUrl === "string" && layer.maskUrl.startsWith(BLOB_REF_PREFIX)) {
-        const hash = layer.maskUrl.slice(BLOB_REF_PREFIX.length);
-        const resolved = await resolveBlobUrl(hash);
-        if (resolved) {
-          layer.maskUrl = resolved;
-          changed = true;
-        } else {
-          delete layer.maskUrl;
-          changed = true;
+      let local = false;
+      for (const field of ["maskUrl", "url", "svgSource", "thumbnail"] as const) {
+        const value = layer[field];
+        if (typeof value === "string" && value.startsWith(BLOB_REF_PREFIX)) {
+          const resolved = await resolveBlobUrl(value.slice(BLOB_REF_PREFIX.length));
+          if (resolved) {
+            layer[field] = resolved;
+            local = true;
+          } else if (field === "maskUrl" || field === "svgSource" || field === "thumbnail") {
+            delete layer[field];
+            local = true;
+          }
         }
       }
-      if (
-        (layer.type === "image" || layer.type === "logo") &&
-        typeof layer.url === "string" &&
-        layer.url.startsWith(BLOB_REF_PREFIX)
-      ) {
-        const hash = layer.url.slice(BLOB_REF_PREFIX.length);
-        const resolved = await resolveBlobUrl(hash);
-        if (resolved) {
-          layer.url = resolved;
-          changed = true;
+      if (layer.mask && typeof layer.mask === "object") {
+        const mask = { ...(layer.mask as Record<string, unknown>) };
+        if (typeof mask.ref === "string" && mask.ref.startsWith(BLOB_REF_PREFIX)) {
+          const resolved = await resolveBlobUrl(mask.ref.slice(BLOB_REF_PREFIX.length));
+          if (resolved) {
+            mask.ref = resolved;
+          } else {
+            delete mask.ref;
+          }
+          layer.mask = mask;
+          local = true;
         }
       }
+      if (local) changed = true;
       return layer;
     }),
   );
-
-  return changed ? JSON.stringify(out) : layersJson;
+  return changed ? JSON.stringify(out) : (layersJson ?? "");
 }
 
 function collectRefsFromJson(json: string | undefined, target: Set<string>): void {
@@ -275,19 +290,26 @@ function collectFileRefs(record: StoredFile, target: Set<string>): void {
   if (record.blobHash) target.add(record.blobHash);
   if (record.originalHash) target.add(record.originalHash);
   collectRefsFromJson(record.layersJson, target);
+  collectRefsFromJson((record as unknown as { pagesJson?: string }).pagesJson, target);
   for (const snap of record.history ?? []) {
     if (snap.fileHash) target.add(snap.fileHash);
     collectRefsFromJson(snap.layersJson, target);
+    collectRefsFromJson((snap as unknown as { pagesJson?: string }).pagesJson, target);
   }
 }
 
-/** Dọn các blob trong IndexedDB không còn document hay history nào tham chiếu tới. */
+/** Dọn các blob trong IndexedDB không còn document, history hay thư viện nào tham chiếu tới. */
 export async function gcBlobs(): Promise<number> {
   try {
-    const [files, keys] = await Promise.all([allFiles(), allBlobKeys()]);
+    const [files, keys, libraryJson] = await Promise.all([
+      allFiles(),
+      allBlobKeys(),
+      allLibraryRecordsJson(),
+    ]);
     if (keys.length === 0) return 0;
     const active = new Set<string>();
     for (const file of files) collectFileRefs(file, active);
+    for (const json of libraryJson) collectRefsFromJson(json, active);
 
     const orphan = keys.filter((key) => !active.has(key));
     if (orphan.length === 0) return 0;

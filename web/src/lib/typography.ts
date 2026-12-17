@@ -1,6 +1,7 @@
 /** Layout + vẽ chữ nâng cao dùng chung cho canvas editor, bounds và render/export. */
 
 import { fontFamilyCss } from "./fonts";
+import { measureTextPathOverlay, paintTextPath } from "./text-path";
 
 export interface TextLayerLike {
   type?: string;
@@ -25,6 +26,7 @@ export interface TextLayerLike {
   color?: unknown;
   x?: unknown;
   y?: unknown;
+  textPath?: unknown;
 }
 
 export interface TextLine {
@@ -223,6 +225,10 @@ export function layoutTextOverlay(
 
 /** Kích thước hộp chữ theo toạ độ document (dùng cho bounds/snap/mask). */
 export function measureTextOverlay(overlay: TextLayerLike) {
+  const pathSize = overlay.textPath ? measureTextPathOverlay(overlay) : null;
+  if (pathSize) {
+    return { width: Math.max(1, pathSize.width), height: Math.max(1, pathSize.height) };
+  }
   const ctx = getMeasureCtx();
   if (!ctx) {
     const fontSize = Number(overlay.fontSize ?? 32);
@@ -266,6 +272,7 @@ export function paintTextOverlay(
   overlay: TextLayerLike,
   scale = 1,
 ) {
+  if (overlay.textPath && paintTextPath(ctx, overlay, scale)) return;
   const x = Number(overlay.x ?? 0);
   const y = Number(overlay.y ?? 0);
   const layout = layoutTextOverlay(ctx, overlay, scale);

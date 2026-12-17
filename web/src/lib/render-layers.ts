@@ -605,3 +605,33 @@ export async function flattenDocumentWithLayer(
   const base = doc.file.name.replace(/\.[^.]+$/, "");
   return new File([blob], `${base}-layer-preview.png`, { type: "image/png" });
 }
+
+
+/** Render toàn bộ layer + background của một trang ra canvas (dùng export/preview). */
+export async function renderPageCanvas(
+  page: { layers: Layer[]; groups: LayerGroup[]; file?: File },
+  scale = 1,
+): Promise<HTMLCanvasElement> {
+  await prepareLayerFonts(page.layers);
+  const background = page.layers.find(isBackground);
+  if (!background) throw new Error("Không tìm thấy Background.");
+  const image = await loadImage(background.url);
+  const canvas = makeCanvas(
+    Math.max(1, Math.round(image.naturalWidth * scale)),
+    Math.max(1, Math.round(image.naturalHeight * scale)),
+  );
+  const ctx = ctx2d(canvas);
+  await renderLayers(ctx, page.layers, page.groups, scale);
+  return canvas;
+}
+
+/** Flatten một trang thành PNG (không đụng document gốc). */
+export async function flattenPage(
+  page: { layers: Layer[]; groups: LayerGroup[]; file?: File; name?: string },
+  baseName = "page",
+): Promise<File> {
+  const canvas = await renderPageCanvas(page, 1);
+  const blob = await toBlob(canvas, "image/png");
+  const safe = baseName.replace(/.[^.]+$/, "").replace(/[\/:*?"<>|]+/g, "-").slice(0, 60) || "page";
+  return new File([blob], `${safe}.png`, { type: "image/png" });
+}

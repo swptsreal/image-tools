@@ -56,6 +56,38 @@ export default function Home() {
             Miễn phí, không cần đăng nhập. Phần lớn công cụ xử lý tại máy bạn; các công cụ cần
             GPU mới gửi ảnh tới Cloudflare và xoá sau 24 giờ.
           </p>
+          <div className="home-design-cta">
+            <button
+              type="button"
+              className="btn btn-primary"
+              aria-label="Bắt đầu thiết kế mới"
+              onClick={() => {
+                try {
+                  localStorage.setItem("it_design_open", "pages");
+                } catch {
+                  /* bỏ qua */
+                }
+                openTool("edit");
+              }}
+            >
+              Tạo thiết kế mới
+            </button>
+            <button
+              type="button"
+              className="btn"
+              aria-label="Mở thư viện mẫu từ trang chủ"
+              onClick={() => {
+                try {
+                  localStorage.setItem("it_design_open", "templates");
+                } catch {
+                  /* bỏ qua */
+                }
+                openTool("edit");
+              }}
+            >
+              Thư viện mẫu
+            </button>
+          </div>
         </div>
 
         <div

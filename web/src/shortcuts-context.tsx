@@ -57,6 +57,8 @@ export function displayKeys(keys: string): string {
       if (part === "shift") return "Shift";
       if (part === "arrowleft") return "←";
       if (part === "arrowright") return "→";
+      if (part === "pagedown") return "PageDown";
+      if (part === "pageup") return "PageUp";
       if (part === "plus") return "+";
       if (part === "space") return "Space";
       return part.length === 1 ? part.toUpperCase() : part;

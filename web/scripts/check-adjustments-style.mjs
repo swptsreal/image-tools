@@ -139,6 +139,29 @@ try {
   await page.waitForSelector(".seg-tabs");
   await page.getByRole("tab", { name: "Lớp điều chỉnh" }).click();
   await page.waitForTimeout(350);
+  const layersTabInfo = await page.evaluate(() => {
+    const panel = document.querySelector(".adj-panel");
+    const preset = document.querySelector('select[aria-label="Chọn preset"]');
+    const body = panel ? panel.innerText : "";
+    return {
+      hasPanel: Boolean(panel),
+      hasSelect: preset instanceof HTMLSelectElement,
+      hasOldExplanation:
+        body.includes("không phá huỷ") ||
+        body.includes("không phá hoại") ||
+        body.includes("Chọn lớp điều chỉnh trong danh sách") ||
+        body.includes("Chọn một lớp điều chỉnh để sửa"),
+      addButtons: panel?.querySelectorAll(".adj-add-row button").length ?? 0,
+    };
+  });
+  log(
+    "Lớp điều chỉnh gọn: bỏ text giải thích thừa, preset trong select",
+    layersTabInfo.hasPanel &&
+      layersTabInfo.hasSelect &&
+      !layersTabInfo.hasOldExplanation &&
+      layersTabInfo.addButtons >= 4,
+    JSON.stringify(layersTabInfo),
+  );
 
   // HSL adjustment
   await page.locator(".adj-add-row button", { hasText: "HSL" }).click();
@@ -157,8 +180,8 @@ try {
     `params=${JSON.stringify(adjust?.params)} pixel=${shifted}`,
   );
 
-  // Preset đen trắng trên adjustment đang chọn
-  await page.getByRole("button", { name: /^Đen trắng$/ }).click();
+  // Preset đen trắng trên adjustment đang chọn (preset nằm trong select)
+  await page.getByLabel("Chọn preset").selectOption("builtin-bw");
   await page.waitForTimeout(400);
   const gray = await pixel(650, 120);
   overlays = await storedOverlays();
@@ -180,11 +203,15 @@ try {
   const userPresets = await page.evaluate(() =>
     JSON.parse(localStorage.getItem("it_color_presets_v1") || "[]"),
   );
+  const presetOptionTexts = await page
+    .locator('select[aria-label="Chọn preset"] option')
+    .allTextContents();
   log(
-    "Lưu preset màu người dùng trong tab Lớp điều chỉnh",
+    "Lưu preset màu người dùng trong tab Lớp điều chỉnh + có trong select",
     Array.isArray(userPresets) &&
-      userPresets.some((p) => p.name === "Preset v2.4" && p.adjustment === "hsl"),
-    `presets=${userPresets.map((p) => p.name).join(",")}`,
+      userPresets.some((p) => p.name === "Preset v2.4" && p.adjustment === "hsl") &&
+      presetOptionTexts.includes("Preset v2.4"),
+    `presets=${userPresets.map((p) => p.name).join(",")} select=${presetOptionTexts.join(",")}`,
   );
 
   // Curves: kéo điểm giữa

@@ -33,6 +33,8 @@ interface Props {
   /** Hiện thước px trên/trái; kéo từ thước để tạo guide. */
   rulers?: boolean;
   onAddGuide?: (axis: "x" | "y", pos: number) => void;
+  /** UI nổi sát đáy canvas (PageBar) — không làm đổi kích thước canvas-shell. */
+  bottomFloating?: ReactNode;
 }
 
 const MIN_SCALE = 0.05;
@@ -58,6 +60,7 @@ export default function EditorCanvas({
   floating,
   rulers = false,
   onAddGuide,
+  bottomFloating,
 }: Props) {
   const shellRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -601,6 +604,17 @@ export default function EditorCanvas({
               : { top: guideGhost.pos }
           }
         />
+      )}
+      {bottomFloating && (
+        <div
+          className="canvas-bottom-floating"
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.stopPropagation()}
+        >
+          {bottomFloating}
+        </div>
       )}
       {floating && (
         <div

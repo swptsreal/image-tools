@@ -185,36 +185,93 @@ export function applyAdjustmentPixels(
 ) {
   if (kind === "lut") {
     const lut = params as LutParams;
-    if (!lut.data || lut.data.length < 24 || lut.size < 2) return;
+    const size = lut.size;
+    const data = lut.data;
+    if (!data || data.length < 24 || size < 2) return;
+    const maxIndex = size - 1;
+    const size2 = size * size;
+    const invMax = maxIndex / 255;
     for (let i = 0; i < pixels.length; i += 4) {
-      const [r, g, b] = applyLutPixel(
-        lut.data,
-        lut.size,
-        pixels[i] ?? 0,
-        pixels[i + 1] ?? 0,
-        pixels[i + 2] ?? 0,
-      );
-      pixels[i] = r;
-      pixels[i + 1] = g;
-      pixels[i + 2] = b;
+      if ((pixels[i + 3] ?? 0) === 0) continue;
+      const rf = (pixels[i] ?? 0) * invMax;
+      const gf = (pixels[i + 1] ?? 0) * invMax;
+      const bf = (pixels[i + 2] ?? 0) * invMax;
+      const r0 = rf >= maxIndex ? maxIndex : Math.floor(rf);
+      const g0 = gf >= maxIndex ? maxIndex : Math.floor(gf);
+      const b0 = bf >= maxIndex ? maxIndex : Math.floor(bf);
+      const r1 = r0 < maxIndex ? r0 + 1 : r0;
+      const g1 = g0 < maxIndex ? g0 + 1 : g0;
+      const b1 = b0 < maxIndex ? b0 + 1 : b0;
+      const fr = rf - r0;
+      const fg = gf - g0;
+      const fb = bf - b0;
+      const baseB0 = b0 * size2;
+      const baseB1 = b1 * size2;
+      const i000 = (baseB0 + g0 * size + r0) * 3;
+      const i100 = (baseB0 + g0 * size + r1) * 3;
+      const i010 = (baseB0 + g1 * size + r0) * 3;
+      const i110 = (baseB0 + g1 * size + r1) * 3;
+      const i001 = (baseB1 + g0 * size + r0) * 3;
+      const i101 = (baseB1 + g0 * size + r1) * 3;
+      const i011 = (baseB1 + g1 * size + r0) * 3;
+      const i111 = (baseB1 + g1 * size + r1) * 3;
+      for (let c = 0; c < 3; c++) {
+        const c00 = data[i000 + c]! + (data[i100 + c]! - data[i000 + c]!) * fr;
+        const c10 = data[i010 + c]! + (data[i110 + c]! - data[i010 + c]!) * fr;
+        const c01 = data[i001 + c]! + (data[i101 + c]! - data[i001 + c]!) * fr;
+        const c11 = data[i011 + c]! + (data[i111 + c]! - data[i011 + c]!) * fr;
+        const c0 = c00 + (c10 - c00) * fg;
+        const c1 = c01 + (c11 - c01) * fg;
+        pixels[i + c] = Math.round(clamp255(c0 + (c1 - c0) * fb));
+      }
     }
     return;
   }
   if (kind === "hsl") {
     const p = params as HslParams;
     if (!p.hue && !p.saturation && !p.lightness) return;
+    const hueShift = p.hue / 360;
+    const satScale = 1 + p.saturation / 100;
+    const lightAdd = p.lightness / 100;
     for (let i = 0; i < pixels.length; i += 4) {
       if ((pixels[i + 3] ?? 0) === 0) continue;
-      const [h, s, l] = rgbToHsl(pixels[i] ?? 0, pixels[i + 1] ?? 0, pixels[i + 2] ?? 0);
-      const [r, g, b] = hslToRgb(h + p.hue, s * (1 + p.saturation / 100), l + p.lightness);
-      pixels[i] = r;
-      pixels[i + 1] = g;
-      pixels[i + 2] = b;
+      const rn = (pixels[i] ?? 0) / 255;
+      const gn = (pixels[i + 1] ?? 0) / 255;
+      const bn = (pixels[i + 2] ?? 0) / 255;
+      const max = rn >= gn ? (rn >= bn ? rn : bn) : gn >= bn ? gn : bn;
+      const min = rn <= gn ? (rn <= bn ? rn : bn) : gn <= bn ? gn : bn;
+      const l = (max + min) / 2;
+      let s = 0;
+      let h = 0;
+      if (max !== min) {
+        const d = max - min;
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
+        else if (max === gn) h = ((bn - rn) / d + 2) / 6;
+        else h = ((rn - gn) / d + 4) / 6;
+      }
+      let hn = h + hueShift;
+      hn -= Math.floor(hn);
+      const sn = Math.max(0, Math.min(1, s * satScale));
+      const ln = Math.max(0, Math.min(1, l + lightAdd));
+      if (sn <= 0 || ln <= 0 || ln >= 1) {
+        const v = Math.round(ln * 255);
+        pixels[i] = v;
+        pixels[i + 1] = v;
+        pixels[i + 2] = v;
+        continue;
+      }
+      const q = ln < 0.5 ? ln * (1 + sn) : ln + sn - ln * sn;
+      const p2 = 2 * ln - q;
+      pixels[i] = Math.round(hueToRgb(p2, q, hn + 1 / 3) * 255);
+      pixels[i + 1] = Math.round(hueToRgb(p2, q, hn) * 255);
+      pixels[i + 2] = Math.round(hueToRgb(p2, q, hn - 1 / 3) * 255);
     }
     return;
   }
   const lut = kind === "curves" ? curvesLut(params as CurvesParams) : levelsLut(params as LevelsParams);
   for (let i = 0; i < pixels.length; i += 4) {
+    if ((pixels[i + 3] ?? 0) === 0) continue;
     pixels[i] = lut[pixels[i] ?? 0]!;
     pixels[i + 1] = lut[pixels[i + 1] ?? 0]!;
     pixels[i + 2] = lut[pixels[i + 2] ?? 0]!;

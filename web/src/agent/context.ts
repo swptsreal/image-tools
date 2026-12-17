@@ -69,6 +69,16 @@ export async function summarizeDoc(doc: PendingFile): Promise<{
   thumbnail: string;
 }> {
   const { width, height } = await docSize(doc);
+  const placeholders: string[] = [];
+  for (const layer of doc.layers) {
+    if (layer.type !== "text") continue;
+    const text = String((layer as unknown as Record<string, unknown>).text ?? "");
+    for (const match of text.matchAll(/(\\?)\{\{\s*([^}]+?)\s*\}\}/g)) {
+      if (match[1] === "\\") continue;
+      const key = match[2]!.trim();
+      if (key && !placeholders.includes(key)) placeholders.push(key);
+    }
+  }
   const summary: DocSummary = {
     width,
     height,
@@ -80,6 +90,16 @@ export async function summarizeDoc(doc: PendingFile): Promise<{
       hidden: group.hidden,
       locked: group.locked,
     })),
+    title: doc.title,
+    activePageId: doc.activePageId,
+    pages: doc.pages.map((page) => ({
+      id: page.id,
+      name: page.name,
+      width: page.width,
+      height: page.height,
+      active: page.id === doc.activePageId,
+    })),
+    placeholders,
   };
   const thumbnail = await makeThumbnail(doc);
   return { summary, thumbnail };

@@ -26,7 +26,7 @@ Giới hạn mềm **100 lượt/ngày cho toàn server** (đặt lại 00:00 UT
 | **Ảnh thẻ**                | 2 tab: `segment` + `gravity=face` + `zoom` (AI), và Cắt nhanh client-side từ ảnh gốc, kèm khổ in PDF     |
 | **Ảnh sản phẩm**           | `segment` + `background` + `fit=pad` theo chuẩn sàn                                                      |
 | **Edit** (mặc định)        | Chữ, logo, sticker, **Mã QR** (sửa lại được + tải PNG/SVG), **Hút màu (`I`) & Bảng màu**, 4 loại bút (cọ/mực/dạ/chì), Tẩy, 9 hình dựng sẵn, template — kéo trực tiếp trên canvas, 0đ |
-| **Trợ lý AI (BYOK)**       | Gọi trực tiếp Google Gemini API từ trình duyệt (key mã hoá passphrase): planner `gemini-3.5-flash-lite` + sửa ảnh `2.5`/`3.1` + 33 tool thao tác editor (v2.4: vùng chọn, fill, mask, adjustment, style, typography, guide, merge…) |
+| **Trợ lý AI (BYOK)**       | Gọi trực tiếp Google Gemini API từ trình duyệt (key mã hoá passphrase): planner `gemini-3.5-flash-lite` + sửa ảnh `2.5`/`3.1` + **45 tool** thao tác editor (v2.4: vùng chọn, fill, mask, adjustment, style, typography, guide, merge…; v2.5: trang, mẫu, brand, magic resize, CSV, SVG, chữ cong) |
 | **Layer ảnh**              | Kéo ảnh từ filmstrip vào canvas; di chuyển, resize, độ mờ riêng từng layer — 0đ                          |
 | **Chuột phải**             | Context menu layer/group/filmstrip/canvas/history: multi-select, opacity, export layer, truncate history |
 | **Layer style**            | Blend mode 8 chế độ, text outline, bóng đổ/viền ảnh, bóng shape, xoay tự do                              |
@@ -34,12 +34,21 @@ Giới hạn mềm **100 lượt/ngày cho toàn server** (đặt lại 00:00 UT
 | **Vùng chọn & fill (v2.4)** | Marquee / ellipse / lasso / magic wand, add / subtract / intersect, feather, fill màu đặc hoặc gradient, copy / cut / paste vùng chọn, xoá tạo layer mask - 0đ |
 | **Layer mask & clipping (v2.4)** | Layer mask không phá huỷ từ vùng chọn, mask brush trắng / tẩy, bật / tắt / xoá mask, clipping mask theo alpha layer dưới - 0đ |
 | **Adjustment layer & LUT (v2.4)** | Nằm trong công cụ **Chỉnh màu & filter → tab Lớp điều chỉnh**: Curves, Levels, HSL, preset màu (built-in + tự lưu), import LUT `.cube` ≤2MB, áp lên layer bên dưới / trong group - 0đ |
-| **Chỉnh màu 2 tab (v2.4)** | Tab **Bộ lọc** (slider, preset, histogram, palette) và tab **Lớp điều chỉnh** (Curves/Levels/HSL/LUT, preset, chỉnh sửa adjustment layer) - 0đ |
+| **Chỉnh màu 2 tab (v2.4)** | Tab **Bộ lọc** (slider, preset, histogram, palette) và tab **Lớp điều chỉnh** gọn (Curves/Levels/HSL/LUT, preset trong select, danh sách lớp + trình sửa, tối ưu kéo slider mượt) - 0đ |
 | **Edit inspector 4 tab (v2.4)** | **Vẽ** (bút, màu nét, độ dày/mờ, hình dạng, sticker, bảng màu), **Thêm** (chữ, logo, QR, template, thước/lưới/guide), **Lớp** (mask, layer nâng cao, thuộc tính layer theo loại), **Hiệu ứng** (layer style) — gọn, không thanh dài - 0đ |
 | **Layer style & nâng cao (v2.4)** | Stroke, drop shadow, glow, gradient overlay; copy / paste layer style; merge down, lock alpha, fill opacity, color tag - 0đ |
 | **Typography nâng cao (v2.4)** | Font self-host / Google lazy / tải lên (Blob Store), weight, giãn cách chữ, line-height, khung wrap, auto-fit, căn lề - 0đ |
 | **Thước, guide & lưới (v2.4)** | Ruler px ngang / dọc, kéo guide từ thước, grid + cỡ ô, snap layer vào guide / grid, lưu theo document qua F5 - 0đ |
 | **Hình dạng nâng cao (v2.4)** | Gradient nền, nét đứt (dash), line cap / join cho shape - 0đ |
+| **Multi-page / Artboard (v2.5)** | Nhiều trang trong một thiết kế (chỉ tài liệu tạo từ Thiết kế mới/mẫu mới hiện PageBar), PageBar nổi trong canvas (không đổi layout), thêm/nhân bản/đổi tên/đổi thứ tự/xoá trang, undo + F5, shortcut `Alt+PageUp/Down` - 0đ |
+| **Template Gallery (v2.5)** | 24 mẫu built-in theo 6 danh mục + tìm kiếm không dấu + preview; lưu thiết kế thành mẫu “Của tôi”; xuất/nhập `.itdesign` (ZIP JSON + assets) cho thiết kế và mẫu - 0đ |
+| **Brand Kit (v2.5)** | Bộ màu, font, logo local (IndexedDB `image-tools-library`); áp nhanh vào text/shape/QR qua swatch trong inspector, chèn logo layer - 0đ |
+| **Magic Resize (v2.5)** | Đổi kích thước trang/tất cả trang với bố cục thông minh (neo 3×3), scale đều hoặc kéo giãn; nền cover/contain/stretch + màu tô; preview + undo; transform mask/guide/style - 0đ |
+| **Data Merge / CSV (v2.5)** | Trộn CSV (BOM, `;`/`,`/Tab, quote, newline) vào placeholder `{{Tên cột}}` tạo thiết kế nhiều trang mới, giữ template gốc; xuất ZIP ảnh / PDF nhiều trang - 0đ |
+| **SVG & tài nguyên (v2.5)** | Nhập SVG sanitize (chặn script/event/URL ngoài) thành layer ảnh + giữ nguồn vector; xuất SVG vector cho text/shape hoặc fallback raster cho layer phức tạp; thư viện 50 tài nguyên icon/trang trí/khung/nền + upload “Của tôi” - 0đ |
+| **Chữ trên đường cong (v2.5)** | Text path cung tròn / vòng tròn / đường cong (bán kính, góc, độ cong, offset, lật hướng) trong tab Lớp; preview/export/F5/undo thống nhất - 0đ |
+| **Preset xuất theo kênh (v2.5)** | Instagram, TikTok, YouTube, Facebook, Shopee/Lazada, avatar, in A4 300 DPI kèm bleed 0/3mm; PDF nhiều trang (pdf-lib), ZIP ảnh, tuỳ chỉnh kích thước/quality, tuỳ chọn áp kích thước vào thiết kế - 0đ (trừ AVIF chủ động) |
+| **Tích hợp v2.5** | Option **Thiết kế** trên thanh rail mở `DesignDrawer` (mẫu, trang, brand, dữ liệu, nhập/xuất); Command Palette ~20 lệnh thiết kế/xuất, context menu trang/canvas, ShortcutHelp, Gemini Agent +12 tool, DesignDrawer modal/mobile full-screen - 0đ |
 | **Group isolation**        | Opacity/blend nhóm áp lên composite offscreen, không nhân từng layer                                     |
 | **Nhóm layer**             | Chọn nhiều layer → nhóm; chuyển layer vào/ra nhóm bằng menu hoặc kéo-thả                                 |
 | **Align & export**         | Căn/phân bố nhiều layer, gộp layer hiện, xuất tất cả layer ZIP                                           |

@@ -54,7 +54,7 @@ import EditorShell from '../components/EditorShell';
 import EditorCanvas from '../components/EditorCanvas';
 import Filmstrip from '../components/Filmstrip';
 import ContextMenu, { type ContextMenuItem } from '../components/ContextMenu';
-import { ctx2d, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
+import { ctx2d, downloadBlob, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
 import { loadImage, getCachedImage } from '../lib/image-cache';
 import {
   isBackground,
@@ -135,7 +135,18 @@ import {
   type PenKind,
   type StrokePoint,
 } from '../lib/strokes';
-import type { PendingFile } from '../files';
+import { useFiles, type PendingFile } from '../files';
+import DesignDrawer, {
+  type DesignDrawerTab,
+  type DesignResourceView,
+} from '../components/DesignDrawer';
+import PageBar from '../components/PageBar';
+import { DEFAULT_BRAND_KIT, loadBrandKit, type BrandKit, type BrandLogo } from '../lib/library';
+import { brandLogoUrl } from '../lib/brand-kit';
+import { resourceSvg, svgToDataUrl, type ResourceDef } from '../lib/resources';
+import { importSvgFile } from '../lib/svg-import';
+import type { TextPathConfig } from '../lib/text-path';
+import { exportPageBlob, exportPdf } from '../lib/export-presets';
 import { usePreview } from '../preview-context';
 import { usePanelStatus, useStatus } from '../status-context';
 import {
@@ -146,7 +157,7 @@ import {
 } from '../lib/color-analysis';
 import PaletteStrip from '../components/PaletteStrip';
 import QrModal from '../components/QrModal';
-import type { QrConfig } from '../lib/qr';
+import { renderQrToDataUrl, type QrConfig } from '../lib/qr';
 import { useToolMode } from '../tool-mode-context';
 import { useShortcuts } from '../shortcuts-context';
 import {
@@ -213,6 +224,7 @@ interface TextOverlay extends BaseOverlay {
   boxWidth?: number;
   boxHeight?: number;
   autoFit?: boolean;
+  textPath?: TextPathConfig;
 }
 
 interface LogoOverlay extends BaseOverlay {
@@ -281,6 +293,8 @@ interface ImageOverlay extends BaseOverlay {
   borderColor?: string;
   borderWidth?: number;
   qrConfig?: QrConfig;
+  svgSource?: string;
+  svgMeta?: { viewBox: string; width: number; height: number };
 }
 
 interface AdjustOverlay extends BaseOverlay {
@@ -1022,6 +1036,7 @@ function hit(
 
 export default function ComposePanel() {
   const image = useActiveImage();
+  const filesApi = useFiles();
   const { setLayers, setGroups: setDocGroups, setActiveLayerId, flush } = image;
   const { setPreviewFile } = usePreview();
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
@@ -1068,6 +1083,15 @@ export default function ComposePanel() {
   const [shapeKind, setShapeKind] = useState<ShapeKind>('arrow');
   const [shapeFill, setShapeFill] = useState(true);
   const [editTab, setEditTab] = useState<'draw' | 'add' | 'layer' | 'effects'>('draw');
+  const [designOpen, setDesignOpen] = useState(false);
+  const [designTab, setDesignTab] = useState<DesignDrawerTab>('templates');
+  const [designResourceView, setDesignResourceView] = useState<DesignResourceView>('templates');
+  const [brandKit, setBrandKit] = useState<BrandKit>(() => ({
+    ...DEFAULT_BRAND_KIT,
+    colors: [],
+    fonts: [],
+    logos: [],
+  }));
   const [bgVersion, setBgVersion] = useState(0);
   // v2.4: vùng chọn, mask, guides/grid, adjustment presets
   const selectionRef = useRef<SelectionMask | null>(null);
@@ -1111,6 +1135,10 @@ export default function ComposePanel() {
   const [gridSize, setGridSize] = useState(24);
 
   const key = image.active?.key ?? null;
+  const pages = image.active?.pages ?? [];
+  const activePageId = image.active?.activePageId ?? '';
+  const activePage = pages.find((page) => page.id === activePageId) ?? pages[0] ?? null;
+  const isDesignDoc = Boolean(image.active?.isDesign);
 
   const overlays = useMemo(
     () =>
@@ -1200,6 +1228,33 @@ export default function ComposePanel() {
   const rafRef = useRef<number | null>(null);
   const previewToken = useRef(0);
   const picker = useFilePicker(image.addFiles);
+  const [docViewReadyKey, setDocViewReadyKey] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    void loadBrandKit().then((kit) => {
+      if (alive) setBrandKit(kit);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      const requested = localStorage.getItem('it_design_open');
+      if (!requested) return;
+      localStorage.removeItem('it_design_open');
+      if (requested === 'templates') openDesign('templates');
+      else if (requested === 'pages') openDesign('pages');
+      else if (requested === 'brand') openDesign('brand');
+      else if (requested === 'data') openDesign('data');
+      else if (requested === 'io') openDesign('io');
+      else if (requested === 'resources') openDesign('templates', 'resources');
+    } catch {
+      /* bỏ qua */
+    }
+  }, []);
 
   const selectedOverlay =
     overlays.find((overlay) => overlay.id === selected) ?? null;
@@ -1249,44 +1304,75 @@ export default function ComposePanel() {
     };
   }, [overlays]);
 
-  // Lưu/nạp thước, guide, grid theo từng document.
+  // Option "Thiết kế" trên rail: mở DesignDrawer khi đang ở Edit.
+  useEffect(() => {
+    const onOpenDesign = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          tab?: DesignDrawerTab;
+          resourceView?: DesignResourceView;
+        }>
+      ).detail;
+      openDesign(
+        detail?.tab ?? 'templates',
+        detail?.resourceView ?? 'templates'
+      );
+    };
+    window.addEventListener('it:open-design', onOpenDesign);
+    return () => window.removeEventListener('it:open-design', onOpenDesign);
+  }, []);
+
+  // Lưu/nạp thước, guide, grid theo từng trang (mirror localStorage v2.4 cho trang active).
+  const docViewKey =
+    key && activePageId ? `it_docview_${key}_${activePageId}` : key ? `it_docview_${key}` : "";
   useEffect(() => {
     if (!key) {
       setGuides([]);
       setRulersVisible(false);
       setGridVisible(false);
       setGridSize(24);
+      setDocViewReadyKey("");
       return;
     }
     try {
-      const raw = localStorage.getItem(`it_docview_${key}`);
-      if (!raw) return;
-      const saved = JSON.parse(raw) as {
-        guides?: GuideLine[];
-        rulers?: boolean;
-        gridVisible?: boolean;
-        gridSize?: number;
-      };
-      setGuides(Array.isArray(saved.guides) ? saved.guides : []);
-      setRulersVisible(Boolean(saved.rulers));
-      setGridVisible(Boolean(saved.gridVisible));
-      setGridSize(Number(saved.gridSize) > 0 ? Number(saved.gridSize) : 24);
+      const rawPage = docViewKey ? localStorage.getItem(docViewKey) : null;
+      const rawLegacy = localStorage.getItem(`it_docview_${key}`);
+      const raw = rawPage ?? rawLegacy;
+      if (raw) {
+        const saved = JSON.parse(raw) as {
+          guides?: GuideLine[];
+          rulers?: boolean;
+          gridVisible?: boolean;
+          gridSize?: number;
+        };
+        setGuides(Array.isArray(saved.guides) ? saved.guides : []);
+        setRulersVisible(Boolean(saved.rulers));
+        setGridVisible(Boolean(saved.gridVisible));
+        setGridSize(Number(saved.gridSize) > 0 ? Number(saved.gridSize) : 24);
+      } else {
+        setGuides([]);
+        setRulersVisible(false);
+        setGridVisible(false);
+        setGridSize(24);
+      }
     } catch {
       /* bỏ qua */
+    } finally {
+      setDocViewReadyKey(docViewKey);
     }
-  }, [key]);
+  }, [key, activePageId]);
 
   useEffect(() => {
-    if (!key) return;
+    if (!key || !docViewKey) return;
+    if (docViewReadyKey !== docViewKey) return;
     try {
-      localStorage.setItem(
-        `it_docview_${key}`,
-        JSON.stringify({ guides, rulers: rulersVisible, gridVisible, gridSize }),
-      );
+      const payload = JSON.stringify({ guides, rulers: rulersVisible, gridVisible, gridSize });
+      localStorage.setItem(docViewKey, payload);
+      if (activePageId) localStorage.setItem(`it_docview_${key}`, payload);
     } catch {
       /* bỏ qua */
     }
-  }, [key, guides, rulersVisible, gridVisible, gridSize]);
+  }, [docViewReadyKey, docViewKey, key, activePageId, guides, rulersVisible, gridVisible, gridSize]);
 
   // Lệnh từ Command Palette / nơi khác gửi vào editor.
   useEffect(() => {
@@ -1335,6 +1421,67 @@ export default function ComposePanel() {
         case 'upload-font':
           fontInput.current?.click();
           break;
+        case 'open-design-templates':
+          openDesign('templates');
+          break;
+        case 'open-design-resources':
+          openDesign('templates', 'resources');
+          break;
+        case 'open-design-pages':
+        case 'new-design':
+        case 'magic-resize':
+          openDesign('pages');
+          break;
+        case 'open-design-brand':
+        case 'brand-kit':
+          openDesign('brand');
+          break;
+        case 'open-design-data':
+        case 'merge-csv':
+          openDesign('data');
+          break;
+        case 'open-design-io':
+        case 'import-svg':
+        case 'export-svg':
+          openDesign('io');
+          break;
+        case 'text-path':
+          setEditTab('layer');
+          notify('Chọn layer chữ rồi mở mục “Đường chữ (cong)” trong tab Lớp.', 'info');
+          break;
+        case 'add-page': {
+          if (!key || !isDesignDoc) break;
+          const id = filesApi.addPage(key);
+          if (id) notify('Đã thêm trang trống.', 'success');
+          else notify('Đã đạt giới hạn 100 trang.', 'warn');
+          break;
+        }
+        case 'duplicate-page': {
+          if (!key || !activePageId || !isDesignDoc) break;
+          const id = filesApi.addPage(key, { duplicateOf: activePageId });
+          if (id) notify('Đã nhân bản trang.', 'success');
+          break;
+        }
+        case 'delete-page': {
+          if (!key || !activePageId || pages.length <= 1 || !isDesignDoc) break;
+          filesApi.deletePage(key, activePageId);
+          notify('Đã xoá trang.', 'success');
+          break;
+        }
+        case 'next-page': {
+          if (!key || !isDesignDoc) break;
+          const index = pages.findIndex((page) => page.id === activePageId);
+          if (index >= 0 && index < pages.length - 1) {
+            filesApi.setActivePage(key, pages[index + 1]!.id);
+          }
+          break;
+        }
+        case 'prev-page': {
+          if (!key || !isDesignDoc) break;
+          const index = pages.findIndex((page) => page.id === activePageId);
+          if (index > 0) filesApi.setActivePage(key, pages[index - 1]!.id);
+          break;
+        }
         default:
           break;
       }
@@ -1367,6 +1514,34 @@ export default function ComposePanel() {
     window.addEventListener('it:docview-changed', onDocView);
     return () => window.removeEventListener('it:docview-changed', onDocView);
   }, [key]);
+
+  // Nhận sự kiện magic resize để scale guide của trang hiện tại.
+  useEffect(() => {
+    const onResized = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          key?: string;
+          pageId?: string;
+          sx?: number;
+          sy?: number;
+        }>
+      ).detail;
+      if (!detail || !key || detail.key !== key || detail.pageId !== activePageId) return;
+      const sx = Number(detail.sx) > 0 ? Number(detail.sx) : 1;
+      const sy = Number(detail.sy) > 0 ? Number(detail.sy) : 1;
+      setGuides((prev) =>
+        prev.map((guide) => ({
+          ...guide,
+          pos:
+            guide.axis === "x"
+              ? Math.round(guide.pos * sx)
+              : Math.round(guide.pos * sy),
+        }))
+      );
+    };
+    window.addEventListener("it:page-resized", onResized);
+    return () => window.removeEventListener("it:page-resized", onResized);
+  }, [key, activePageId]);
 
   // Cầu nối Agent (Gemini BYOK) -> thao tác vùng chọn/mask trên editor đang mở.
   useEffect(() => {
@@ -1477,7 +1652,22 @@ export default function ComposePanel() {
     bitmaps.current.clear();
     setDone(false);
     setError(null);
-  }, [image.active?.key]);
+  }, [image.active?.key, activePageId]);
+
+  useEffect(() => {
+    selectionRef.current = null;
+    selectionVisualRef.current = null;
+    setHasSelection(false);
+    strokeRef.current = null;
+    shapeDraftRef.current = null;
+    selectDraftRef.current = null;
+    maskPaintRef.current = null;
+    setMaskEditId(null);
+    drag.current = null;
+    guidesRef.current = null;
+    cancelLiveFrame();
+    clearLive();
+  }, [activePageId]);
 
   // Đổi chế độ/ảnh thì bỏ nét đang vẽ dở, tránh preview nằm lại trên canvas.
   useEffect(() => {
@@ -1486,7 +1676,7 @@ export default function ComposePanel() {
     guidesRef.current = null;
     cancelLiveFrame();
     clearLive();
-  }, [mode, image.active?.key]);
+  }, [mode, image.active?.key, activePageId]);
   // Cache ảnh nền để mỗi frame kéo/thả chỉ cần drawImage, không render lại layer.
   const backgroundLayer = image.active?.layers.find(isBackground);
   useEffect(() => {
@@ -1810,6 +2000,231 @@ export default function ComposePanel() {
 
   function persistNow() {
     if (key) void flush(key);
+  }
+
+  function openDesign(
+    tab: DesignDrawerTab = 'templates',
+    resourceView: DesignResourceView = 'templates'
+  ) {
+    setDesignTab(tab);
+    setDesignResourceView(resourceView);
+    setDesignOpen(true);
+  }
+
+  function handleImageSize(size: { w: number; h: number }) {
+    setNatural(size);
+    if (key && activePageId) {
+      filesApi.syncPageDimensions(key, activePageId, size.w, size.h);
+    }
+  }
+
+  function applyBrandColor(hex: string) {
+    setDrawColor(hex);
+    if (selectedOverlay && !selectedOverlay.locked) {
+      if (
+        selectedOverlay.type === 'text' ||
+        selectedOverlay.type === 'sticker'
+      ) {
+        updateOverlay(selectedOverlay.id, {
+          color: hex,
+          ...(selectedOverlay.type === 'sticker' ? { url: '' } : {}),
+        } as Partial<Overlay>);
+      } else if (selectedOverlay.type === 'shape') {
+        const closed = isClosedShape(selectedOverlay.shape);
+        if (closed && selectedOverlay.fill) {
+          updateOverlay(selectedOverlay.id, { fill: hex });
+        } else {
+          updateOverlay(selectedOverlay.id, { stroke: hex });
+        }
+      } else if (selectedOverlay.type === 'image' && selectedOverlay.qrConfig) {
+        const nextConfig = { ...selectedOverlay.qrConfig, fg: hex };
+        updateOverlay(selectedOverlay.id, {
+          qrConfig: nextConfig,
+          url: renderQrToDataUrl(nextConfig),
+        });
+      }
+    }
+    notify(`Đã áp màu thương hiệu ${hex}.`, 'info');
+  }
+
+  function patchTextPath(patch: Partial<TextPathConfig>) {
+    if (!selectedOverlay || selectedOverlay.type !== 'text') return;
+    const current: TextPathConfig =
+      selectedOverlay.textPath && selectedOverlay.textPath.kind !== 'none'
+        ? selectedOverlay.textPath
+        : {
+            kind: 'arc',
+            startAngle: -90,
+            sweep: 120,
+            bend: 0.5,
+            offset: 0,
+            flip: false,
+          };
+    updateOverlay(selectedOverlay.id, {
+      textPath: { ...current, ...patch },
+    } as Partial<Overlay>);
+  }
+
+  function applyBrandFont(fontId: string) {
+    if (selectedOverlay?.type !== 'text') {
+      notify('Chọn layer chữ để áp font thương hiệu.', 'info');
+      return;
+    }
+    applyFontToSelected(fontId);
+    notify('Đã áp font thương hiệu.', 'info');
+  }
+
+  async function insertBrandLogo(logo: BrandLogo) {
+    if (!natural) throw new Error('Chưa có thiết kế.');
+    const url = await brandLogoUrl(logo);
+    if (!url) throw new Error('Không đọc được logo thương hiệu.');
+    const image = await loadImage(url);
+    const width = Math.max(24, Math.round(natural.w * 0.25));
+    const height = Math.max(
+      1,
+      Math.round(width * ((image.naturalHeight || 1) / Math.max(1, image.naturalWidth)))
+    );
+    const id = crypto.randomUUID();
+    bitmaps.current.set(id, image);
+    const overlay: LogoOverlay = {
+      id,
+      type: 'logo',
+      url,
+      name: logo.name,
+      width,
+      height,
+      x: Math.round((natural.w - width) / 2),
+      y: Math.round((natural.h - height) / 2),
+      opacity: 1,
+      hidden: false,
+      locked: false,
+      groupId: selectedGroup,
+    };
+    setOverlays((prev) => [...prev, overlay]);
+    setSelected(id);
+    setDone(false);
+    setTick((value) => value + 1);
+  }
+
+  async function insertResource(resource: ResourceDef) {
+    if (!natural) throw new Error('Chưa có thiết kế.');
+    const url = svgToDataUrl(resourceSvg(resource, '#f97316'));
+    const image = await loadImage(url);
+    const fullPage = resource.category === 'background' || resource.category === 'frame';
+    let width = natural.w;
+    let height = natural.h;
+    let x = 0;
+    let y = 0;
+    if (!fullPage) {
+      const side = Math.round(Math.min(natural.w, natural.h) * 0.25);
+      width = side;
+      height = side;
+      x = Math.round((natural.w - width) / 2);
+      y = Math.round((natural.h - height) / 2);
+    }
+    const id = crypto.randomUUID();
+    bitmaps.current.set(id, image);
+    const overlay: ImageOverlay = {
+      id,
+      type: 'image',
+      name: resource.name,
+      url,
+      x,
+      y,
+      width,
+      height,
+      opacity: 1,
+      hidden: false,
+      locked: false,
+      groupId: selectedGroup,
+    };
+    setOverlays((prev) => [...prev, overlay]);
+    setSelected(id);
+    setDone(false);
+    setTick((value) => value + 1);
+  }
+
+  async function importSvgLayer(file: File) {
+    if (!natural) {
+      notify('Hãy thêm ảnh hoặc tạo thiết kế trước khi nhập SVG.', 'info');
+      return;
+    }
+    try {
+      const result = await importSvgFile(file, natural.w, natural.h);
+      const layer = result.layer as unknown as ImageOverlay;
+      if (layer.url) {
+        bitmaps.current.set(layer.id, await loadImage(layer.url));
+      }
+      setOverlays((prev) => [...prev, layer]);
+      setSelected(layer.id);
+      setDone(false);
+      setTick((value) => value + 1);
+      notify(
+        `Đã nhập SVG ${file.name}${result.warnings.length > 0 ? ' (đã làm sạch nội dung không an toàn)' : ''}.`,
+        'success'
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không nhập được SVG.', 'error');
+    }
+  }
+
+  async function exportPagePng(pageId: string) {
+    if (!image.active) return;
+    const page =
+      image.active.pages.find((entry) => entry.id === pageId) ?? activePage;
+    if (!page) return;
+    try {
+      const output = await exportPageBlob(page, {
+        width: page.width || 1080,
+        height: page.height || 1080,
+        format: 'png',
+        name: image.active.title ?? image.active.file.name,
+        pageLabel: page.name,
+      });
+      downloadBlob(output.file, output.file.name);
+      notify(`Đã xuất ${output.file.name}.`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không xuất được trang.', 'error');
+    }
+  }
+
+  async function exportAllPagesPdf() {
+    if (!image.active) return;
+    const pages = image.active.pages;
+    const base =
+      pages.find((page) => page.id === image.active!.activePageId) ?? pages[0];
+    if (!base) return;
+    try {
+      const bytes = await exportPdf(pages, {
+        name: image.active.title ?? image.active.file.name,
+        width: base.width || 1080,
+        height: base.height || 1080,
+        dpi: 96,
+        quality: 0.92,
+        fillColor: '#ffffff',
+      });
+      const safeBase = (image.active.title ?? image.active.file.name)
+        .replace(/\.[^.]+$/, '')
+        .replace(/[\\/:*?"<>|]+/g, '-')
+        .slice(0, 60);
+      downloadBlob(
+        new Blob([bytes.slice().buffer as ArrayBuffer], { type: 'application/pdf' }),
+        `${safeBase || 'design'}.pdf`
+      );
+      notify(`Đã xuất PDF ${pages.length} trang.`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không xuất được PDF.', 'error');
+    }
+  }
+
+  function handleDropFiles(files: FileList | File[]) {
+    const all = Array.from(files);
+    const svgFiles = all.filter(
+      (file) => file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)
+    );
+    const rest = all.filter((file) => !svgFiles.includes(file));
+    if (rest.length > 0) image.addFiles(rest);
+    for (const file of svgFiles) void importSvgLayer(file);
   }
 
   function updateOverlay(id: string, patch: Partial<Overlay>) {
@@ -3791,6 +4206,34 @@ export default function ComposePanel() {
       },
       { keys: 'mod+e', label: 'Gộp xuống', handler: () => void mergeDown() },
       {
+        keys: 'alt+pagedown',
+        label: 'Trang sau',
+        handler: () => {
+          if (!key || !isDesignDoc) return;
+          const index = pages.findIndex((page) => page.id === activePageId);
+          if (index >= 0 && index < pages.length - 1) {
+            filesApi.setActivePage(key, pages[index + 1]!.id);
+          }
+        },
+      },
+      {
+        keys: 'alt+pageup',
+        label: 'Trang trước',
+        handler: () => {
+          if (!key || !isDesignDoc) return;
+          const index = pages.findIndex((page) => page.id === activePageId);
+          if (index > 0) filesApi.setActivePage(key, pages[index - 1]!.id);
+        },
+      },
+      {
+        keys: 'mod+alt+n',
+        label: 'Thêm trang trống',
+        handler: () => {
+          if (!key || !isDesignDoc) return;
+          filesApi.addPage(key);
+        },
+      },
+      {
         keys: 'mod+s',
         label: 'Lưu',
         allowInInput: true,
@@ -3863,7 +4306,7 @@ export default function ComposePanel() {
             src={image.active?.url ?? null}
             maskSrc={image.backgroundMaskUrl}
             alt={image.active?.file.name ?? ''}
-            onDropFiles={image.addFiles}
+            onDropFiles={handleDropFiles}
             onDropFilmKey={(key) => {
               const item = image.pending.find((entry) => entry.key === key);
               if (item) void addFromTray(item);
@@ -3872,9 +4315,43 @@ export default function ComposePanel() {
               if (selected) setSelected(null);
             }}
             onPick={picker.open}
-            onImageSize={setNatural}
+            onImageSize={handleImageSize}
             rulers={rulersVisible}
             onAddGuide={addGuide}
+            bottomFloating={
+              image.active && isDesignDoc && pages.length > 0 ? (
+                <PageBar
+                  pages={pages}
+                  activePageId={activePageId}
+                  onSelect={(pageId) => {
+                    if (key) filesApi.setActivePage(key, pageId);
+                  }}
+                  onAdd={() => {
+                    if (!key) return;
+                    const id = filesApi.addPage(key);
+                    if (id) notify('Đã thêm trang trống.', 'success');
+                    else notify('Đã đạt giới hạn 100 trang.', 'warn');
+                  }}
+                  onDuplicate={(pageId) => {
+                    if (!key) return;
+                    filesApi.addPage(key, { duplicateOf: pageId });
+                  }}
+                  onDelete={(pageId) => {
+                    if (!key) return;
+                    filesApi.deletePage(key, pageId);
+                  }}
+                  onRename={(pageId, name) => {
+                    if (key) filesApi.renamePage(key, pageId, name);
+                  }}
+                  onReorder={(fromId, toIndex) => {
+                    if (key) filesApi.reorderPage(key, fromId, toIndex);
+                  }}
+                  onOpenDesign={(tab) => openDesign(tab ?? 'pages')}
+                  onExportPage={(pageId) => void exportPagePng(pageId)}
+                  onExportAllPdf={() => void exportAllPagesPdf()}
+                />
+              ) : undefined
+            }
             floating={
               hasSelection ||
               mode === 'marquee' ||
@@ -4073,6 +4550,22 @@ export default function ComposePanel() {
                   e.target.value = '';
                 }}
               />
+              {brandKit.colors.length > 0 && (
+                <div className="brand-quick-row" role="group" aria-label="Màu thương hiệu">
+                  <span className="brand-quick-label">Brand</span>
+                  {brandKit.colors.map((color) => (
+                    <button
+                      key={color.id}
+                      type="button"
+                      className="swatch"
+                      style={{ background: color.hex }}
+                      aria-label={`Màu brand ${color.name}`}
+                      title={`${color.name} · ${color.hex}`}
+                      onClick={() => applyBrandColor(color.hex)}
+                    />
+                  ))}
+                </div>
+              )}
 
               {editTab === 'draw' && (
                 <>
@@ -5690,6 +6183,172 @@ export default function ComposePanel() {
                       Khung rộng = 0 để chữ trải tự do. Auto-fit giảm cỡ chữ khi tràn khung.
                     </div>
                   </div>
+                  <div className="field text-path-field">
+                    <label htmlFor="ov-textpath-kind">Đường chữ (cong)</label>
+                    <select
+                      id="ov-textpath-kind"
+                      className="select"
+                      aria-label="Kiểu đường chữ"
+                      value={selectedOverlay.textPath?.kind ?? 'none'}
+                      onChange={(e) => {
+                        const kind = e.target.value as TextPathConfig['kind'];
+                        if (kind === 'none') {
+                          updateOverlay(selectedOverlay.id, {
+                            textPath: undefined,
+                          } as Partial<Overlay>);
+                        } else {
+                          updateOverlay(selectedOverlay.id, {
+                            textPath: {
+                              kind,
+                              startAngle: -90,
+                              sweep: 120,
+                              bend: 0.5,
+                              offset: 0,
+                              flip: false,
+                            },
+                          } as Partial<Overlay>);
+                        }
+                      }}
+                    >
+                      <option value="none">Không (chữ thẳng)</option>
+                      <option value="arc">Cung tròn</option>
+                      <option value="circle">Vòng tròn</option>
+                      <option value="curve">Đường cong</option>
+                    </select>
+                    {(selectedOverlay.textPath?.kind ?? 'none') !== 'none' && (
+                      <div className="text-path-controls">
+                        {selectedOverlay.textPath?.kind !== 'curve' && (
+                          <div>
+                            <label>
+                              Bán kính —{' '}
+                              {Math.round(
+                                selectedOverlay.textPath?.radius ??
+                                  (natural?.w ?? 1080) * 0.28
+                              )}
+                              px
+                            </label>
+                            <input
+                              type="range"
+                              min={20}
+                              max={Math.max(400, Math.round((natural?.w ?? 1080) * 0.9))}
+                              step={1}
+                              value={
+                                selectedOverlay.textPath?.radius ??
+                                Math.round((natural?.w ?? 1080) * 0.28)
+                              }
+                              aria-label="Bán kính đường chữ"
+                              onChange={(e) =>
+                                patchTextPath({ radius: Number(e.target.value) })
+                              }
+                            />
+                          </div>
+                        )}
+                        {selectedOverlay.textPath?.kind !== 'curve' && (
+                          <div>
+                            <label>
+                              Góc bắt đầu —{' '}
+                              {Math.round(selectedOverlay.textPath?.startAngle ?? -90)}°
+                            </label>
+                            <input
+                              type="range"
+                              min={-180}
+                              max={180}
+                              step={1}
+                              value={selectedOverlay.textPath?.startAngle ?? -90}
+                              aria-label="Góc bắt đầu chữ cong"
+                              onChange={(e) =>
+                                patchTextPath({
+                                  startAngle: Number(e.target.value),
+                                })
+                              }
+                            />
+                          </div>
+                        )}
+                        {selectedOverlay.textPath?.kind === 'arc' && (
+                          <div>
+                            <label>
+                              Góc quét — {Math.round(selectedOverlay.textPath?.sweep ?? 120)}°
+                            </label>
+                            <input
+                              type="range"
+                              min={20}
+                              max={340}
+                              step={1}
+                              value={selectedOverlay.textPath?.sweep ?? 120}
+                              aria-label="Góc quét chữ cong"
+                              onChange={(e) =>
+                                patchTextPath({ sweep: Number(e.target.value) })
+                              }
+                            />
+                          </div>
+                        )}
+                        {selectedOverlay.textPath?.kind === 'curve' && (
+                          <div>
+                            <label>
+                              Độ cong — {(selectedOverlay.textPath?.bend ?? 0.5).toFixed(2)}
+                            </label>
+                            <input
+                              type="range"
+                              min={-1}
+                              max={1}
+                              step={0.05}
+                              value={selectedOverlay.textPath?.bend ?? 0.5}
+                              aria-label="Độ cong chữ"
+                              onChange={(e) =>
+                                patchTextPath({ bend: Number(e.target.value) })
+                              }
+                            />
+                          </div>
+                        )}
+                        <div>
+                          <label>
+                            Vị trí trên đường —{' '}
+                            {Math.round(selectedOverlay.textPath?.offset ?? 0)}%
+                          </label>
+                          <input
+                            type="range"
+                            min={-100}
+                            max={100}
+                            step={1}
+                            value={selectedOverlay.textPath?.offset ?? 0}
+                            aria-label="Vị trí chữ trên đường"
+                            onChange={(e) =>
+                              patchTextPath({ offset: Number(e.target.value) })
+                            }
+                          />
+                        </div>
+                        <label className="checkbox">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedOverlay.textPath?.flip)}
+                            aria-label="Lật hướng chữ"
+                            onChange={(e) =>
+                              patchTextPath({ flip: e.target.checked })
+                            }
+                          />
+                          <span>Lật hướng chữ</span>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                  {brandKit.fonts.length > 0 && (
+                    <div className="field">
+                      <label>Font thương hiệu</label>
+                      <div className="chip-row">
+                        {brandKit.fonts.map((font) => (
+                          <button
+                            key={font.id}
+                            type="button"
+                            className="chip"
+                            aria-label={`Font brand ${font.name}`}
+                            onClick={() => applyBrandFont(font.fontId)}
+                          >
+                            {font.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <div className="field">
                     <label>Viền chữ</label>
                     <div
@@ -5999,6 +6658,18 @@ export default function ComposePanel() {
                     icon: Download,
                     onSelect: () => void exportOverlay(menuOverlay.id),
                   },
+                  {
+                    id: 'design-resize',
+                    label: 'Magic Resize…',
+                    icon: WandSparkles,
+                    onSelect: () => openDesign('pages'),
+                  },
+                  {
+                    id: 'design-save-template',
+                    label: 'Lưu thành mẫu…',
+                    icon: Sparkles,
+                    onSelect: () => openDesign('templates'),
+                  },
                   { kind: 'separator' },
                   {
                     id: 'delete',
@@ -6016,6 +6687,18 @@ export default function ComposePanel() {
                     icon: ClipboardPaste,
                     shortcut: 'Ctrl/Cmd+V',
                     onSelect: () => void pasteFromClipboard(),
+                  },
+                  {
+                    id: 'empty-magic-resize',
+                    label: 'Magic Resize…',
+                    icon: WandSparkles,
+                    onSelect: () => openDesign('pages'),
+                  },
+                  {
+                    id: 'empty-save-template',
+                    label: 'Lưu thành mẫu…',
+                    icon: Sparkles,
+                    onSelect: () => openDesign('templates'),
                   },
                   { kind: 'separator' },
                   ...(image.pending.length > 0
@@ -6044,6 +6727,24 @@ export default function ComposePanel() {
           }
         />
       )}
+      <DesignDrawer
+        open={designOpen}
+        initialTab={designTab}
+        initialResourceView={designResourceView}
+        onClose={() => setDesignOpen(false)}
+        brandKit={brandKit}
+        onBrandKitChange={setBrandKit}
+        selectedLayer={
+          selectedOverlay
+            ? (selectedOverlay as unknown as Record<string, unknown>)
+            : null
+        }
+        onApplyBrandColor={applyBrandColor}
+        onApplyBrandFont={applyBrandFont}
+        onInsertBrandLogo={insertBrandLogo}
+        onInsertResource={insertResource}
+        onImportSvgFile={importSvgLayer}
+      />
       <QrModal
         open={qrModal.open}
         initial={qrModal.initial}

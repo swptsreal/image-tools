@@ -1,6 +1,7 @@
-# V2.3 — Trạng thái triển khai
+# V2.5 — Trạng thái triển khai
 
-Cập nhật: bản deploy prod `66cffd87-a52d-4044-bdea-e1cb01b6fdba`.
+Cập nhật v2.5: triển khai đầy đủ theo [`PRD-v2.5.md`](PRD-v2.5.md) (client-first, 0 lượt Cloudflare, tương thích document v2.3/v2.4).
+Bản deploy prod gần nhất: `66cffd87-a52d-4044-bdea-e1cb01b6fdba`.
 
 ## Đã xong
 
@@ -112,11 +113,25 @@ PRD chi tiết: [`PRD-v2.4.md`](PRD-v2.4.md) — toàn bộ tính năng v2.4 ch�
 - [x] **Shape nâng cao** — gradient nền, nét đứt (dash), line cap / join.
 - [x] **Tích hợp W9** — Command Palette (vùng chọn, fill/gradient, mask, adjustment, merge, font, ruler/grid/guide), Context Menu LayerDock (mask, clipping, copy/paste style, lock alpha, color tag, merge down), ShortcutHelp cập nhật, Gemini Agent schema + 11 tool mới (`select_region`, `fill_selection`, `delete_selection`, `create_layer_mask`, `toggle_clip`, `add_adjustment_layer`, `set_text_style`, `set_layer_style`, `merge_down`, `add_guide`, `clear_guides`).
 - [x] **Inspector Edit 4 tab** — **Vẽ** (bút, màu nét, độ dày/mờ, hình dạng, sticker, bảng màu), **Thêm** (thêm chữ/logo/QR/template, thước/lưới/guide), **Lớp** (mask, layer nâng cao, thuộc tính layer theo loại), **Hiệu ứng** (layer style) — giảm chiều dài thanh công cụ, mobile/tablet không tràn ngang.
-- [x] **Test Playwright v2.4** — `check-selection` 6/6, `check-mask-clip` 4/4, `check-adjustments-style` 8/8, `check-typography-guides` 6/6, `check-layer-advanced` 5/5, `check-v24-integration` 6/6, `check-v24-agent` 10/10, `check-mobile` mở rộng 10/10; `npm run typecheck` + `npm run build` pass.
+- [x] **Test Playwright v2.4** — `check-selection` 6/6, `check-mask-clip` 4/4, `check-adjustments-style` 9/9, `check-typography-guides` 6/6, `check-layer-advanced` 5/5, `check-v24-integration` 6/6, `check-v24-agent` 10/10, `check-mobile` mở rộng 10/10; `npm run typecheck` + `npm run build` pass.
+
+## Đã xong v2.5 — Canva-lite
+
+PRD chi tiết: [`PRD-v2.5.md`](PRD-v2.5.md) — toàn bộ tính năng chạy client-side, 0 lượt Cloudflare, giữ tương thích IDB/Blob Store/document v2.4.
+
+- [x] **Multi-page / Artboard** — `DocPage[]` + mirror trang active ra `PendingFile`, PageBar nổi trong canvas (không đổi kích thước canvas/filmstrip/inspector) **chỉ hiển thị và có tác dụng với tài liệu tạo từ thiết kế** (`isDesign`, ẩn với ảnh upload thường), tạo thiết kế mới (preset/tự nhập/nền màu-trong suốt), thêm/nhân bản/đổi tên/đổi thứ tự/xoá trang, undo/redo + F5, guides/lưới theo trang, shortcut `Alt+PageUp/Down`, `Ctrl/Cmd+Alt+N`.
+- [x] **Template Gallery & `.itdesign`** — 24 mẫu built-in (6 danh mục, tìm kiếm không dấu, preview, placeholder), nút Home + tab Mẫu trong `DesignDrawer`, lưu thiết kế thành mẫu “Của tôi” (thumbnail), xuất/nhập `.itdesign` ZIP (design + template, validate zip-slip/hash/giới hạn), giữ select “Chèn template” cũ.
+- [x] **Brand Kit** — màu (`#RRGGBB`, tối đa 30), font (tối đa 10), logo (PNG/JPG/WebP/SVG sanitize, tối đa 10, ≤2MB) lưu `image-tools-library` + Blob Store; swatch brand trong inspector, áp màu/font vào layer, chèn logo layer, F5.
+- [x] **Magic Resize** — `lib/magic-resize.ts` (smart neo 3×3 / uniform / stretch; nền cover/contain/stretch + màu tô), preview, scope trang/tất cả trang, transform mask/guide/style, một bước undo, F5.
+- [x] **Data Merge / CSV** — parser CSV thuần client (BOM, `,` `;` Tab, quote/newline, lỗi dòng/cột), preview bảng, placeholder `{{Tên cột}}`, merge chunk có progress/huỷ, giới hạn 500 dòng, tạo thiết kế nhiều trang mới không sửa template.
+- [x] **SVG import/export & tài nguyên** — sanitize SVG (loại script/foreignObject/event/URL ngoài/DOCTYPE), raster hoá + lưu `svgSource`; export SVG vector cho text/shape/ảnh nhúng, fallback raster cho adjustment/mask/style/textPath; 50 tài nguyên built-in + upload SVG “Của tôi”.
+- [x] **Text on path** — cung tròn / vòng tròn / đường cong; điều khiển bán kính, góc bắt đầu, góc quét, độ cong, offset, lật hướng; grapheme tiếng Việt; preview/export dùng chung `lib/text-path.ts`; mask/style/clip/F5/undo.
+- [x] **Preset xuất theo kênh** — Instagram Vuông/Story, TikTok, YouTube, Facebook, Shopee/Lazada, Avatar, In A4 300 DPI bleed 0/3mm; PDF nhiều trang, ZIP ảnh, PNG/JPG/WebP, quality, tuỳ chọn áp kích thước vào thiết kế; luồng tải cũ giữ nguyên.
+- [x] **Tích hợp v2.5** — Option **Thiết kế** trên thanh rail (nhấn mới mở DesignDrawer; bỏ nút thiết kế khỏi inspector/PageBar), Command Palette lệnh thiết kế + xuất preset, context menu trang/canvas, ShortcutHelp, Mobile/Tablet `DesignDrawer` full-screen + PageBar compact, Gemini Agent +12 tool (tổng 45: `list_templates`, `create_from_template`, `create_blank_design`, `add_page`, `delete_page`, `set_active_page`, `update_page`, `magic_resize`, `apply_brand`, `set_text_path`, `import_svg`, `merge_csv`) + `get_document_state` có pages/placeholder.
+- [x] **Test Playwright v2.5** — `check-v25-pages` 7/7, `check-v25-templates` 9/9, `check-v25-brandkit` 4/4, `check-v25-magic-resize` 6/6, `check-v25-merge` 6/6, `check-v25-svg` 6/6, `check-v25-textpath` 5/5, `check-v25-export` 7/7, `check-v25-integration` 8/8, `check-v25-agent` 8/8, `check-v25-mobile` 9/9; `npm run typecheck` + `npm run build` pass.
 
 ### Lộ trình tiếp theo
 
-- [ ] Smart object / thay ảnh nguồn cho layer ảnh; skew layer; template gallery, multi-page, brand kit, magic resize, CSV data merge, SVG (**v2.5 Canva-lite**).
 - [ ] Generative fill theo vùng chọn, thay nền, retouch chân dung, clone/heal, batch recipe (**v2.6 AI & Retouch**).
 
 Đề xuất chi tiết v2.2, gồm layer nâng cao và right-click context menu:

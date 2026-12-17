@@ -27,6 +27,16 @@ import {
   type LayerTransform,
   type OverlayLayer,
 } from "./lib/layers";
+import {
+  cloneLayersWithNewIds,
+  clonePage,
+  newPageId,
+  pageSignature,
+  type DesignPageSeed,
+  type DesignSeed,
+  type DocPage,
+  type PageBackground,
+} from "./lib/pages";
 import { fileToDataUrl } from "./lib/data-url";
 import { loadImage } from "./lib/image-cache";
 
@@ -38,6 +48,9 @@ export interface DocSnapshot {
   layers: Layer[];
   groups: LayerGroup[];
   activeLayerId: string | null;
+  /** v2.5: toàn bộ trang trong snapshot. */
+  pages?: DocPage[];
+  activePageId?: string;
 }
 
 export interface PendingFile {
@@ -51,10 +64,24 @@ export interface PendingFile {
   /** Các snapshot document, dùng cho undo/redo toàn cục. */
   history: DocSnapshot[];
   cursor: number;
-  /** Layer dưới → trên; phần tử đầu là Background. */
+  /** Layer dưới → trên; phần tử đầu là Background (mirror trang active). */
   layers: Layer[];
   groups: LayerGroup[];
   activeLayerId: string | null;
+  /** v2.5: các trang của thiết kế (luôn có ít nhất 1 trang). */
+  pages: DocPage[];
+  activePageId: string;
+  title?: string;
+  docVersion?: number;
+  /** true nếu document được tạo từ công cụ Thiết kế (mẫu/thiết kế trống/CSV/.itdesign). */
+  isDesign?: boolean;
+}
+
+export interface PageAddOptions {
+  duplicateOf?: string;
+  name?: string;
+  background?: PageBackground;
+  at?: number;
 }
 
 export interface FilesContextValue {
@@ -95,6 +122,21 @@ export interface FilesContextValue {
   detachPending: () => PendingFile[];
   restorePending: (items: PendingFile[]) => void;
   release: (url: string) => void;
+  /* ------------------------------------------------------ v2.5 pages API */
+  addDesignDocument: (seed: DesignSeed) => string;
+  addPage: (key: string, options?: PageAddOptions) => string | null;
+  deletePage: (key: string, pageId: string) => void;
+  setActivePage: (key: string, pageId: string) => void;
+  renamePage: (key: string, pageId: string, name: string) => void;
+  reorderPage: (key: string, from: string | number, toIndex: number) => void;
+  replacePages: (
+    key: string,
+    pages: DocPage[],
+    activePageId: string,
+    label: string,
+    extra?: { title?: string; activeLayerId?: string | null },
+  ) => void;
+  syncPageDimensions: (key: string, pageId: string, width: number, height: number) => void;
 }
 
 const Ctx = createContext<FilesContextValue | null>(null);
@@ -102,7 +144,7 @@ const Ctx = createContext<FilesContextValue | null>(null);
 function backgroundLayer(
   file: File,
   url: string,
-  id = crypto.randomUUID(),
+  id: string = crypto.randomUUID(),
   maskUrl?: string,
 ): BackgroundLayer {
   return {
@@ -119,22 +161,35 @@ function backgroundLayer(
   };
 }
 
+function trackUrl(owned: Set<string>, url: string): string {
+  owned.add(url);
+  return url;
+}
+
 function snapshotOf(
   file: File,
   layers: Layer[],
   groups: LayerGroup[],
   activeLayerId: string | null,
   label: string,
+  pages?: DocPage[],
+  activePageId?: string,
   at = Date.now(),
 ): DocSnapshot {
+  const clonedPages = pages?.map((page) => clonePage(page));
+  const active = clonedPages?.find((page) => page.id === activePageId) ?? clonedPages?.[0];
   return {
     id: crypto.randomUUID(),
     label,
     at,
-    file,
-    layers: layers.map((layer) => ({ ...layer })),
-    groups: groups.map((group) => ({ ...group })),
-    activeLayerId,
+    file: active
+      ? (active.layers.find(isBackground)?.file ?? active.background.file ?? file)
+      : file,
+    layers: active ? active.layers : layers.map((layer) => ({ ...layer })),
+    groups: active ? active.groups : groups.map((group) => ({ ...group })),
+    activeLayerId: active ? active.activeLayerId : activeLayerId,
+    pages: clonedPages,
+    activePageId: active?.id ?? activePageId,
   };
 }
 
@@ -145,6 +200,8 @@ function commitSnapshot(
     layers: Layer[];
     groups: LayerGroup[];
     activeLayerId: string | null;
+    pages: DocPage[];
+    activePageId: string;
   },
   label: string,
   coalesceMs = 0,
@@ -156,6 +213,8 @@ function commitSnapshot(
     next.groups,
     next.activeLayerId,
     label,
+    next.pages,
+    next.activePageId,
   );
   const last = history[history.length - 1];
   if (coalesceMs > 0 && last && Date.now() - last.at < coalesceMs) {
@@ -185,33 +244,96 @@ function uniqueBytes(items: { refs: Map<string, number> }[]): number {
   return total;
 }
 
-/** Đóng gói document + lịch sử với blob dedupe (SHA-256); bỏ snapshot cũ nhất nếu unique bytes > 100MB. */
+interface StoredPage {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  background: { kind: PageBackground["kind"]; color?: string; hash?: string; type?: string };
+  layersJson: string;
+  groupsJson: string;
+  activeLayerId: string | null;
+  guides: DocPage["guides"];
+  grid: DocPage["grid"];
+}
+
+async function packPages(
+  pages: DocPage[],
+): Promise<{ json: string; refs: Map<string, number> }> {
+  const refs = new Map<string, number>();
+  const out: StoredPage[] = [];
+  for (const page of pages) {
+    const bgLayer = page.layers.find(isBackground);
+    const bgFile = bgLayer?.file ?? page.background.file;
+    const bgStored = bgFile ? await storeBlob(bgFile) : null;
+    if (bgStored) refs.set(bgStored.hash, bgStored.size);
+    const ext = await externalizeLayersJson(serializeLayers(page.layers));
+    for (const [hash, size] of ext.refs) refs.set(hash, size);
+    out.push({
+      id: page.id,
+      name: page.name,
+      width: page.width,
+      height: page.height,
+      background: {
+        kind: page.background.kind,
+        color: page.background.color,
+        hash: bgStored?.hash,
+        type: bgStored?.type ?? bgFile?.type,
+      },
+      layersJson: ext.json,
+      groupsJson: JSON.stringify(page.groups),
+      activeLayerId: page.activeLayerId,
+      guides: page.guides ?? [],
+      grid: page.grid ?? { visible: false, size: 24 },
+    });
+  }
+  return { json: JSON.stringify(out), refs };
+}
+
+function serializeHistoryPages(entry: StoredSnapshot): string | undefined {
+  return entry.pagesJson;
+}
+
 async function buildStoredFile(item: PendingFile): Promise<StoredFile> {
-  const [mainStored, origStored, extLayers, packedEntries] = await Promise.all([
+  const [mainStored, origStored, extLayers] = await Promise.all([
     storeBlob(item.file),
     storeBlob(item.original),
     externalizeLayersJson(serializeLayers(item.layers)),
-    Promise.all(
-      item.history.map(async (snapshot) => {
-        const [snapStored, snapLayers] = await Promise.all([
-          storeBlob(snapshot.file),
-          externalizeLayersJson(serializeLayers(snapshot.layers)),
-        ]);
-        const refs = new Map<string, number>(snapLayers.refs);
-        refs.set(snapStored.hash, snapStored.size);
-        const entry: StoredSnapshot = {
-          label: snapshot.label,
-          at: snapshot.at,
-          fileHash: snapStored.hash,
-          fileType: snapStored.type,
-          layersJson: snapLayers.json,
-          groupsJson: JSON.stringify(snapshot.groups),
-          activeLayerId: snapshot.activeLayerId,
-        };
-        return { entry, refs };
-      }),
-    ),
   ]);
+  const usePages = Boolean(item.docVersion === 2 || item.pages.length > 1);
+  let pagesJson: string | undefined;
+  if (usePages) {
+    pagesJson = (await packPages(item.pages)).json;
+  }
+
+  const packedEntries = await Promise.all(
+    item.history.map(async (snapshot) => {
+      const [snapStored, snapLayers] = await Promise.all([
+        storeBlob(snapshot.file),
+        externalizeLayersJson(serializeLayers(snapshot.layers)),
+      ]);
+      const refs = new Map<string, number>(snapLayers.refs);
+      refs.set(snapStored.hash, snapStored.size);
+      let snapPagesJson: string | undefined;
+      if (snapshot.pages && (item.docVersion === 2 || snapshot.pages.length > 1)) {
+        const packed = await packPages(snapshot.pages);
+        snapPagesJson = packed.json;
+        for (const [hash, size] of packed.refs) refs.set(hash, size);
+      }
+      const entry: StoredSnapshot = {
+        label: snapshot.label,
+        at: snapshot.at,
+        fileHash: snapStored.hash,
+        fileType: snapStored.type,
+        layersJson: snapLayers.json,
+        groupsJson: JSON.stringify(snapshot.groups),
+        activeLayerId: snapshot.activeLayerId,
+        pagesJson: snapPagesJson,
+        activePageId: snapshot.activePageId,
+      };
+      return { entry, refs };
+    }),
+  );
 
   let cursor = item.cursor;
   let drop = 0;
@@ -236,6 +358,11 @@ async function buildStoredFile(item: PendingFile): Promise<StoredFile> {
     activeLayerId: item.activeLayerId,
     history: kept.map((row) => row.entry),
     historyCursor: cursor,
+    pagesJson,
+    activePageId: item.activePageId,
+    docVersion: item.docVersion,
+    title: item.title,
+    isDesign: Boolean(item.isDesign),
   };
 }
 
@@ -243,7 +370,149 @@ function docSig(item: PendingFile): string {
   const layersJson = serializeLayers(item.layers);
   const groupsJson = JSON.stringify(item.groups);
   const lastAt = item.history[item.history.length - 1]?.at ?? 0;
-  return `${item.file.lastModified}|${item.file.size}|${layersJson}|${groupsJson}|${item.activeLayerId ?? ""}|${item.history.length}|${item.cursor}|${lastAt}`;
+  const pagesSig = (item.pages ?? []).map((page) => pageSignature(page)).join("~");
+  return `${item.file.lastModified}|${item.file.size}|${layersJson}|${groupsJson}|${item.activeLayerId ?? ""}|${item.history.length}|${item.cursor}|${lastAt}|${item.activePageId}|${item.docVersion ?? 1}|${item.title ?? ""}|${pagesSig}`;
+}
+
+function mirrorItem(
+  item: PendingFile,
+  pages: DocPage[],
+  activePageId: string,
+  extra: Partial<PendingFile> = {},
+): PendingFile {
+  const safePages = pages.length > 0 ? pages : item.pages;
+  const page = safePages.find((entry) => entry.id === activePageId) ?? safePages[0]!;
+  const bg =
+    page.layers.find(isBackground) ??
+    backgroundLayer(
+      page.background.file ?? item.file,
+      page.background.url ?? item.url,
+    );
+  return {
+    ...item,
+    ...extra,
+    pages: safePages,
+    activePageId: page.id,
+    file: bg.file,
+    url: bg.url,
+    layers: page.layers,
+    groups: page.groups,
+    activeLayerId: page.activeLayerId,
+  };
+}
+
+function legacySnapshotPage(snapshot: DocSnapshot): DocPage {
+  const bg = snapshot.layers.find(isBackground);
+  const file = bg?.file ?? snapshot.file;
+  const id = newPageId();
+  const bgLayer = backgroundLayer(file, bg?.url ?? "", undefined, bg?.maskUrl);
+  const overlays = snapshot.layers.filter((layer) => !isBackground(layer));
+  return {
+    id,
+    name: "Trang 1",
+    width: 0,
+    height: 0,
+    background: { kind: "image", file, url: bgLayer.url },
+    layers: [bgLayer, ...overlays],
+    groups: snapshot.groups,
+    activeLayerId: snapshot.activeLayerId,
+    guides: [],
+    grid: { visible: false, size: 24 },
+  };
+}
+
+function restoreUrlForPage(page: DocPage, owned: Set<string>): DocPage {
+  const bg = page.layers.find(isBackground);
+  const file = bg?.file ?? page.background.file;
+  if (!file) return clonePage(page);
+  const url = trackUrl(owned, URL.createObjectURL(file));
+  const id = bg?.id ?? crypto.randomUUID();
+  const maskUrl = bg && isBackground(bg) ? bg.maskUrl : undefined;
+  const nextBg = backgroundLayer(file, url, id, maskUrl);
+  const overlays = page.layers.filter((layer) => !isBackground(layer));
+  return {
+    ...clonePage(page),
+    background: { ...page.background, file, url },
+    layers: [nextBg, ...overlays],
+  };
+}
+
+async function measureImageUrl(url: string): Promise<{ w: number; h: number }> {
+  try {
+    const image = await loadImage(url);
+    return { w: image.naturalWidth || 0, h: image.naturalHeight || 0 };
+  } catch {
+    return { w: 0, h: 0 };
+  }
+}
+
+interface HydratedPageSet {
+  pages: DocPage[];
+  activePageId: string;
+}
+
+async function hydrateStoredPages(
+  pagesJson: string,
+  fallbackName: string,
+  fallbackType: string,
+  owned: Set<string>,
+): Promise<HydratedPageSet | null> {
+  let rawPages: StoredPage[];
+  try {
+    rawPages = JSON.parse(pagesJson) as StoredPage[];
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(rawPages) || rawPages.length === 0) return null;
+  const pages: DocPage[] = [];
+  for (let index = 0; index < rawPages.length; index++) {
+    const raw = rawPages[index]!;
+    if (!raw || typeof raw !== "object") continue;
+    const bgBlob = raw.background?.hash ? await loadBlob(raw.background.hash) : null;
+    if (!bgBlob) continue;
+    const file = new File([bgBlob], `${fallbackName}-p${index + 1}.png`, {
+      type: raw.background.type || fallbackType || bgBlob.type || "image/png",
+      lastModified: Date.now(),
+    });
+    const url = trackUrl(owned, URL.createObjectURL(file));
+    const hydratedJson = await hydrateLayersJson(raw.layersJson);
+    const maskUrl = parseBackgroundMask(hydratedJson);
+    const overlays = parseLayers(hydratedJson);
+    let width = Number(raw.width ?? 0);
+    let height = Number(raw.height ?? 0);
+    if (!width || !height) {
+      const size = await measureImageUrl(url);
+      width = width || size.w;
+      height = height || size.h;
+    }
+    const bgLayer = backgroundLayer(file, url, undefined, maskUrl);
+    pages.push({
+      id: raw.id || newPageId(),
+      name: raw.name || `Trang ${index + 1}`,
+      width,
+      height,
+      background: {
+        kind: raw.background?.kind ?? "image",
+        color: raw.background?.color,
+        file,
+        url,
+        hash: raw.background?.hash,
+      },
+      layers: [bgLayer, ...overlays],
+      groups: parseGroups(raw.groupsJson),
+      activeLayerId:
+        raw.activeLayerId && overlays.some((layer) => layer.id === raw.activeLayerId)
+          ? raw.activeLayerId
+          : null,
+      guides: Array.isArray(raw.guides) ? raw.guides : [],
+      grid:
+        raw.grid && typeof raw.grid === "object"
+          ? { visible: Boolean(raw.grid.visible), size: Number(raw.grid.size) || 24 }
+          : { visible: false, size: 24 },
+    });
+  }
+  if (pages.length === 0) return null;
+  return { pages, activePageId: pages[0]!.id };
 }
 
 export function FilesProvider({ children }: { children: ReactNode }) {
@@ -269,7 +538,6 @@ export function FilesProvider({ children }: { children: ReactNode }) {
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
 
-  /** Trong batch của agent, không push snapshot trung gian. */
   const commit = useCallback(
     (
       item: PendingFile,
@@ -278,6 +546,8 @@ export function FilesProvider({ children }: { children: ReactNode }) {
         layers: Layer[];
         groups: LayerGroup[];
         activeLayerId: string | null;
+        pages: DocPage[];
+        activePageId: string;
       },
       label: string,
       coalesceMs = 0,
@@ -290,7 +560,6 @@ export function FilesProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  // Ảnh đang chọn dùng chung cho mọi panel và header.
   useEffect(() => {
     if (pending.length === 0) return;
     if (!activeKey || !pending.some((item) => item.key === activeKey)) {
@@ -346,25 +615,59 @@ export function FilesProvider({ children }: { children: ReactNode }) {
               type: record.originalType || record.type || origBlob.type,
               lastModified: record.lastModified,
             });
-            const url = URL.createObjectURL(file);
-            const originalUrl = URL.createObjectURL(originalFile);
-            owned.current.add(url);
-            owned.current.add(originalUrl);
+            const url = trackUrl(owned.current, URL.createObjectURL(file));
+            const originalUrl = trackUrl(owned.current, URL.createObjectURL(originalFile));
 
-            const hydratedLayersJson = await hydrateLayersJson(record.layersJson);
-            const bg = backgroundLayer(
-              file,
-              url,
-              undefined,
-              parseBackgroundMask(hydratedLayersJson),
-            );
-            const restoredLayers = [bg, ...parseLayers(hydratedLayersJson)] as Layer[];
-            const restoredGroups = parseGroups(record.groupsJson);
-            const activeLayerId =
-              record.activeLayerId &&
-              restoredLayers.some((layer) => layer.id === record.activeLayerId)
-                ? record.activeLayerId
-                : null;
+            let pages: DocPage[] = [];
+            let activePageId = record.activePageId ?? "";
+            if (record.pagesJson) {
+              const hydratedPages = await hydrateStoredPages(
+                record.pagesJson,
+                record.name,
+                record.type,
+                owned.current,
+              );
+              if (hydratedPages) {
+                pages = hydratedPages.pages;
+              }
+            }
+            if (pages.length === 0) {
+              const hydratedLayersJson = await hydrateLayersJson(record.layersJson);
+              const maskUrl = parseBackgroundMask(hydratedLayersJson);
+              const overlays = parseLayers(hydratedLayersJson);
+              const bg = backgroundLayer(file, url, undefined, maskUrl);
+              let width = 0;
+              let height = 0;
+              try {
+                const size = await measureImageUrl(url);
+                width = size.w;
+                height = size.h;
+              } catch {
+                /* bỏ qua */
+              }
+              pages = [
+                {
+                  id: newPageId(),
+                  name: "Trang 1",
+                  width,
+                  height,
+                  background: { kind: "image", file, url },
+                  layers: [bg, ...overlays],
+                  groups: parseGroups(record.groupsJson),
+                  activeLayerId:
+                    record.activeLayerId &&
+                    overlays.some((layer) => layer.id === record.activeLayerId)
+                      ? record.activeLayerId
+                      : null,
+                  guides: [],
+                  grid: { visible: false, size: 24 },
+                },
+              ];
+              activePageId = pages[0]!.id;
+            }
+            if (!pages.some((page) => page.id === activePageId)) {
+              activePageId = pages[0]!.id;
+            }
 
             // Dựng lại snapshot lịch sử với URL mới cho từng file.
             const restoredHistoryRaw = await Promise.all(
@@ -377,8 +680,21 @@ export function FilesProvider({ children }: { children: ReactNode }) {
                   type: entry.fileType || record.type || snapBlob.type,
                   lastModified: entry.at,
                 });
-                const snapUrl = URL.createObjectURL(snapFile);
-                owned.current.add(snapUrl);
+                const snapUrl = trackUrl(owned.current, URL.createObjectURL(snapFile));
+                let snapPages: DocPage[] | undefined;
+                let snapActivePageId: string | undefined;
+                if (entry.pagesJson) {
+                  const hydratedSnapPages = await hydrateStoredPages(
+                    entry.pagesJson,
+                    record.name,
+                    entry.fileType || record.type,
+                    owned.current,
+                  );
+                  if (hydratedSnapPages) {
+                    snapPages = hydratedSnapPages.pages;
+                    snapActivePageId = entry.activePageId;
+                  }
+                }
                 const snapLayersJson = await hydrateLayersJson(entry.layersJson);
                 const snapBg = backgroundLayer(
                   snapFile,
@@ -386,7 +702,31 @@ export function FilesProvider({ children }: { children: ReactNode }) {
                   undefined,
                   parseBackgroundMask(snapLayersJson),
                 );
-                const snapLayers = [snapBg, ...parseLayers(snapLayersJson)] as Layer[];
+                const snapOverlays = parseLayers(snapLayersJson);
+                const snapLayers = [snapBg, ...snapOverlays] as Layer[];
+                if (!snapPages) {
+                  snapPages = [
+                    {
+                      id: newPageId(),
+                      name: "Trang 1",
+                      width: pages[0]?.width ?? 0,
+                      height: pages[0]?.height ?? 0,
+                      background: { kind: "image", file: snapFile, url: snapUrl },
+                      layers: snapLayers,
+                      groups: parseGroups(entry.groupsJson),
+                      activeLayerId:
+                        entry.activeLayerId &&
+                        snapOverlays.some((layer) => layer.id === entry.activeLayerId)
+                          ? entry.activeLayerId
+                          : null,
+                      guides: [],
+                      grid: { visible: false, size: 24 },
+                    },
+                  ];
+                  snapActivePageId = snapPages[0]!.id;
+                } else if (!snapPages.some((page) => page.id === snapActivePageId)) {
+                  snapActivePageId = snapPages[0]!.id;
+                }
                 return {
                   id: crypto.randomUUID(),
                   label: entry.label,
@@ -394,11 +734,9 @@ export function FilesProvider({ children }: { children: ReactNode }) {
                   file: snapFile,
                   layers: snapLayers,
                   groups: parseGroups(entry.groupsJson),
-                  activeLayerId:
-                    entry.activeLayerId &&
-                    snapLayers.some((layer) => layer.id === entry.activeLayerId)
-                      ? entry.activeLayerId
-                      : null,
+                  activeLayerId: entry.activeLayerId,
+                  pages: snapPages,
+                  activePageId: snapActivePageId,
                 };
               }),
             );
@@ -406,16 +744,25 @@ export function FilesProvider({ children }: { children: ReactNode }) {
               (item): item is DocSnapshot => item !== null,
             );
 
+            const currentMirror = (() => {
+              const page = pages.find((entry) => entry.id === activePageId) ?? pages[0]!;
+              const bgLayer =
+                page.layers.find(isBackground) ??
+                backgroundLayer(file, url);
+              return { page, bgLayer };
+            })();
             const history =
               restoredHistory.length > 0
                 ? restoredHistory
                 : [
                     snapshotOf(
-                      file,
-                      restoredLayers,
-                      restoredGroups,
-                      activeLayerId,
+                      currentMirror.bgLayer.file,
+                      currentMirror.page.layers,
+                      currentMirror.page.groups,
+                      currentMirror.page.activeLayerId,
                       "Khôi phục",
+                      pages,
+                      activePageId,
                     ),
                   ];
             const cursor =
@@ -426,19 +773,27 @@ export function FilesProvider({ children }: { children: ReactNode }) {
                   )
                 : 0;
 
-            const restoredDoc: PendingFile = {
-              key: record.key,
-              file,
-              url,
-              original: originalFile,
-              originalUrl,
-              history,
-              cursor,
-              layers: restoredLayers,
-              groups: restoredGroups,
-              activeLayerId,
-            };
-            // Nếu record đã ở định dạng v2 (blobHash), ghi nhận chữ ký để tránh ghi lại vô ích.
+            const restoredDoc: PendingFile = mirrorItem(
+              {
+                key: record.key,
+                file: currentMirror.bgLayer.file,
+                url: currentMirror.bgLayer.url,
+                original: originalFile,
+                originalUrl,
+                history,
+                cursor,
+                layers: currentMirror.page.layers,
+                groups: currentMirror.page.groups,
+                activeLayerId: currentMirror.page.activeLayerId,
+                pages,
+                activePageId,
+                title: record.title,
+                docVersion: record.docVersion,
+                isDesign: record.isDesign ?? record.docVersion === 2,
+              },
+              pages,
+              activePageId,
+            );
             if (record.blobHash) {
               savedSig.current.set(record.key, docSig(restoredDoc));
             }
@@ -505,43 +860,83 @@ export function FilesProvider({ children }: { children: ReactNode }) {
     const files = Array.from(input);
     if (files.length === 0) return;
 
-    setPending((prev) => {
-      // Chặn trường hợp cùng một sự kiện bắn hai lần (drop + change).
-      const now = Date.now();
-      const fresh = files.filter((file) => {
-        const key = signature(file);
-        const last = recent.current.get(key) ?? 0;
-        if (now - last < 1200) return false;
-        recent.current.set(key, now);
-        return true;
-      });
-      if (fresh.length === 0) return prev;
-
-      return [
-        ...prev,
-        ...fresh.map((file) => {
-          const url = URL.createObjectURL(file);
-          const originalUrl = URL.createObjectURL(file);
-          owned.current.add(url);
-          owned.current.add(originalUrl);
-          const bg = backgroundLayer(file, url);
-          const layers = [bg] as Layer[];
-          const groups: LayerGroup[] = [];
-          return {
-            key: crypto.randomUUID(),
-            file,
-            url,
-            original: file,
-            originalUrl,
-            history: [snapshotOf(file, layers, groups, null, "Ảnh gốc")],
-            cursor: 0,
-            layers,
-            groups,
-            activeLayerId: null,
-          };
-        }),
-      ];
+    // Chặn trường hợp cùng một sự kiện bắn hai lần (drop + change).
+    const now = Date.now();
+    const fresh = files.filter((file) => {
+      const key = signature(file);
+      const last = recent.current.get(key) ?? 0;
+      if (now - last < 1200) return false;
+      recent.current.set(key, now);
+      return true;
     });
+    if (fresh.length === 0) return;
+
+    const additions = fresh.map((file) => {
+      const url = trackUrl(owned.current, URL.createObjectURL(file));
+      const originalUrl = trackUrl(owned.current, URL.createObjectURL(file));
+      const bg = backgroundLayer(file, url);
+      const layers = [bg] as Layer[];
+      const groups: LayerGroup[] = [];
+      const pageId = newPageId();
+      const page: DocPage = {
+        id: pageId,
+        name: "Trang 1",
+        width: 0,
+        height: 0,
+        background: { kind: "image", file, url },
+        layers,
+        groups,
+        activeLayerId: null,
+        guides: [],
+        grid: { visible: false, size: 24 },
+      };
+      const pages = [page];
+      const key = crypto.randomUUID();
+      return mirrorItem(
+        {
+          key,
+          file,
+          url,
+          original: file,
+          originalUrl,
+          history: [snapshotOf(file, layers, groups, null, "Ảnh gốc", pages, pageId)],
+          cursor: 0,
+          layers,
+          groups,
+          activeLayerId: null,
+          pages,
+          activePageId: pageId,
+        },
+        pages,
+        pageId,
+      );
+    });
+    setPending((prev) => [...prev, ...additions]);
+
+    // Đo kích thước ảnh bất đồng bộ để cập nhật metadata trang.
+    for (const entry of additions) {
+      const page = entry.pages[0];
+      const url = entry.url;
+      if (!page) continue;
+      void measureImageUrl(url).then(({ w, h }) => {
+        if (!w || !h) return;
+        setPending((prev) =>
+          prev.map((item) => {
+            if (item.key !== entry.key) return item;
+            const pages = item.pages.map((p) =>
+              p.id === page.id && (!p.width || !p.height) ? { ...p, width: w, height: h } : p,
+            );
+            const history = item.history.map((snap) => ({
+              ...snap,
+              pages: snap.pages?.map((p) =>
+                p.id === page.id && (!p.width || !p.height) ? { ...p, width: w, height: h } : p,
+              ),
+            }));
+            return mirrorItem({ ...item, history }, pages, item.activePageId);
+          }),
+        );
+      });
+    }
   }, []);
 
   const removePending = useCallback(
@@ -551,6 +946,9 @@ export function FilesProvider({ children }: { children: ReactNode }) {
         if (target) {
           release(target.url);
           release(target.originalUrl);
+          for (const page of target.pages) {
+            if (page.background.url) release(page.background.url);
+          }
         }
         return prev.filter((item) => item.key !== key);
       });
@@ -566,48 +964,62 @@ export function FilesProvider({ children }: { children: ReactNode }) {
       label = "Xử lý ảnh",
       transform?: LayerTransform,
     ) => {
-      setPending((prev) => {
-        const target = prev.find((item) => item.key === key);
-        if (!target) return prev;
-
-        const url = URL.createObjectURL(file);
-        owned.current.add(url);
-        release(target.url);
-
-        const based = transform ? transformLayers(target.layers, transform) : target.layers;
-        const layers = based.map((layer) =>
-          isBackground(layer)
-            ? { ...layer, file, url, maskUrl: undefined }
-            : hideOverlays
-              ? { ...layer, hidden: true }
-              : layer,
-        );
-        const pushed = commit(
-          target,
-          {
-            file,
+      setPending((prev) =>
+        prev.map((item) => {
+          if (item.key !== key) return item;
+          const activePage =
+            item.pages.find((page) => page.id === item.activePageId) ?? item.pages[0]!;
+          const oldBg = activePage.layers.find(isBackground);
+          if (oldBg?.url) release(oldBg.url);
+          if (item.url && item.url !== oldBg?.url) release(item.url);
+          const url = trackUrl(owned.current, URL.createObjectURL(file));
+          const newBg = backgroundLayer(file, url, oldBg?.id, undefined);
+          const baseLayers = (
+            transform ? transformLayers(activePage.layers, transform) : activePage.layers
+          ).map((layer) => {
+            if (isBackground(layer)) {
+              return newBg;
+            }
+            return hideOverlays ? { ...layer, hidden: true } : layer;
+          });
+          const layers = baseLayers.some(isBackground)
+            ? baseLayers
+            : [newBg, ...baseLayers];
+          const width = transform?.width ?? activePage.width;
+          const height = transform?.height ?? activePage.height;
+          const nextPage: DocPage = {
+            ...activePage,
+            // Nếu ảnh mới thay đổi kích thước mà không có transform, giữ meta cũ
+            // và để ComposePanel tự đồng bộ lại khi ảnh decode xong.
+            width,
+            height,
+            background: { kind: "image", file, url },
             layers,
-            groups: target.groups,
-            activeLayerId: target.activeLayerId,
-          },
-          label,
-        );
-
-        return prev.map((item) =>
-          item.key === key
-            ? {
-                ...item,
-                file,
-                url,
-                layers,
-                history: pushed.history,
-                cursor: pushed.cursor,
-              }
-            : item,
-        );
-      });
+          };
+          const pages = item.pages.map((page) =>
+            page.id === activePage.id ? nextPage : page,
+          );
+          const pushed = commit(
+            item,
+            {
+              file,
+              layers,
+              groups: nextPage.groups,
+              activeLayerId: nextPage.activeLayerId,
+              pages,
+              activePageId: nextPage.id,
+            },
+            label,
+          );
+          return mirrorItem(
+            { ...item, history: pushed.history, cursor: pushed.cursor },
+            pages,
+            item.activePageId,
+          );
+        }),
+      );
     },
-    [release],
+    [commit, release],
   );
 
   const replaceLayer = useCallback(
@@ -617,30 +1029,75 @@ export function FilesProvider({ children }: { children: ReactNode }) {
       setPending((prev) =>
         prev.map((item) => {
           if (item.key !== key) return item;
-          const layers = item.layers.map((layer) => {
+          const activePage =
+            item.pages.find((page) => page.id === item.activePageId) ?? item.pages[0]!;
+          const layers = activePage.layers.map((layer) => {
             if (layer.id !== layerId || layer.type !== "image") return layer;
-            const width = Number(layer.width ?? image.naturalWidth);
+            const width = Number(
+              (layer as unknown as Record<string, unknown>).width ?? image.naturalWidth,
+            );
             const height = Math.max(
               1,
-              Math.round((width * image.naturalHeight) / Math.max(1, image.naturalWidth)),
+              Math.round(
+                (width * image.naturalHeight) / Math.max(1, image.naturalWidth),
+              ),
             );
-            return { ...layer, url: dataUrl, width, height };
+            return {
+              ...layer,
+              url: dataUrl,
+              width,
+              height,
+            } as Layer;
           });
+          const nextPage = { ...activePage, layers };
+          const pages = item.pages.map((page) =>
+            page.id === activePage.id ? nextPage : page,
+          );
           const pushed = commit(
             item,
             {
               file: item.file,
               layers,
-              groups: item.groups,
-              activeLayerId: item.activeLayerId,
+              groups: nextPage.groups,
+              activeLayerId: nextPage.activeLayerId,
+              pages,
+              activePageId: nextPage.id,
             },
             label,
           );
-          return { ...item, layers, history: pushed.history, cursor: pushed.cursor };
+          return mirrorItem(
+            { ...item, history: pushed.history, cursor: pushed.cursor },
+            pages,
+            item.activePageId,
+          );
         }),
       );
     },
-    [],
+    [commit],
+  );
+
+  const restoreSnapshotItem = useCallback(
+    (item: PendingFile, snapshot: DocSnapshot): PendingFile => {
+      const rawPages =
+        snapshot.pages && snapshot.pages.length > 0
+          ? snapshot.pages
+          : [legacySnapshotPage(snapshot)];
+      const oldUrls = new Set<string>();
+      if (item.url) oldUrls.add(item.url);
+      for (const page of item.pages) {
+        if (page.background.url) oldUrls.add(page.background.url);
+      }
+      const pages = rawPages.map((page) => restoreUrlForPage(page, owned.current));
+      for (const url of oldUrls) release(url);
+      let activePageId =
+        snapshot.activePageId && pages.some((page) => page.id === snapshot.activePageId)
+          ? snapshot.activePageId
+          : pages.find((page) => page.layers.some((layer) => layer.id === snapshot.activeLayerId))?.id ??
+            pages[0]!.id;
+      if (!pages.some((page) => page.id === activePageId)) activePageId = pages[0]!.id;
+      return mirrorItem(item, pages, activePageId);
+    },
+    [release],
   );
 
   const undoPending = useCallback(
@@ -650,27 +1107,11 @@ export function FilesProvider({ children }: { children: ReactNode }) {
           if (item.key !== key || item.cursor <= 0) return item;
           const cursor = item.cursor - 1;
           const snapshot = item.history[cursor]!;
-          const url = URL.createObjectURL(snapshot.file);
-          owned.current.add(url);
-          release(item.url);
-          const layers = snapshot.layers.map((layer) =>
-            isBackground(layer)
-              ? { ...layer, file: snapshot.file, url }
-              : layer,
-          );
-          return {
-            ...item,
-            file: snapshot.file,
-            url,
-            layers,
-            groups: snapshot.groups.map((group) => ({ ...group })),
-            activeLayerId: snapshot.activeLayerId,
-            cursor,
-          };
+          return restoreSnapshotItem({ ...item, cursor }, snapshot);
         }),
       );
     },
-    [release],
+    [restoreSnapshotItem],
   );
 
   const redoPending = useCallback(
@@ -680,27 +1121,11 @@ export function FilesProvider({ children }: { children: ReactNode }) {
           if (item.key !== key || item.cursor >= item.history.length - 1) return item;
           const cursor = item.cursor + 1;
           const snapshot = item.history[cursor]!;
-          const url = URL.createObjectURL(snapshot.file);
-          owned.current.add(url);
-          release(item.url);
-          const layers = snapshot.layers.map((layer) =>
-            isBackground(layer)
-              ? { ...layer, file: snapshot.file, url }
-              : layer,
-          );
-          return {
-            ...item,
-            file: snapshot.file,
-            url,
-            layers,
-            groups: snapshot.groups.map((group) => ({ ...group })),
-            activeLayerId: snapshot.activeLayerId,
-            cursor,
-          };
+          return restoreSnapshotItem({ ...item, cursor }, snapshot);
         }),
       );
     },
-    [release],
+    [restoreSnapshotItem],
   );
 
   const jumpTo = useCallback(
@@ -709,27 +1134,11 @@ export function FilesProvider({ children }: { children: ReactNode }) {
         prev.map((item) => {
           if (item.key !== key || index < 0 || index >= item.history.length) return item;
           const snapshot = item.history[index]!;
-          const url = URL.createObjectURL(snapshot.file);
-          owned.current.add(url);
-          release(item.url);
-          const layers = snapshot.layers.map((layer) =>
-            isBackground(layer)
-              ? { ...layer, file: snapshot.file, url }
-              : layer,
-          );
-          return {
-            ...item,
-            file: snapshot.file,
-            url,
-            layers,
-            groups: snapshot.groups.map((group) => ({ ...group })),
-            activeLayerId: snapshot.activeLayerId,
-            cursor: index,
-          };
+          return restoreSnapshotItem({ ...item, cursor: index }, snapshot);
         }),
       );
     },
-    [release],
+    [restoreSnapshotItem],
   );
 
   const truncateHistory = useCallback(
@@ -740,29 +1149,13 @@ export function FilesProvider({ children }: { children: ReactNode }) {
             return item;
           }
           const snapshot = item.history[index]!;
-          const url = URL.createObjectURL(snapshot.file);
-          owned.current.add(url);
-          release(item.url);
-          const layers = snapshot.layers.map((layer) =>
-            isBackground(layer)
-              ? { ...layer, file: snapshot.file, url }
-              : layer,
-          );
+          const next = restoreSnapshotItem(item, snapshot);
           const history = item.history.slice(0, index + 1);
-          return {
-            ...item,
-            file: snapshot.file,
-            url,
-            layers,
-            groups: snapshot.groups.map((group) => ({ ...group })),
-            activeLayerId: snapshot.activeLayerId,
-            history,
-            cursor: history.length - 1,
-          };
+          return { ...next, history, cursor: history.length - 1 };
         }),
       );
     },
-    [release],
+    [restoreSnapshotItem],
   );
 
   const duplicateAt = useCallback((key: string, index: number) => {
@@ -770,96 +1163,144 @@ export function FilesProvider({ children }: { children: ReactNode }) {
     if (!source) return;
     const snapshot = source.history[index];
     if (!snapshot) return;
-    const url = URL.createObjectURL(snapshot.file);
-    const originalUrl = URL.createObjectURL(source.original);
-    owned.current.add(url);
-    owned.current.add(originalUrl);
-    const layers = snapshot.layers.map((layer) =>
-      isBackground(layer)
-        ? { ...layer, file: snapshot.file, url }
-        : layer,
+    const url = trackUrl(owned.current, URL.createObjectURL(snapshot.file));
+    const originalUrl = trackUrl(owned.current, URL.createObjectURL(source.original));
+    const rawPages =
+      snapshot.pages && snapshot.pages.length > 0
+        ? snapshot.pages
+        : [legacySnapshotPage(snapshot)];
+    const pages = rawPages.map((page) => restoreUrlForPage(page, owned.current));
+    let activePageId =
+      snapshot.activePageId && pages.some((page) => page.id === snapshot.activePageId)
+        ? snapshot.activePageId
+        : pages[0]!.id;
+    const keyNew = crypto.randomUUID();
+    const copyBase = mirrorItem(
+      {
+        key: keyNew,
+        file: snapshot.file,
+        url,
+        original: source.original,
+        originalUrl,
+        history: [],
+        cursor: 0,
+        layers: [],
+        groups: [],
+        activeLayerId: snapshot.activeLayerId,
+        pages,
+        activePageId,
+        title: source.title,
+        docVersion: source.docVersion,
+        isDesign: source.isDesign,
+      },
+      pages,
+      activePageId,
     );
-    const groups = snapshot.groups.map((group) => ({ ...group }));
     const copy: PendingFile = {
-      key: crypto.randomUUID(),
-      file: snapshot.file,
-      url,
-      original: source.original,
-      originalUrl,
+      ...copyBase,
       history: [
         snapshotOf(
-          snapshot.file,
-          layers,
-          groups,
-          snapshot.activeLayerId,
+          copyBase.file,
+          copyBase.layers,
+          copyBase.groups,
+          copyBase.activeLayerId,
           `Nhân bản: ${snapshot.label}`,
+          pages,
+          activePageId,
         ),
       ],
       cursor: 0,
-      layers,
-      groups,
-      activeLayerId: snapshot.activeLayerId,
     };
     setPending((prev) => [...prev, copy]);
     setActiveKey(copy.key);
   }, []);
 
-  const setLayers = useCallback((key: string, overlays: OverlayLayer[]) => {
-    setPending((prev) =>
-      prev.map((item) => {
-        if (item.key !== key) return item;
-        const bg =
-          item.layers.find(isBackground) ?? backgroundLayer(item.file, item.url);
-        const layers = [bg, ...overlays] as Layer[];
-        const pushed = commit(
-          item,
-          {
-            file: item.file,
-            layers,
-            groups: item.groups,
-            activeLayerId: item.activeLayerId,
-          },
-          "Chỉnh lớp",
-          600,
-        );
-        return {
-          ...item,
-          layers,
-          history: pushed.history,
-          cursor: pushed.cursor,
-        };
-      }),
-    );
-  }, []);
+  const setLayers = useCallback(
+    (key: string, overlays: OverlayLayer[]) => {
+      setPending((prev) =>
+        prev.map((item) => {
+          if (item.key !== key) return item;
+          const activePage =
+            item.pages.find((page) => page.id === item.activePageId) ?? item.pages[0]!;
+          const bg =
+            activePage.layers.find(isBackground) ??
+            backgroundLayer(item.file, item.url);
+          const layers = [bg, ...(overlays as unknown as Layer[])] as Layer[];
+          const nextPage = { ...activePage, layers };
+          const pages = item.pages.map((page) =>
+            page.id === activePage.id ? nextPage : page,
+          );
+          const pushed = commit(
+            item,
+            {
+              file: bg.file,
+              layers,
+              groups: nextPage.groups,
+              activeLayerId: nextPage.activeLayerId,
+              pages,
+              activePageId: nextPage.id,
+            },
+            "Chỉnh lớp",
+            600,
+          );
+          return mirrorItem(
+            { ...item, history: pushed.history, cursor: pushed.cursor },
+            pages,
+            item.activePageId,
+          );
+        }),
+      );
+    },
+    [commit],
+  );
 
-  const setGroups = useCallback((key: string, groups: LayerGroup[]) => {
-    setPending((prev) =>
-      prev.map((item) => {
-        if (item.key !== key) return item;
-        const pushed = commit(
-          item,
-          {
-            file: item.file,
-            layers: item.layers,
-            groups,
-            activeLayerId: item.activeLayerId,
-          },
-          "Nhóm lớp",
-          600,
-        );
-        return {
-          ...item,
-          groups,
-          history: pushed.history,
-          cursor: pushed.cursor,
-        };
-      }),
-    );
-  }, []);
+  const setGroups = useCallback(
+    (key: string, groups: LayerGroup[]) => {
+      setPending((prev) =>
+        prev.map((item) => {
+          if (item.key !== key) return item;
+          const activePage =
+            item.pages.find((page) => page.id === item.activePageId) ?? item.pages[0]!;
+          const nextPage = { ...activePage, groups };
+          const pages = item.pages.map((page) =>
+            page.id === activePage.id ? nextPage : page,
+          );
+          const pushed = commit(
+            item,
+            {
+              file: item.file,
+              layers: activePage.layers,
+              groups,
+              activeLayerId: activePage.activeLayerId,
+              pages,
+              activePageId: nextPage.id,
+            },
+            "Nhóm lớp",
+            600,
+          );
+          return mirrorItem(
+            { ...item, history: pushed.history, cursor: pushed.cursor },
+            pages,
+            item.activePageId,
+          );
+        }),
+      );
+    },
+    [commit],
+  );
 
   const setActiveLayerId = useCallback((key: string, id: string | null) => {
     setPending((prev) =>
-      prev.map((item) => (item.key === key ? { ...item, activeLayerId: id } : item)),
+      prev.map((item) => {
+        if (item.key !== key) return item;
+        const activePage =
+          item.pages.find((page) => page.id === item.activePageId) ?? item.pages[0]!;
+        const nextPage = { ...activePage, activeLayerId: id };
+        const pages = item.pages.map((page) =>
+          page.id === activePage.id ? nextPage : page,
+        );
+        return mirrorItem(item, pages, item.activePageId);
+      }),
     );
   }, []);
 
@@ -883,7 +1324,9 @@ export function FilesProvider({ children }: { children: ReactNode }) {
           start.file === item.file &&
           serializeLayers(start.layers) === serializeLayers(item.layers) &&
           JSON.stringify(start.groups) === JSON.stringify(item.groups) &&
-          start.activeLayerId === item.activeLayerId
+          start.activeLayerId === item.activeLayerId &&
+          (start.pages ?? []).map(pageSignature).join("~") ===
+            item.pages.map(pageSignature).join("~")
         ) {
           return item;
         }
@@ -895,6 +1338,8 @@ export function FilesProvider({ children }: { children: ReactNode }) {
             item.groups,
             item.activeLayerId,
             label ?? current.label,
+            item.pages,
+            item.activePageId,
           ),
         );
         while (history.length > 10) history.shift();
@@ -908,29 +1353,36 @@ export function FilesProvider({ children }: { children: ReactNode }) {
       setPending((prev) =>
         prev.map((item) => {
           if (item.key !== key) return item;
-          const layers = item.layers.map((layer) =>
+          const activePage =
+            item.pages.find((page) => page.id === item.activePageId) ?? item.pages[0]!;
+          const layers = activePage.layers.map((layer) =>
             isBackground(layer) ? { ...layer, maskUrl } : layer,
+          );
+          const nextPage = { ...activePage, layers };
+          const pages = item.pages.map((page) =>
+            page.id === activePage.id ? nextPage : page,
           );
           const pushed = commit(
             item,
             {
               file: item.file,
               layers,
-              groups: item.groups,
-              activeLayerId: item.activeLayerId,
+              groups: activePage.groups,
+              activeLayerId: activePage.activeLayerId,
+              pages,
+              activePageId: nextPage.id,
             },
             label,
           );
-          return {
-            ...item,
-            layers,
-            history: pushed.history,
-            cursor: pushed.cursor,
-          };
+          return mirrorItem(
+            { ...item, history: pushed.history, cursor: pushed.cursor },
+            pages,
+            item.activePageId,
+          );
         }),
       );
     },
-    [],
+    [commit],
   );
 
   const flush = useCallback(async (key: string) => {
@@ -946,6 +1398,9 @@ export function FilesProvider({ children }: { children: ReactNode }) {
       prev.forEach((item) => {
         release(item.url);
         release(item.originalUrl);
+        for (const page of item.pages) {
+          if (page.background.url) release(page.background.url);
+        }
       });
       return [];
     });
@@ -961,15 +1416,393 @@ export function FilesProvider({ children }: { children: ReactNode }) {
     if (items.length === 0) return;
     setPending((prev) => {
       const seen = new Set(prev.map((item) => signature(item.file)));
-      const back = items.filter((item) => {
+      const clean = items.filter((item) => {
         const key = signature(item.file);
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
       });
-      return [...back, ...prev];
+      return clean.length > 0 ? [...clean, ...prev] : prev;
     });
   }, []);
+
+  /* ---------------------------------------------------------- v2.5 page APIs */
+
+  const addDesignDocument = useCallback((seed: DesignSeed): string => {
+    const key = crypto.randomUUID();
+    const pages: DocPage[] = seed.pages.map((pageSeed, index) => {
+      const url = trackUrl(owned.current, URL.createObjectURL(pageSeed.file));
+      const bg = backgroundLayer(pageSeed.file, url);
+      const overlays = pageSeed.layers as Layer[];
+      return {
+        id: pageSeed.id ?? newPageId(),
+        name: pageSeed.name || `Trang ${index + 1}`,
+        width: Math.round(pageSeed.width),
+        height: Math.round(pageSeed.height),
+        background: {
+          ...pageSeed.background,
+          file: pageSeed.file,
+          url,
+        },
+        layers: [bg, ...overlays],
+        groups: pageSeed.groups ?? [],
+        activeLayerId: pageSeed.activeLayerId ?? null,
+        guides: pageSeed.guides ?? [],
+        grid: pageSeed.grid ?? { visible: false, size: 24 },
+      };
+    });
+    if (pages.length === 0) throw new Error("Thiết kế cần ít nhất 1 trang.");
+    let activePageId =
+      seed.activePageId && pages.some((page) => page.id === seed.activePageId)
+        ? seed.activePageId
+        : pages[0]!.id;
+    const activePage = pages.find((page) => page.id === activePageId) ?? pages[0]!;
+    const bg = activePage.layers.find(isBackground)!;
+    const originalUrl = trackUrl(owned.current, URL.createObjectURL(bg.file));
+    const base = mirrorItem(
+      {
+        key,
+        file: bg.file,
+        url: bg.url,
+        original: bg.file,
+        originalUrl,
+        history: [],
+        cursor: 0,
+        layers: activePage.layers,
+        groups: activePage.groups,
+        activeLayerId: activePage.activeLayerId,
+        pages,
+        activePageId,
+        title: seed.title ?? seed.name,
+        docVersion: 2,
+        isDesign: true,
+      },
+      pages,
+      activePageId,
+    );
+    const item: PendingFile = {
+      ...base,
+      history: [
+        snapshotOf(
+          base.file,
+          base.layers,
+          base.groups,
+          base.activeLayerId,
+          "Tạo thiết kế",
+          pages,
+          activePageId,
+        ),
+      ],
+      cursor: 0,
+    };
+    setPending((prev) => [...prev, item]);
+    setActiveKey(key);
+    return key;
+  }, []);
+
+  const addPage = useCallback(
+    (key: string, options: PageAddOptions = {}): string | null => {
+      const item = pendingRef.current.find((entry) => entry.key === key);
+      if (!item) return null;
+      if (item.pages.length >= 100) return null;
+      const activePage =
+        item.pages.find((page) => page.id === item.activePageId) ?? item.pages[0]!;
+      const duplicate = options.duplicateOf
+        ? item.pages.find((page) => page.id === options.duplicateOf)
+        : null;
+      const newId = newPageId();
+      let newPage: DocPage;
+      if (duplicate) {
+        const sourceBg =
+          duplicate.layers.find(isBackground) ??
+          backgroundLayer(duplicate.background.file ?? item.file, duplicate.background.url ?? item.url);
+        const url = trackUrl(owned.current, URL.createObjectURL(sourceBg.file));
+        const bg = backgroundLayer(sourceBg.file, url, undefined, sourceBg.maskUrl);
+        const cloned = cloneLayersWithNewIds(
+          duplicate.layers.filter((layer) => !isBackground(layer)),
+          duplicate.groups,
+          true,
+        );
+        newPage = {
+          id: newId,
+          name: options.name ?? `${duplicate.name} (bản sao)`,
+          width: duplicate.width,
+          height: duplicate.height,
+          background: { ...duplicate.background, file: sourceBg.file, url },
+          layers: [bg, ...cloned.layers],
+          groups: cloned.groups,
+          activeLayerId: null,
+          guides: duplicate.guides.map((guide) => ({ ...guide })),
+          grid: { ...duplicate.grid },
+        };
+      } else {
+        const sourceBg =
+          activePage.layers.find(isBackground) ??
+          backgroundLayer(activePage.background.file ?? item.file, activePage.background.url ?? item.url);
+        const url = trackUrl(owned.current, URL.createObjectURL(sourceBg.file));
+        const bg = backgroundLayer(sourceBg.file, url);
+        newPage = {
+          id: newId,
+          name: options.name ?? `Trang ${item.pages.length + 1}`,
+          width: activePage.width,
+          height: activePage.height,
+          background: { ...activePage.background, ...(options.background ?? {}), file: sourceBg.file, url },
+          layers: [bg],
+          groups: [],
+          activeLayerId: null,
+          guides: [],
+          grid: { ...activePage.grid },
+        };
+      }
+      const at = Math.max(
+        0,
+        Math.min(item.pages.length, options.at ?? item.pages.length),
+      );
+      const pages = [...item.pages];
+      pages.splice(at, 0, newPage);
+      setPending((prev) =>
+        prev.map((entry) => {
+          if (entry.key !== key) return entry;
+          const pushed = commit(
+            entry,
+            {
+              file: newPage.layers.find(isBackground)!.file,
+              layers: newPage.layers,
+              groups: newPage.groups,
+              activeLayerId: null,
+              pages,
+              activePageId: newPage.id,
+            },
+            duplicate ? "Nhân bản trang" : "Thêm trang",
+          );
+          return mirrorItem(
+            {
+              ...entry,
+              history: pushed.history,
+              cursor: pushed.cursor,
+              docVersion: 2,
+            },
+            pages,
+            newPage.id,
+          );
+        }),
+      );
+      return newId;
+    },
+    [commit],
+  );
+
+  const deletePage = useCallback(
+    (key: string, pageId: string) => {
+      setPending((prev) =>
+        prev.map((entry) => {
+          if (entry.key !== key || entry.pages.length <= 1) return entry;
+          const index = entry.pages.findIndex((page) => page.id === pageId);
+          if (index < 0) return entry;
+          const pages = entry.pages.filter((page) => page.id !== pageId);
+          let activePageId = entry.activePageId;
+          if (!pages.some((page) => page.id === activePageId)) {
+            activePageId = pages[Math.min(index, pages.length - 1)]!.id;
+          }
+          const active = pages.find((page) => page.id === activePageId) ?? pages[0]!;
+          const pushed = commit(
+            entry,
+            {
+              file: active.layers.find(isBackground)?.file ?? entry.file,
+              layers: active.layers,
+              groups: active.groups,
+              activeLayerId: active.activeLayerId,
+              pages,
+              activePageId,
+            },
+            "Xoá trang",
+          );
+          return mirrorItem(
+            {
+              ...entry,
+              history: pushed.history,
+              cursor: pushed.cursor,
+              docVersion: 2,
+            },
+            pages,
+            activePageId,
+          );
+        }),
+      );
+    },
+    [commit],
+  );
+
+  const setActivePage = useCallback((key: string, pageId: string) => {
+    setPending((prev) =>
+      prev.map((item) => {
+        if (item.key !== key) return item;
+        if (!item.pages.some((page) => page.id === pageId)) return item;
+        return mirrorItem(item, item.pages, pageId);
+      }),
+    );
+  }, []);
+
+  const renamePage = useCallback(
+    (key: string, pageId: string, name: string) => {
+      const nextName = name.trim().slice(0, 60);
+      if (!nextName) return;
+      setPending((prev) =>
+        prev.map((item) => {
+          if (item.key !== key) return item;
+          const page = item.pages.find((entry) => entry.id === pageId);
+          if (!page || page.name === nextName) return item;
+          const pages = item.pages.map((entry) =>
+            entry.id === pageId ? { ...entry, name: nextName } : entry,
+          );
+          const active = pages.find((entry) => entry.id === item.activePageId) ?? pages[0]!;
+          const pushed = commit(
+            item,
+            {
+              file: item.file,
+              layers: active.layers,
+              groups: active.groups,
+              activeLayerId: active.activeLayerId,
+              pages,
+              activePageId: item.activePageId,
+            },
+            "Đổi tên trang",
+          );
+          return mirrorItem(
+            { ...item, history: pushed.history, cursor: pushed.cursor, docVersion: 2 },
+            pages,
+            item.activePageId,
+          );
+        }),
+      );
+    },
+    [commit],
+  );
+
+  const reorderPage = useCallback(
+    (key: string, from: string | number, toIndex: number) => {
+      setPending((prev) =>
+        prev.map((item) => {
+          if (item.key !== key) return item;
+          const fromIndex =
+            typeof from === "number"
+              ? from
+              : item.pages.findIndex((page) => page.id === from);
+          if (fromIndex < 0 || fromIndex >= item.pages.length) return item;
+          const target = Math.max(0, Math.min(item.pages.length - 1, toIndex));
+          if (target === fromIndex) return item;
+          const pages = [...item.pages];
+          const [moved] = pages.splice(fromIndex, 1);
+          pages.splice(target, 0, moved!);
+          const active = pages.find((page) => page.id === item.activePageId) ?? pages[0]!;
+          const pushed = commit(
+            item,
+            {
+              file: item.file,
+              layers: active.layers,
+              groups: active.groups,
+              activeLayerId: active.activeLayerId,
+              pages,
+              activePageId: item.activePageId,
+            },
+            "Đổi thứ tự trang",
+          );
+          return mirrorItem(
+            { ...item, history: pushed.history, cursor: pushed.cursor, docVersion: 2 },
+            pages,
+            item.activePageId,
+          );
+        }),
+      );
+    },
+    [commit],
+  );
+
+  const replacePages = useCallback(
+    (
+      key: string,
+      pages: DocPage[],
+      activePageId: string,
+      label: string,
+      extra?: { title?: string; activeLayerId?: string | null },
+    ) => {
+      if (pages.length === 0) return;
+      setPending((prev) =>
+        prev.map((item) => {
+          if (item.key !== key) return item;
+          const safePages = pages.map((page) => {
+            const bg = page.layers.find(isBackground);
+            if (!bg) return page;
+            return {
+              ...page,
+              background: {
+                ...page.background,
+                file: bg.file ?? page.background.file,
+                url: bg.url ?? page.background.url,
+              },
+              activeLayerId:
+                extra?.activeLayerId !== undefined && page.id === activePageId
+                  ? extra.activeLayerId
+                  : page.activeLayerId,
+            };
+          });
+          const active =
+            safePages.find((page) => page.id === activePageId) ?? safePages[0]!;
+          const bg = active.layers.find(isBackground);
+          const pushed = commit(
+            item,
+            {
+              file: bg?.file ?? item.file,
+              layers: active.layers,
+              groups: active.groups,
+              activeLayerId: active.activeLayerId,
+              pages: safePages,
+              activePageId: active.id,
+            },
+            label,
+          );
+          return mirrorItem(
+            {
+              ...item,
+              history: pushed.history,
+              cursor: pushed.cursor,
+              docVersion: 2,
+              title: extra?.title ?? item.title,
+            },
+            safePages,
+            active.id,
+          );
+        }),
+      );
+    },
+    [commit],
+  );
+
+  const syncPageDimensions = useCallback(
+    (key: string, pageId: string, width: number, height: number) => {
+      if (!width || !height) return;
+      setPending((prev) =>
+        prev.map((item) => {
+          if (item.key !== key) return item;
+          const page = item.pages.find((entry) => entry.id === pageId);
+          if (!page || (page.width === width && page.height === height)) return item;
+          const pages = item.pages.map((entry) =>
+            entry.id === pageId ? { ...entry, width, height } : entry,
+          );
+          const history = item.history.map((snap) => ({
+            ...snap,
+            pages: snap.pages?.map((entry) =>
+              entry.id === pageId && (!entry.width || !entry.height)
+                ? { ...entry, width, height }
+                : entry,
+            ),
+          }));
+          return mirrorItem({ ...item, history }, pages, item.activePageId);
+        }),
+      );
+    },
+    [],
+  );
 
   // Dọn toàn bộ URL khi ứng dụng unmount.
   useEffect(() => {
@@ -1007,6 +1840,14 @@ export function FilesProvider({ children }: { children: ReactNode }) {
         detachPending,
         restorePending,
         release,
+        addDesignDocument,
+        addPage,
+        deletePage,
+        setActivePage,
+        renamePage,
+        reorderPage,
+        replacePages,
+        syncPageDimensions,
       }}
     >
       {children}

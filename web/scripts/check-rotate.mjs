@@ -94,7 +94,22 @@ async function state(page) {
       request.onsuccess = () => resolve(request.result[0]);
       request.onerror = () => reject(request.error);
     });
-    const bitmap = await createImageBitmap(record.blob);
+    let blob = record.blob;
+    if (!blob && record.blobHash) {
+      const bdb = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("image-tools-blobs", 1);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const blobRec = await new Promise((resolve, reject) => {
+        const tx = bdb.transaction("blobs", "readonly");
+        const request = tx.objectStore("blobs").get(record.blobHash);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      blob = blobRec?.blob;
+    }
+    const bitmap = await createImageBitmap(blob);
     const layers = JSON.parse(record.layersJson);
     const text = layers.find((layer) => layer.type === "text");
     return {

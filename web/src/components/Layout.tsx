@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { Command, History, Infinity as InfinityIcon, Keyboard, ListRestart } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Command, History, Infinity as InfinityIcon, Keyboard, ListRestart, WandSparkles } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useAppState } from "../state";
 import { useEditor } from "../editor-context";
 import { useFiles, type PendingFile } from "../files";
@@ -186,6 +186,19 @@ export default function Layout() {
   const isEditor = location.pathname === "/editor";
   const activeTool = TOOLS.find((tool) => tool.id === toolId);
 
+  function openDesignTools() {
+    if (isEditor && toolId === "edit") {
+      window.dispatchEvent(new CustomEvent("it:open-design", { detail: { tab: "templates" } }));
+      return;
+    }
+    try {
+      localStorage.setItem("it_design_open", "templates");
+    } catch {
+      /* bỏ qua */
+    }
+    openTool("edit");
+  }
+
   const title = isEditor
     ? (activeTool?.title ?? "Editor")
     : (PAGE_TITLES[location.pathname] ?? "Trang chủ");
@@ -194,51 +207,95 @@ export default function Layout() {
     usage.remaining === null ? "Không giới hạn" : `${usage.remaining}/${usage.limit} lượt`;
 
   // Header tải đúng ảnh đã áp mask / layer (kể cả kết quả AI), không chỉ file gốc.
+  // Gộp debounce + bỏ qua thay đổi chỉ chọn layer để không flatten lại toàn ảnh liên tục.
   const [exportActive, setExportActive] = useState<File | null>(null);
   const [exportAll, setExportAll] = useState<{ blob: Blob; name: string }[]>([]);
+  const exportDepsRef = useRef<{
+    activeKey: string | null;
+    items: { key: string; file: File; layers: unknown; groups: unknown }[];
+  } | null>(null);
+  const exportTimerRef = useRef<number | null>(null);
+  const exportTokenRef = useRef(0);
+
   useEffect(() => {
-    let cancelled = false;
-
-    async function exportFile(item: PendingFile): Promise<File> {
-      const background = item.layers.find(isBackground);
-      if (!background) return item.file;
-      const hasVisibleOverlay = item.layers.some(
-        (layer) => !isBackground(layer) && !layer.hidden,
-      );
-      if (hasVisibleOverlay) return flattenDocument(item);
-      if (background.maskUrl) return backgroundFile(item);
-      return item.file;
+    const refs = pending.map((item) => ({
+      key: item.key,
+      file: item.file,
+      layers: item.layers,
+      groups: item.groups,
+    }));
+    const prev = exportDepsRef.current;
+    const sameContent =
+      prev !== null &&
+      prev.activeKey === (active?.key ?? null) &&
+      prev.items.length === refs.length &&
+      refs.every((item, index) => {
+        const before = prev.items[index];
+        return (
+          Boolean(before) &&
+          before!.key === item.key &&
+          before!.file === item.file &&
+          before!.layers === item.layers &&
+          before!.groups === item.groups
+        );
+      });
+    if (sameContent) return;
+    exportDepsRef.current = { activeKey: active?.key ?? null, items: refs };
+    exportTokenRef.current += 1;
+    const token = exportTokenRef.current;
+    if (exportTimerRef.current !== null) {
+      window.clearTimeout(exportTimerRef.current);
+      exportTimerRef.current = null;
     }
-
     if (!active) {
       setExportActive(null);
-    } else {
-      exportFile(active)
+      setExportAll([]);
+      return;
+    }
+    exportTimerRef.current = window.setTimeout(() => {
+      exportTimerRef.current = null;
+      if (exportTokenRef.current !== token) return;
+      async function exportFile(item: PendingFile): Promise<File> {
+        const background = item.layers.find(isBackground);
+        if (!background) return item.file;
+        const hasVisibleOverlay = item.layers.some(
+          (layer) => !isBackground(layer) && !layer.hidden,
+        );
+        if (hasVisibleOverlay) return flattenDocument(item);
+        if (background.maskUrl) return backgroundFile(item);
+        return item.file;
+      }
+      void exportFile(active!)
         .then((file) => {
-          if (!cancelled) setExportActive(file);
+          if (exportTokenRef.current === token) setExportActive(file);
         })
         .catch(() => {
-          if (!cancelled) setExportActive(null);
+          if (exportTokenRef.current === token) setExportActive(null);
         });
-    }
-
-    Promise.all(
-      pending.map(async (item) => {
-        try {
-          const file = await exportFile(item);
-          return { blob: file, name: file.name };
-        } catch {
-          return { blob: item.file, name: item.file.name };
-        }
-      }),
-    ).then((items) => {
-      if (!cancelled) setExportAll(items);
-    });
-
-    return () => {
-      cancelled = true;
-    };
+      void Promise.all(
+        pending.map(async (item) => {
+          try {
+            const file = await exportFile(item);
+            return { blob: file, name: file.name };
+          } catch {
+            return { blob: item.file, name: item.file.name };
+          }
+        }),
+      ).then((items) => {
+        if (exportTokenRef.current === token) setExportAll(items);
+      });
+    }, 240);
   }, [active, pending]);
+
+  useEffect(
+    () => () => {
+      if (exportTimerRef.current !== null) {
+        window.clearTimeout(exportTimerRef.current);
+      }
+      exportTokenRef.current += 1;
+    },
+    [],
+  );
 
   return (
     <div className="app">
@@ -246,6 +303,16 @@ export default function Layout() {
         <NavLink to="/" className="rail-brand" title="Trang chủ">
           IT
         </NavLink>
+
+        <button
+          type="button"
+          className="rail-btn rail-design-btn"
+          onClick={openDesignTools}
+          title="Thiết kế — mẫu, trang, brand, dữ liệu"
+          aria-label="Thiết kế"
+        >
+          <WandSparkles size={18} strokeWidth={1.75} aria-hidden="true" />
+        </button>
 
         {GROUP_ORDER.map((group) => {
           const tools = toolsByGroup(group).filter(
@@ -322,6 +389,7 @@ export default function Layout() {
               <DownloadButton
                 file={previewFile ?? exportActive ?? active.file}
                 all={exportAll.length > 0 ? exportAll : pending.map((item) => ({ blob: item.file, name: item.file.name }))}
+                doc={active}
                 compact
                 placement="down"
               />

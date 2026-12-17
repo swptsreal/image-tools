@@ -466,7 +466,9 @@ Phải pass toàn bộ bộ check hiện có (tối thiểu):
 
 ## 7. Lộ trình tiếp theo (v2.5, v2.6)
 
-### v2.5 — Canva-lite (2–3 tuần)
+### v2.5 — Canva-lite (3–4 tuần)
+
+Chi tiết đặc tả: [`PRD-v2.5.md`](PRD-v2.5.md).
 
 | Tính năng | Mô tả | Ghi chú kỹ thuật |
 | --- | --- | --- |

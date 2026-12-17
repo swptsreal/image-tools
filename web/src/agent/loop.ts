@@ -27,6 +27,13 @@ type FilesApi = Pick<
   | "setMask"
   | "beginBatch"
   | "endBatch"
+  | "addDesignDocument"
+  | "addPage"
+  | "deletePage"
+  | "setActivePage"
+  | "renamePage"
+  | "reorderPage"
+  | "replacePages"
 >;
 
 export interface RunAgentArgs {
@@ -64,6 +71,18 @@ const LABELS: Record<string, string> = {
   target_kb: "Nén KB",
   run_tool: "Chạy tool Cloudflare",
   generate_edit: "Sửa pixel bằng AI",
+  list_templates: "Liệt kê mẫu",
+  create_from_template: "Tạo từ mẫu",
+  create_blank_design: "Tạo thiết kế mới",
+  add_page: "Thêm trang",
+  delete_page: "Xoá trang",
+  set_active_page: "Chuyển trang",
+  update_page: "Sửa trang",
+  magic_resize: "Magic Resize",
+  apply_brand: "Áp Brand Kit",
+  set_text_path: "Chữ trên đường cong",
+  import_svg: "Nhập SVG",
+  merge_csv: "Trộn CSV",
 };
 
 function labelFor(name: string): string {
@@ -81,7 +100,7 @@ function summarizeOutcome(outcome: ToolOutcome): string {
 }
 
 export async function runAgent(args: RunAgentArgs): Promise<void> {
-  const doc = args.getDoc();
+  let doc = args.getDoc();
   if (!doc) throw new AgentError("NO_DOC", "Mở một ảnh trước khi dùng trợ lý.");
 
   args.files.beginBatch(doc.key, `AI: ${args.goal.slice(0, 50)}`);
@@ -137,14 +156,21 @@ export async function runAgent(args: RunAgentArgs): Promise<void> {
     const contents: GeminiContent[] = [{ role: "user", parts: userParts }];
     let executed = 0;
     let didTools = false;
+    let allowDocSwitch = false;
 
     while (executed < AGENT_MAX_STEPS) {
       if (args.signal.aborted) {
         args.onEvent({ type: "info", text: "Đã dừng." });
         return;
       }
-      if (args.getDoc()?.key !== doc.key) {
-        throw new AgentError("DOC_CHANGED", "Ảnh đang mở đã thay đổi. Hãy chạy lại lệnh.");
+      const currentDoc = args.getDoc();
+      if (currentDoc?.key !== doc.key) {
+        if (allowDocSwitch && currentDoc) {
+          doc = currentDoc;
+          allowDocSwitch = false;
+        } else {
+          throw new AgentError("DOC_CHANGED", "Ảnh đang mở đã thay đổi. Hãy chạy lại lệnh.");
+        }
       }
 
       const result = await plan(args.config, {
@@ -215,6 +241,13 @@ export async function runAgent(args: RunAgentArgs): Promise<void> {
             result: summarizeOutcome(outcome),
           },
         });
+        if (
+          call.name === "create_blank_design" ||
+          call.name === "create_from_template" ||
+          call.name === "merge_csv"
+        ) {
+          allowDocSwitch = true;
+        }
         responses.push({
           functionResponse: {
             name: call.name,

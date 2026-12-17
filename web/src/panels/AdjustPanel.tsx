@@ -297,6 +297,27 @@ export default function AdjustPanel() {
   const urlRef = useRef<string | null>(null);
   const token = useRef(0);
   const picker = useFilePicker(image.addFiles);
+  const patchQueueRef = useRef<{
+    id: string;
+    patch: Partial<AdjustLayerOverlay>;
+  } | null>(null);
+  const patchRafRef = useRef<number | null>(null);
+  const overlaysRef = useRef<OverlayLayer[]>([]);
+  const activeRef = useRef(image.active);
+  const setLayersRef = useRef(image.setLayers);
+  activeRef.current = image.active;
+  setLayersRef.current = image.setLayers;
+
+  useEffect(
+    () => () => {
+      if (patchRafRef.current !== null) {
+        cancelAnimationFrame(patchRafRef.current);
+        patchRafRef.current = null;
+      }
+      patchQueueRef.current = null;
+    },
+    []
+  );
 
   const overlays = useMemo(
     () =>
@@ -312,6 +333,7 @@ export default function AdjustPanel() {
       ),
     [overlays]
   );
+  overlaysRef.current = overlays;
   const selectedLayer =
     image.active?.layers.find(
       (layer) => layer.id === image.active?.activeLayerId
@@ -320,6 +342,21 @@ export default function AdjustPanel() {
     selectedLayer && selectedLayer.type === 'adjust'
       ? (selectedLayer as AdjustLayerOverlay)
       : null;
+  const backgroundLayer = image.active?.layers.find(isBackground) ?? null;
+  const selectedLayerUrl =
+    selectedLayer && selectedLayer.type === 'image'
+      ? String((selectedLayer as unknown as { url?: string }).url ?? '')
+      : '';
+  const histogramTargetKey = !image.active
+    ? ''
+    : selectedLayer && selectedLayer.id === backgroundLayer?.id
+      ? `bg:${backgroundLayer?.maskUrl ?? ''}`
+      : selectedLayer && selectedLayer.type === 'image'
+        ? `img:${selectedLayer.id}:${selectedLayerUrl.length}:${selectedLayerUrl.slice(0, 48)}:${selectedLayerUrl.slice(-32)}`
+        : 'composite';
+  const adjustStructureKey = adjustLayers
+    .map((layer) => `${layer.id}:${layer.adjustment}:${layer.hidden ? 'h' : 'v'}`)
+    .join('|');
 
   function addAdjustment(
     kind: AdjustmentKind,
@@ -366,12 +403,27 @@ export default function AdjustPanel() {
 
   function patchAdjustment(id: string, patch: Partial<AdjustLayerOverlay>) {
     if (!image.active) return;
-    image.setLayers(
-      image.active.key,
-      overlays.map((layer) =>
-        layer.id === id ? ({ ...layer, ...patch } as OverlayLayer) : layer
-      )
-    );
+    const previous = patchQueueRef.current;
+    patchQueueRef.current =
+      previous && previous.id === id
+        ? { id, patch: { ...previous.patch, ...patch } }
+        : { id, patch };
+    if (patchRafRef.current !== null) return;
+    patchRafRef.current = requestAnimationFrame(() => {
+      patchRafRef.current = null;
+      const pending = patchQueueRef.current;
+      patchQueueRef.current = null;
+      const active = activeRef.current;
+      if (!pending || !active) return;
+      setLayersRef.current(
+        active.key,
+        overlaysRef.current.map((layer) =>
+          layer.id === pending.id
+            ? ({ ...layer, ...pending.patch } as OverlayLayer)
+            : layer
+        )
+      );
+    });
   }
 
   function applyPresetToAdjustment(preset: AdjustmentPreset) {
@@ -476,41 +528,46 @@ export default function AdjustPanel() {
     setPreviewBlob(null);
   }, [image.activeId]);
 
-  // Tính histogram gốc và bảng màu chủ đạo ngay khi mở ảnh hoặc đổi ảnh.
+  // Tính histogram gốc + bảng màu khi ở tab Bộ lọc (không chạy khi đang sửa Lớp điều chỉnh).
   useEffect(() => {
-    if (!image.active) {
-      setBaseHistogram(null);
-      setHistogram(null);
-      setPalette([]);
+    if (tab !== 'filters' || !image.active) {
+      if (!image.active) {
+        setBaseHistogram(null);
+        setHistogram(null);
+        setPalette([]);
+      }
       return;
     }
     let cancelled = false;
-    void (async () => {
-      try {
-        const source = await image.targetFile();
-        if (!source || cancelled) return;
-        const bitmap = await loadBitmap(source);
-        const scale = Math.min(1, 360 / Math.max(bitmap.width, bitmap.height));
-        const width = Math.max(1, Math.round(bitmap.width * scale));
-        const height = Math.max(1, Math.round(bitmap.height * scale));
-        const canvas = makeCanvas(width, height);
-        const ctx = ctx2d(canvas);
-        ctx.drawImage(bitmap, 0, 0, width, height);
-        bitmap.close();
-        if (cancelled) return;
-        const imgData = ctx.getImageData(0, 0, width, height);
-        const hist = computeHistogram(imgData);
-        setBaseHistogram(hist);
-        setHistogram(hist);
-        setPalette(extractPaletteFromImageData(imgData, 6));
-      } catch {
-        /* bỏ qua nếu ảnh lỗi */
-      }
-    })();
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const source = await image.targetFile();
+          if (!source || cancelled) return;
+          const bitmap = await loadBitmap(source);
+          const scale = Math.min(1, 360 / Math.max(bitmap.width, bitmap.height));
+          const width = Math.max(1, Math.round(bitmap.width * scale));
+          const height = Math.max(1, Math.round(bitmap.height * scale));
+          const canvas = makeCanvas(width, height);
+          const ctx = ctx2d(canvas);
+          ctx.drawImage(bitmap, 0, 0, width, height);
+          bitmap.close();
+          if (cancelled) return;
+          const imgData = ctx.getImageData(0, 0, width, height);
+          const hist = computeHistogram(imgData);
+          setBaseHistogram(hist);
+          setHistogram(hist);
+          setPalette(extractPaletteFromImageData(imgData, 6));
+        } catch {
+          /* bỏ qua nếu ảnh lỗi */
+        }
+      })();
+    }, 60);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [image.active?.key, image.active?.file, image.active?.activeLayerId]);
+  }, [tab, image.active?.key, image.active?.file, histogramTargetKey, adjustStructureKey]);
 
   useEffect(
     () => () => {
@@ -525,6 +582,10 @@ export default function AdjustPanel() {
 
   // Preview trực tiếp, giảm xuống tối đa 1400px để kéo slider vẫn mượt.
   useEffect(() => {
+    if (tab !== 'filters') {
+      setBusy(false);
+      return;
+    }
     if (!image.active || isDefault) {
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
       urlRef.current = null;
@@ -587,7 +648,7 @@ export default function AdjustPanel() {
     }, 160);
 
     return () => clearTimeout(timer);
-  }, [image.active, values, isDefault]);
+  }, [tab, image.active?.key, image.active?.file, image.active?.activeLayerId, values, isDefault]);
 
   async function apply() {
     if (!image.active || isDefault) return;
@@ -703,11 +764,6 @@ export default function AdjustPanel() {
         <>
           <div className="inspector-head">
             <div className="inspector-title">Chỉnh màu &amp; filter</div>
-            <div className="inspector-sub">
-              {tab === 'filters'
-                ? 'Kéo slider để xem ngay trên ảnh.'
-                : 'Thêm và tinh chỉnh lớp điều chỉnh không phá huỷ.'}
-            </div>
           </div>
           <div
             className="seg-tabs"
@@ -859,11 +915,8 @@ export default function AdjustPanel() {
                 />
               </>
             ) : (
-              <>
-                <div className="section-card">
-                  <div className="field-head">
-                    <label>Thêm lớp điều chỉnh</label>
-                  </div>
+              <div className="adj-panel">
+                <div className="section-card adj-add-card">
                   <div className="adj-add-row">
                     {(['curves', 'levels', 'hsl'] as AdjustmentKind[]).map(
                       (kind) => (
@@ -896,51 +949,67 @@ export default function AdjustPanel() {
                       selectedAdjust ? String(selectedAdjust.name ?? '') : ''
                     }
                   />
-                  <div className="hint">
-                    Lớp điều chỉnh không phá huỷ: áp lên các layer bên dưới
-                    (trong cùng nhóm); thêm mask để giới hạn vùng.
-                  </div>
                 </div>
 
                 {adjustLayers.length > 0 && (
-                  <div className="section-card">
+                  <div className="section-card adj-list-card">
                     <div className="field-head">
-                      <label>Lớp điều chỉnh trong ảnh</label>
+                      <label>Lớp điều chỉnh</label>
+                      <span className="adj-count">{adjustLayers.length}</span>
                     </div>
-                    <div className="preset-row">
-                      {adjustLayers.map((layer) => (
-                        <button
-                          key={layer.id}
-                          type="button"
-                          className={`btn btn-sm${
-                            selectedAdjust?.id === layer.id
-                              ? ' btn-primary'
-                              : ' btn-ghost'
-                          }`}
-                          onClick={() =>
-                            image.active &&
-                            image.setActiveLayerId(image.active.key, layer.id)
-                          }
-                        >
-                          {layer.name ?? ADJUSTMENT_LABELS[layer.adjustment]}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="hint">
-                      Chọn lớp điều chỉnh trong danh sách hoặc trong bảng Layer
-                      bên dưới để sửa thông số.
+                    <div
+                      className="adj-layer-list"
+                      role="listbox"
+                      aria-label="Lớp điều chỉnh trong ảnh"
+                    >
+                      {adjustLayers.map((layer) => {
+                        const active = selectedAdjust?.id === layer.id;
+                        return (
+                          <button
+                            key={layer.id}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            className={`adj-layer-item${active ? ' active' : ''}`}
+                            onClick={() =>
+                              image.active &&
+                              image.setActiveLayerId(image.active.key, layer.id)
+                            }
+                          >
+                            <span
+                              className="adj-layer-dot"
+                              data-kind={layer.adjustment}
+                              aria-hidden="true"
+                            />
+                            <span className="adj-layer-name">
+                              {layer.name ?? ADJUSTMENT_LABELS[layer.adjustment]}
+                            </span>
+                            <span className="adj-layer-kind">
+                              {ADJUSTMENT_LABELS[layer.adjustment]}
+                            </span>
+                            {layer.hidden && (
+                              <span className="adj-layer-badge">Ẩn</span>
+                            )}
+                            {layer.mask && layer.mask.enabled !== false && (
+                              <span className="adj-layer-badge">Mask</span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
 
-                {selectedAdjust ? (
-                  <div className="section-card">
+                {selectedAdjust && (
+                  <div className="section-card adj-edit-card">
                     <div className="field-head">
                       <label>
-                        Điều chỉnh —{' '}
                         {selectedAdjust.name ??
                           ADJUSTMENT_LABELS[selectedAdjust.adjustment]}
                       </label>
+                      <span className="adj-kind">
+                        {ADJUSTMENT_LABELS[selectedAdjust.adjustment]}
+                      </span>
                     </div>
                     <AdjustmentInspector
                       adjustment={selectedAdjust.adjustment}
@@ -950,21 +1019,9 @@ export default function AdjustPanel() {
                       }
                       onImportLut={() => lutInput.current?.click()}
                     />
-                    <div className="hint">
-                      Adjustment không phá huỷ: áp lên các layer phía dưới. Thêm
-                      mask để giới hạn vùng ảnh hưởng.
-                    </div>
-                  </div>
-                ) : (
-                  <div className="section-card">
-                    <div className="hint">
-                      {image.active
-                        ? 'Chọn một lớp điều chỉnh để sửa thông số, hoặc thêm lớp mới ở trên.'
-                        : 'Mở một ảnh để thêm lớp điều chỉnh.'}
-                    </div>
                   </div>
                 )}
-              </>
+              </div>
             )}
           </div>
 
