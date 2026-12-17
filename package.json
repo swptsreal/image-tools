@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Quick Image Tools — Cloudflare Worker + Images + D1 + R2",
   "scripts": {
+    "postinstall": "npm --prefix web ci --include=dev --no-audit --no-fund",
     "dev:api": "wrangler dev",
     "dev:web": "npm --prefix web run dev",
     "build": "npm --prefix web run build",
