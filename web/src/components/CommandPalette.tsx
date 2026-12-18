@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
+  Bandage,
   Brush,
   CircleDashed,
   Crop,
   Download,
+  Eraser,
   FlipHorizontal,
   FlipVertical,
   Grid3x3,
   Hand,
   Keyboard,
   Lasso,
+  ListChecks,
   ListRestart,
   MousePointer2,
   PaintBucket,
@@ -26,6 +29,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   SquareDashedMousePointer,
+  Stamp,
   Undo2,
   WandSparkles,
   type LucideIcon,
@@ -100,15 +104,15 @@ export default function CommandPalette({
       });
     };
 
-    const toolCmds: PaletteCommand[] = TOOLS.filter((tool) => !tool.hidden).map(
-      (tool) => ({
-        id: `tool:${tool.id}`,
-        label: tool.title,
-        group: GROUP_LABELS[tool.group],
-        keywords: `${tool.id} ${tool.short} ${tool.blurb}`,
-        run: () => openTool(tool.id),
-      }),
-    );
+    const toolCmds: PaletteCommand[] = TOOLS.filter(
+      (tool) => tool.id !== "convert",
+    ).map((tool) => ({
+      id: `tool:${tool.id}`,
+      label: tool.title,
+      group: GROUP_LABELS[tool.group],
+      keywords: `${tool.id} ${tool.short} ${tool.blurb}`,
+      run: () => openTool(tool.id),
+    }));
 
     const quickCmds: PaletteCommand[] = [
       {
@@ -190,6 +194,72 @@ export default function CommandPalette({
           openTool("edit");
           setMode("brush");
         },
+      },
+      {
+        id: "mode:clone",
+        label: "Clone Stamp (Nhân bản điểm ảnh)",
+        group: "Retouch v2.6",
+        keywords: "clone stamp nhan ban sao chep retouch",
+        shortcut: "C",
+        icon: Stamp,
+        run: () => openTool("clone"),
+      },
+      {
+        id: "mode:heal",
+        label: "Spot Healing (Vá mụn / khuyết điểm)",
+        group: "Retouch v2.6",
+        keywords: "spot heal healing va mun xoa day dien retouch",
+        shortcut: "J",
+        icon: Bandage,
+        run: () => openTool("retouch"),
+      },
+      {
+        id: "action:genfill",
+        label: "Generative Fill theo vùng chọn",
+        group: "AI & Retouch",
+        keywords: "generative fill genfill dien ai vung chon migan",
+        icon: Sparkles,
+        disabled: !hasDoc,
+        run: () => {
+          openTool("edit");
+          window.setTimeout(
+            () => window.dispatchEvent(new CustomEvent("it:open-genfill")),
+            30,
+          );
+        },
+      },
+      {
+        id: "action:replace-bg",
+        label: "Thay nền nâng cao (Bokeh / Studio / AI)",
+        group: "AI & Retouch",
+        keywords: "thay nen replace background bokeh studio",
+        icon: Eraser,
+        run: () => {
+          openTool("remove-bg");
+          window.setTimeout(
+            () =>
+              window.dispatchEvent(
+                new CustomEvent("it:bg-tab", { detail: "replace" }),
+              ),
+            30,
+          );
+        },
+      },
+      {
+        id: "action:portrait",
+        label: "Retouch chân dung (Mịn da, sáng mắt, xoá mắt đỏ)",
+        group: "AI & Retouch",
+        keywords: "portrait chan dung min da trang rang sang mat red eye",
+        icon: Sparkles,
+        run: () => openTool("portrait"),
+      },
+      {
+        id: "action:batch",
+        label: "Batch Recipe (Xử lý hàng loạt)",
+        group: "AI & Retouch",
+        keywords: "batch recipe hang loat zip shopee watermark",
+        icon: ListChecks,
+        run: () => openTool("batch"),
       },
       {
         id: "mode:shape",

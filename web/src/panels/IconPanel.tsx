@@ -3,6 +3,7 @@ import { Download } from "lucide-react";
 import EditorShell from "../components/EditorShell";
 import EditorCanvas from "../components/EditorCanvas";
 import Filmstrip from "../components/Filmstrip";
+import ToolGroupTabs from "../components/ToolGroupTabs";
 import {
   buildBmp,
   buildIco,
@@ -153,14 +154,12 @@ src={image.active?.url ?? null}
       }
       inspector={
         <>
-          <div className="inspector-head">
-            <div className="inspector-title">Xuất ICO / BMP</div>
-            <div className="inspector-sub">
-              Tạo favicon nhiều kích thước hoặc ảnh BMP 24-bit. Chạy trên trình duyệt, không tự tải.
-            </div>
-          </div>
+          <ToolGroupTabs />
 
           <div className="inspector-body">
+            <p className="inspector-desc">
+              Tạo favicon nhiều kích thước hoặc ảnh BMP 24-bit. Chạy trên trình duyệt, không tự tải.
+            </p>
             <div className="field">
               <label>Kích thước ICO</label>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>

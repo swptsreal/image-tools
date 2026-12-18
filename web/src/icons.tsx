@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   AppWindow,
   ArrowLeftRight,
+  Bandage,
   Brush,
   Crop,
   Eraser,
@@ -12,6 +13,7 @@ import {
   IdCard,
   Images,
   LayoutGrid,
+  ListChecks,
   Minimize2,
   PenTool,
   Scaling,
@@ -19,6 +21,7 @@ import {
   ScanText,
   Scissors,
   SlidersHorizontal,
+  Sparkles,
   Stamp,
   Tag,
   Type,
@@ -49,6 +52,11 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   "grid-split": LayoutGrid,
   collage: Images,
   inpaint: Brush,
+  clone: Stamp,
+  retouch: Bandage,
+  portrait: ScanFace,
+  utilities: LayoutGrid,
+  batch: ListChecks,
 };
 
 export function ToolIcon({ id, size = 16 }: { id: string; size?: number }) {

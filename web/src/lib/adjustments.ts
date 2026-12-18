@@ -230,8 +230,22 @@ export function applyAdjustmentPixels(
   if (kind === "hsl") {
     const p = params as HslParams;
     if (!p.hue && !p.saturation && !p.lightness) return;
-    const hueShift = p.hue / 360;
     const satScale = 1 + p.saturation / 100;
+    // Fast path: chỉ đổi độ bão hoà → không cần rgb↔hsl (nhanh gấp ~5 lần).
+    if (p.hue === 0 && p.lightness === 0) {
+      for (let i = 0; i < pixels.length; i += 4) {
+        if ((pixels[i + 3] ?? 0) === 0) continue;
+        const r = pixels[i]!;
+        const g = pixels[i + 1]!;
+        const b = pixels[i + 2]!;
+        const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        pixels[i] = clamp255(lum + (r - lum) * satScale);
+        pixels[i + 1] = clamp255(lum + (g - lum) * satScale);
+        pixels[i + 2] = clamp255(lum + (b - lum) * satScale);
+      }
+      return;
+    }
+    const hueShift = p.hue / 360;
     const lightAdd = p.lightness / 100;
     for (let i = 0; i < pixels.length; i += 4) {
       if ((pixels[i + 3] ?? 0) === 0) continue;

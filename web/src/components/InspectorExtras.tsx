@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Upload, Save, Trash2 } from "lucide-react";
 import {
-  ADJUSTMENT_LABELS,
   BUILTIN_PRESETS,
-  defaultAdjustmentParams,
   loadUserPresets,
   removeUserPreset,
   type AdjustmentKind,
@@ -150,7 +148,7 @@ function AdjRange({
   min,
   max,
   step = 1,
-  display,
+  format,
   onChange,
 }: {
   label: string;
@@ -159,14 +157,22 @@ function AdjRange({
   min: number;
   max: number;
   step?: number;
-  display?: string;
+  format?: (val: number) => string;
   onChange: (value: number) => void;
 }) {
+  const [draft, setDraft] = useState(value);
+  const draggingRef = useRef(false);
+
+  useEffect(() => {
+    if (!draggingRef.current) setDraft(value);
+  }, [value]);
+
+  const shown = format ? format(draft) : String(draft);
   return (
     <div className="field adj-field">
       <div className="adj-field-head">
         <label>{label}</label>
-        <span className="adj-value">{display ?? String(value)}</span>
+        <span className="adj-value">{shown}</span>
       </div>
       <input
         type="range"
@@ -174,8 +180,21 @@ function AdjRange({
         max={max}
         step={step}
         aria-label={ariaLabel}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
+        value={draft}
+        onPointerDown={() => {
+          draggingRef.current = true;
+        }}
+        onPointerUp={() => {
+          draggingRef.current = false;
+        }}
+        onPointerCancel={() => {
+          draggingRef.current = false;
+        }}
+        onChange={(e) => {
+          const next = Number(e.target.value);
+          setDraft(next);
+          onChange(next);
+        }}
       />
     </div>
   );
@@ -200,26 +219,6 @@ export function AdjustmentInspector({
   const lut = params as LutParams;
   return (
     <div className="adj-controls">
-      <div className="field adj-type-field">
-        <label htmlFor="adj-type-select">Loại</label>
-        <select
-          id="adj-type-select"
-          className="select"
-          value={adjustment}
-          aria-label="Loại adjustment"
-          onChange={(e) => {
-            const kind = e.target.value as AdjustmentKind;
-            onPatch({ adjustment: kind, params: defaultAdjustmentParams(kind) });
-          }}
-        >
-          {(Object.keys(ADJUSTMENT_LABELS) as AdjustmentKind[]).map((kind) => (
-            <option key={kind} value={kind}>
-              {ADJUSTMENT_LABELS[kind]}
-            </option>
-          ))}
-        </select>
-      </div>
-
       {adjustment === "curves" && (
         <div className="field adj-curve-field">
           <label>Đường cong</label>
@@ -255,7 +254,7 @@ export function AdjustmentInspector({
             min={0.2}
             max={3}
             step={0.05}
-            display={(levels.gamma ?? 1).toFixed(2)}
+            format={(v) => v.toFixed(2)}
             onChange={(value) => onPatch({ params: { ...levels, gamma: value } })}
           />
           <AdjRange
@@ -285,7 +284,7 @@ export function AdjustmentInspector({
             value={hsl.hue ?? 0}
             min={-180}
             max={180}
-            display={`${hsl.hue ?? 0}°`}
+            format={(v) => `${v}°`}
             onChange={(value) => onPatch({ params: { ...hsl, hue: value } })}
           />
           <AdjRange
@@ -294,7 +293,7 @@ export function AdjustmentInspector({
             value={hsl.saturation ?? 0}
             min={-100}
             max={100}
-            display={`${hsl.saturation ?? 0}%`}
+            format={(v) => `${v}%`}
             onChange={(value) => onPatch({ params: { ...hsl, saturation: value } })}
           />
           <AdjRange
@@ -303,7 +302,7 @@ export function AdjustmentInspector({
             value={hsl.lightness ?? 0}
             min={-100}
             max={100}
-            display={`${hsl.lightness ?? 0}%`}
+            format={(v) => `${v}%`}
             onChange={(value) => onPatch({ params: { ...hsl, lightness: value } })}
           />
         </div>
@@ -323,24 +322,19 @@ export function AdjustmentInspector({
   );
 }
 
-/** Chọn preset màu (built-in + người dùng) và lưu preset mới. */
+/** Chọn preset màu (built-in + người dùng). */
 export function PresetQuickRow({
   onApply,
-  onSave,
-  currentName,
+  version = 0,
 }: {
   onApply: (preset: AdjustmentPreset) => void;
-  onSave: (name: string) => void;
-  currentName: string;
+  version?: number;
 }) {
-  const [name, setName] = useState(currentName);
-  const [version, setVersion] = useState(0);
+  const [localVersion, setLocalVersion] = useState(0);
   const [selectedId, setSelectedId] = useState("");
-  useEffect(() => {
-    setName(currentName);
-  }, [currentName]);
   const userPresets = loadUserPresets();
   void version;
+  void localVersion;
   const selectedUser = userPresets.find((preset) => preset.id === selectedId) ?? null;
 
   function applyById(id: string) {
@@ -353,33 +347,71 @@ export function PresetQuickRow({
   return (
     <div className="field preset-select-field">
       <label htmlFor="adj-preset-select">Preset</label>
-      <select
-        id="adj-preset-select"
-        className="select"
-        aria-label="Chọn preset"
-        value={selectedId}
-        onChange={(e) => applyById(e.target.value)}
-      >
-        <option value="">Chọn preset…</option>
-        <optgroup label="Có sẵn">
-          {BUILTIN_PRESETS.map((preset) => (
-            <option key={preset.id} value={preset.id}>
-              {preset.name}
-            </option>
-          ))}
-        </optgroup>
-        {userPresets.length > 0 && (
-          <optgroup label="Của tôi">
-            {userPresets.map((preset) => (
+      <div className="measure-row">
+        <select
+          id="adj-preset-select"
+          className="select"
+          aria-label="Chọn preset"
+          value={selectedId}
+          onChange={(e) => applyById(e.target.value)}
+        >
+          <option value="">Chọn preset…</option>
+          <optgroup label="Có sẵn">
+            {BUILTIN_PRESETS.map((preset) => (
               <option key={preset.id} value={preset.id}>
                 {preset.name}
               </option>
             ))}
           </optgroup>
+          {userPresets.length > 0 && (
+            <optgroup label="Của tôi">
+              {userPresets.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+        {selectedUser && (
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            aria-label={`Xoá preset ${selectedUser.name}`}
+            title="Xoá preset"
+            onClick={() => {
+              removeUserPreset(selectedUser.id);
+              setLocalVersion((v) => v + 1);
+              setSelectedId("");
+            }}
+          >
+            <Trash2 size={13} aria-hidden="true" />
+          </button>
         )}
-      </select>
+      </div>
+    </div>
+  );
+}
+
+/** Lưu lớp điều chỉnh hiện tại thành preset màu mới. */
+export function PresetSaveRow({
+  onSave,
+  currentName,
+}: {
+  onSave: (name: string) => void;
+  currentName: string;
+}) {
+  const [name, setName] = useState(currentName);
+  useEffect(() => {
+    setName(currentName);
+  }, [currentName]);
+
+  return (
+    <div className="field preset-save-field">
+      <label htmlFor="adj-preset-name">Lưu preset mới</label>
       <div className="measure-row">
         <input
+          id="adj-preset-name"
           className="input"
           placeholder="Tên preset mới…"
           value={name}
@@ -389,28 +421,10 @@ export function PresetQuickRow({
         <button
           type="button"
           className="btn btn-sm"
-          onClick={() => {
-            onSave(name.trim() || "Preset của tôi");
-            setVersion((v) => v + 1);
-          }}
+          onClick={() => onSave(name.trim() || "Preset của tôi")}
         >
           <Save size={13} aria-hidden="true" /> Lưu
         </button>
-        {selectedUser && (
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            aria-label={`Xoá preset ${selectedUser.name}`}
-            title="Xoá preset"
-            onClick={() => {
-              removeUserPreset(selectedUser.id);
-              setVersion((v) => v + 1);
-              setSelectedId("");
-            }}
-          >
-            <Trash2 size={13} aria-hidden="true" />
-          </button>
-        )}
       </div>
     </div>
   );

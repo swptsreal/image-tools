@@ -225,7 +225,7 @@ try {
         rowsAfterFill >= 2 &&
         v24Sheet.visible &&
         v24Sheet.styleToggles > 0 &&
-        v24SheetTabs.join("|") === "Vẽ|Thêm|Lớp|Hiệu ứng" &&
+        v24SheetTabs.join("|") === "Vẽ|Thêm|Hiệu ứng|Thuộc tính" &&
         !v24Sheet.editAdjustButtons.some((label) => /Curves|Levels|HSL|LUT/.test(label)) &&
         v24Sheet.overflow <= 0 &&
         adjustSheet.visible &&

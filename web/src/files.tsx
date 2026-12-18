@@ -16,6 +16,7 @@ import {
 } from "./lib/blob-store";
 import {
   isBackground,
+  parseBackgroundHidden,
   parseBackgroundMask,
   parseGroups,
   parseLayers,
@@ -111,6 +112,7 @@ export interface FilesContextValue {
   beginBatch: (key: string, label: string) => void;
   endBatch: (key: string, label?: string) => void;
   setMask: (key: string, maskUrl: string | undefined, label?: string) => void;
+  setBackgroundHidden: (key: string, hidden: boolean) => void;
   /** Ghi ảnh kết quả vào một layer ảnh (không đụng Background). */
   replaceLayer: (
     key: string,
@@ -146,6 +148,7 @@ function backgroundLayer(
   url: string,
   id: string = crypto.randomUUID(),
   maskUrl?: string,
+  hidden = false,
 ): BackgroundLayer {
   return {
     id,
@@ -153,7 +156,7 @@ function backgroundLayer(
     name: "Background",
     file,
     url,
-    hidden: false,
+    hidden,
     locked: true,
     groupId: null,
     isBackground: true,
@@ -477,6 +480,7 @@ async function hydrateStoredPages(
     const url = trackUrl(owned, URL.createObjectURL(file));
     const hydratedJson = await hydrateLayersJson(raw.layersJson);
     const maskUrl = parseBackgroundMask(hydratedJson);
+    const bgHidden = parseBackgroundHidden(hydratedJson);
     const overlays = parseLayers(hydratedJson);
     let width = Number(raw.width ?? 0);
     let height = Number(raw.height ?? 0);
@@ -485,7 +489,7 @@ async function hydrateStoredPages(
       width = width || size.w;
       height = height || size.h;
     }
-    const bgLayer = backgroundLayer(file, url, undefined, maskUrl);
+    const bgLayer = backgroundLayer(file, url, undefined, maskUrl, bgHidden);
     pages.push({
       id: raw.id || newPageId(),
       name: raw.name || `Trang ${index + 1}`,
@@ -634,8 +638,9 @@ export function FilesProvider({ children }: { children: ReactNode }) {
             if (pages.length === 0) {
               const hydratedLayersJson = await hydrateLayersJson(record.layersJson);
               const maskUrl = parseBackgroundMask(hydratedLayersJson);
+              const bgHidden = parseBackgroundHidden(hydratedLayersJson);
               const overlays = parseLayers(hydratedLayersJson);
-              const bg = backgroundLayer(file, url, undefined, maskUrl);
+              const bg = backgroundLayer(file, url, undefined, maskUrl, bgHidden);
               let width = 0;
               let height = 0;
               try {
@@ -701,6 +706,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
                   snapUrl,
                   undefined,
                   parseBackgroundMask(snapLayersJson),
+                  parseBackgroundHidden(snapLayersJson),
                 );
                 const snapOverlays = parseLayers(snapLayersJson);
                 const snapLayers = [snapBg, ...snapOverlays] as Layer[];
@@ -850,7 +856,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
       if (tasks.length > 0) {
         void Promise.all(tasks).then(() => gcBlobs());
       }
-    }, 400);
+    }, 650);
 
     return () => clearTimeout(timer);
   }, [pending]);
@@ -1385,6 +1391,43 @@ export function FilesProvider({ children }: { children: ReactNode }) {
     [commit],
   );
 
+  const setBackgroundHidden = useCallback(
+    (key: string, hidden: boolean) => {
+      setPending((prev) =>
+        prev.map((item) => {
+          if (item.key !== key) return item;
+          const activePage =
+            item.pages.find((page) => page.id === item.activePageId) ?? item.pages[0]!;
+          const layers = activePage.layers.map((layer) =>
+            isBackground(layer) ? { ...layer, hidden } : layer,
+          );
+          const nextPage = { ...activePage, layers };
+          const pages = item.pages.map((page) =>
+            page.id === activePage.id ? nextPage : page,
+          );
+          const pushed = commit(
+            item,
+            {
+              file: item.file,
+              layers,
+              groups: activePage.groups,
+              activeLayerId: activePage.activeLayerId,
+              pages,
+              activePageId: nextPage.id,
+            },
+            hidden ? "Ẩn Background" : "Hiện Background",
+          );
+          return mirrorItem(
+            { ...item, history: pushed.history, cursor: pushed.cursor },
+            pages,
+            item.activePageId,
+          );
+        }),
+      );
+    },
+    [commit],
+  );
+
   const flush = useCallback(async (key: string) => {
     const item = pendingRef.current.find((entry) => entry.key === key);
     if (!item) return;
@@ -1835,6 +1878,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
         beginBatch,
         endBatch,
         setMask,
+        setBackgroundHidden,
         replaceLayer,
         flush,
         detachPending,

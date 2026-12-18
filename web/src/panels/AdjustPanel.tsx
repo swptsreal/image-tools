@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
 import EditorShell from '../components/EditorShell';
 import EditorCanvas from '../components/EditorCanvas';
 import Filmstrip from '../components/Filmstrip';
+import InspectorTabs from '../components/InspectorTabs';
 import Histogram from '../components/Histogram';
 import PaletteStrip from '../components/PaletteStrip';
 import {
   AdjustmentInspector,
   PresetQuickRow,
+  PresetSaveRow,
 } from '../components/InspectorExtras';
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
 import {
@@ -274,6 +277,8 @@ export default function AdjustPanel() {
   const { setPreviewFile } = usePreview();
   const { notify } = useStatus();
   const [tab, setTab] = useState<AdjustTab>('filters');
+  const [addKind, setAddKind] = useState<AdjustmentKind>('curves');
+  const [presetVersion, setPresetVersion] = useState(0);
   const [values, setValues] = useState<Adjust>(DEFAULTS);
   const [preset, setPreset] = useState('original');
   const [busy, setBusy] = useState(false);
@@ -549,7 +554,7 @@ export default function AdjustPanel() {
           const width = Math.max(1, Math.round(bitmap.width * scale));
           const height = Math.max(1, Math.round(bitmap.height * scale));
           const canvas = makeCanvas(width, height);
-          const ctx = ctx2d(canvas);
+          const ctx = ctx2d(canvas, true);
           ctx.drawImage(bitmap, 0, 0, width, height);
           bitmap.close();
           if (cancelled) return;
@@ -611,7 +616,7 @@ export default function AdjustPanel() {
           const width = Math.max(1, Math.round(bitmap.width * scale));
           const height = Math.max(1, Math.round(bitmap.height * scale));
           const canvas = makeCanvas(width, height);
-          const ctx = ctx2d(canvas);
+          const ctx = ctx2d(canvas, true);
           ctx.drawImage(bitmap, 0, 0, width, height);
           bitmap.close();
 
@@ -762,34 +767,16 @@ export default function AdjustPanel() {
       }
       inspector={
         <>
-          <div className="inspector-head">
-            <div className="inspector-title">Chỉnh màu &amp; filter</div>
-          </div>
-          <div
-            className="seg-tabs"
-            role="tablist"
-            aria-label="Chế độ chỉnh màu"
-            style={{ margin: '0 14px 10px' }}
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'filters'}
-              className={`seg-tab${tab === 'filters' ? ' active' : ''}`}
-              onClick={() => setTab('filters')}
-            >
-              Bộ lọc
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'layers'}
-              className={`seg-tab${tab === 'layers' ? ' active' : ''}`}
-              onClick={() => setTab('layers')}
-            >
-              Lớp điều chỉnh
-            </button>
-          </div>
+          <InspectorTabs
+            tabs={[
+              { id: 'filters', label: 'Bộ lọc' },
+              { id: 'layers', label: 'Lớp điều chỉnh' },
+            ]}
+            activeId={tab}
+            onSelect={(id) => setTab(id as 'filters' | 'layers')}
+            ariaLabel="Chế độ chỉnh màu"
+            srToolTitle="Chỉnh màu & filter"
+          />
           <input
             ref={lutInput}
             type="file"
@@ -917,88 +904,43 @@ export default function AdjustPanel() {
             ) : (
               <div className="adj-panel">
                 <div className="section-card adj-add-card">
-                  <div className="adj-add-row">
-                    {(['curves', 'levels', 'hsl'] as AdjustmentKind[]).map(
-                      (kind) => (
-                        <button
-                          key={kind}
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => addAdjustment(kind)}
-                          disabled={!image.active}
-                          title={`Thêm lớp điều chỉnh ${ADJUSTMENT_LABELS[kind]}`}
-                        >
-                          {ADJUSTMENT_LABELS[kind]}
-                        </button>
-                      )
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => lutInput.current?.click()}
-                      disabled={!image.active}
-                      title="Nhập LUT 3D .cube"
-                    >
-                      LUT .cube
-                    </button>
+                  <div className="field">
+                    <label htmlFor="adj-add-select">Thêm lớp</label>
+                    <div className="measure-row">
+                      <select
+                        id="adj-add-select"
+                        className="select"
+                        aria-label="Chọn loại lớp điều chỉnh"
+                        value={addKind}
+                        onChange={(e) =>
+                          setAddKind(e.target.value as AdjustmentKind)
+                        }
+                      >
+                        <option value="curves">{ADJUSTMENT_LABELS.curves}</option>
+                        <option value="levels">{ADJUSTMENT_LABELS.levels}</option>
+                        <option value="hsl">{ADJUSTMENT_LABELS.hsl}</option>
+                        <option value="lut">LUT .cube</option>
+                      </select>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        aria-label="Thêm lớp điều chỉnh"
+                        title="Thêm lớp"
+                        disabled={!image.active}
+                        onClick={() => {
+                          if (addKind === 'lut') lutInput.current?.click();
+                          else addAdjustment(addKind);
+                        }}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
                   <PresetQuickRow
                     onApply={applyPresetToAdjustment}
-                    onSave={addUserPresetFromSelected}
-                    currentName={
-                      selectedAdjust ? String(selectedAdjust.name ?? '') : ''
-                    }
+                    version={presetVersion}
                   />
                 </div>
-
-                {adjustLayers.length > 0 && (
-                  <div className="section-card adj-list-card">
-                    <div className="field-head">
-                      <label>Lớp điều chỉnh</label>
-                      <span className="adj-count">{adjustLayers.length}</span>
-                    </div>
-                    <div
-                      className="adj-layer-list"
-                      role="listbox"
-                      aria-label="Lớp điều chỉnh trong ảnh"
-                    >
-                      {adjustLayers.map((layer) => {
-                        const active = selectedAdjust?.id === layer.id;
-                        return (
-                          <button
-                            key={layer.id}
-                            type="button"
-                            role="option"
-                            aria-selected={active}
-                            className={`adj-layer-item${active ? ' active' : ''}`}
-                            onClick={() =>
-                              image.active &&
-                              image.setActiveLayerId(image.active.key, layer.id)
-                            }
-                          >
-                            <span
-                              className="adj-layer-dot"
-                              data-kind={layer.adjustment}
-                              aria-hidden="true"
-                            />
-                            <span className="adj-layer-name">
-                              {layer.name ?? ADJUSTMENT_LABELS[layer.adjustment]}
-                            </span>
-                            <span className="adj-layer-kind">
-                              {ADJUSTMENT_LABELS[layer.adjustment]}
-                            </span>
-                            {layer.hidden && (
-                              <span className="adj-layer-badge">Ẩn</span>
-                            )}
-                            {layer.mask && layer.mask.enabled !== false && (
-                              <span className="adj-layer-badge">Mask</span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
 
                 {selectedAdjust && (
                   <div className="section-card adj-edit-card">
@@ -1021,37 +963,47 @@ export default function AdjustPanel() {
                     />
                   </div>
                 )}
+
+                <div className="section-card adj-save-card">
+                  <PresetSaveRow
+                    onSave={(presetName) => {
+                      addUserPresetFromSelected(presetName);
+                      setPresetVersion((v) => v + 1);
+                    }}
+                    currentName={
+                      selectedAdjust ? String(selectedAdjust.name ?? '') : ''
+                    }
+                  />
+                </div>
               </div>
             )}
           </div>
 
-          <div className="inspector-actions">
-            {tab === 'filters' ? (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-block"
-                  onClick={() => void apply()}
-                  disabled={busy || !image.active || isDefault}
-                >
-                  {busy ? 'Đang xử lý…' : 'Chỉnh màu'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-block"
-                  onClick={() => {
-                    setValues(DEFAULTS);
-                    setPreset('original');
-                    setApplied(false);
-                  }}
-                  disabled={busy}
-                >
-                  Đặt lại
-                </button>
-              </>
-            ) : null}
-            {picker.input}
-          </div>
+          {tab === 'filters' && (
+            <div className="inspector-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-block"
+                onClick={() => void apply()}
+                disabled={busy || !image.active || isDefault}
+              >
+                {busy ? 'Đang xử lý…' : 'Chỉnh màu'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-block"
+                onClick={() => {
+                  setValues(DEFAULTS);
+                  setPreset('original');
+                  setApplied(false);
+                }}
+                disabled={busy}
+              >
+                Đặt lại
+              </button>
+            </div>
+          )}
+          {picker.input}
         </>
       }
     />

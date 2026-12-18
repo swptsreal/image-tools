@@ -24,6 +24,7 @@ Trang công khai tương ứng: `/licenses`.
 | Thành phần | Giấy phép | Ghi chú |
 | --- | --- | --- |
 | BlazeFace short-range (`.tflite`) | Apache-2.0 | Tự host tại `web/public/models/`, 225 KB |
+| MediaPipe Face Landmarker (`.task`) | Apache-2.0 | Tải lazy từ Google Storage CDN (~3.7 MB) khi dùng Retouch chân dung |
 | tessdata_best — `vie` | Apache-2.0 | Tải từ CDN khi dùng OCR |
 | MI-GAN (inpainting) | MIT | Tải từ Hugging Face khi dùng xoá vật thể |
 | Be Vietnam Pro | SIL OFL 1.1 | Tự host tại `web/public/fonts/` |

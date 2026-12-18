@@ -32,7 +32,7 @@ await page.waitForTimeout(1400);
 await page.getByRole("tab", { name: "Thêm" }).click();
 await page.getByRole("button", { name: /Thêm chữ/i }).click();
 await page.waitForTimeout(700);
-await page.getByRole("tab", { name: "Lớp" }).click();
+await page.getByRole("tab", { name: "Thuộc tính" }).click();
 
 const rows = () => page.locator(".layer-dock .layer-row").count();
 const readLayers = () =>

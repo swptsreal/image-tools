@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createElement } from 'react';
 import {
   AlignCenter,
+  ArrowDownToLine,
   BadgePercent,
+  Bold,
   Brush,
   ChevronDown,
   ChevronUp,
@@ -24,7 +26,9 @@ import {
   Heart,
   Highlighter,
   ImagePlus,
+  Italic,
   Lasso,
+  Layers,
   Lock,
   MapPin,
   Minus,
@@ -47,6 +51,7 @@ import {
   Type,
   Unlock,
   WandSparkles,
+  X,
   Zap,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -157,6 +162,10 @@ import {
 } from '../lib/color-analysis';
 import PaletteStrip from '../components/PaletteStrip';
 import QrModal from '../components/QrModal';
+import GenFillModal from '../components/GenFillModal';
+import InspectorTabs from '../components/InspectorTabs';
+import { runGeminiGenFill, type GenFillResult } from '../lib/gen-fill';
+import { getConfig as getGeminiConfig, isUnlocked as isGeminiUnlocked } from '../agent/key-store';
 import { renderQrToDataUrl, type QrConfig } from '../lib/qr';
 import { useToolMode } from '../tool-mode-context';
 import { useShortcuts } from '../shortcuts-context';
@@ -295,6 +304,8 @@ interface ImageOverlay extends BaseOverlay {
   qrConfig?: QrConfig;
   svgSource?: string;
   svgMeta?: { viewBox: string; width: number; height: number };
+  /** Layer Retouch (Clone Stamp / Spot Healing) vẽ non-destructive. */
+  isRetouch?: boolean;
 }
 
 interface AdjustOverlay extends BaseOverlay {
@@ -1040,7 +1051,7 @@ export default function ComposePanel() {
   const { setLayers, setGroups: setDocGroups, setActiveLayerId, flush } = image;
   const { setPreviewFile } = usePreview();
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
-  const { mode, setMode } = useToolMode();
+  const { mode, modeSeq, setMode } = useToolMode();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -1083,6 +1094,12 @@ export default function ComposePanel() {
   const [shapeKind, setShapeKind] = useState<ShapeKind>('arrow');
   const [shapeFill, setShapeFill] = useState(true);
   const [editTab, setEditTab] = useState<'draw' | 'add' | 'layer' | 'effects'>('draw');
+  const lastModeSeqRef = useRef(modeSeq);
+  useEffect(() => {
+    if (modeSeq === lastModeSeqRef.current) return;
+    lastModeSeqRef.current = modeSeq;
+    if (mode === 'select') setEditTab('layer');
+  }, [mode, modeSeq]);
   const [designOpen, setDesignOpen] = useState(false);
   const [designTab, setDesignTab] = useState<DesignDrawerTab>('templates');
   const [designResourceView, setDesignResourceView] = useState<DesignResourceView>('templates');
@@ -1119,6 +1136,19 @@ export default function ComposePanel() {
     h: number;
   } | null>(null);
   const [maskEditId, setMaskEditId] = useState<string | null>(null);
+  const [genFillOpen, setGenFillOpen] = useState(false);
+
+  useEffect(() => {
+    const onOpenGenFill = () => {
+      if (selectionRef.current && hasSelectionPixels(selectionRef.current)) {
+        setGenFillOpen(true);
+      } else {
+        notify('Hãy tạo vùng chọn (M / L / W) trước khi dùng Generative Fill.', 'warn');
+      }
+    };
+    window.addEventListener('it:open-genfill', onOpenGenFill);
+    return () => window.removeEventListener('it:open-genfill', onOpenGenFill);
+  }, [notify]);
   const maskPaintRef = useRef<{
     layerId: string;
     canvas: HTMLCanvasElement;
@@ -1447,7 +1477,11 @@ export default function ComposePanel() {
           break;
         case 'text-path':
           setEditTab('layer');
-          notify('Chọn layer chữ rồi mở mục “Đường chữ (cong)” trong tab Lớp.', 'info');
+          notify('Chọn layer chữ rồi mở mục “Đường chữ (cong)” trong tab Thuộc tính.', 'info');
+          break;
+        case 'open-properties':
+          setEditTab('layer');
+          if (mode !== 'select' && !maskEditId) setMode('select');
           break;
         case 'add-page': {
           if (!key || !isDesignDoc) break;
@@ -1630,6 +1664,37 @@ export default function ComposePanel() {
             respond({ ok: true });
             break;
           }
+          case 'generative-fill': {
+            if (!selectionRef.current || !hasSelectionPixels(selectionRef.current)) {
+              throw new Error('Chưa có vùng chọn. Dùng select_region trước khi gọi generative_fill.');
+            }
+            const promptText = String(payload.prompt ?? '').trim();
+            if (!promptText) throw new Error('Thiếu prompt cho generative_fill.');
+            const cfg = isGeminiUnlocked() ? getGeminiConfig() : null;
+            if (!cfg) throw new Error('Chưa mở khoá Gemini API key BYOK.');
+            const composite = currentCompositeCanvas();
+            if (!composite) throw new Error('Chưa có ảnh.');
+            const featherVal = Number(payload.feather ?? 4);
+            const ctrl = new AbortController();
+            const res = await runGeminiGenFill(
+              cfg,
+              composite,
+              selectionRef.current,
+              promptText,
+              Number.isFinite(featherVal) ? Math.max(0, Math.min(24, featherVal)) : 4,
+              ctrl.signal,
+            );
+            commitGenFill(res);
+            respond({
+              ok: true,
+              label: res.label,
+              model: res.model,
+              cost: res.cost,
+              width: res.width,
+              height: res.height,
+            });
+            break;
+          }
           default:
             respond({ ok: false, error: `Lệnh không hỗ trợ: ${detail.action}` });
         }
@@ -1699,7 +1764,13 @@ export default function ComposePanel() {
     return () => {
       cancelled = true;
     };
-  }, [natural?.w, natural?.h, backgroundLayer?.url, backgroundLayer?.maskUrl]);
+  }, [
+    natural?.w,
+    natural?.h,
+    backgroundLayer?.url,
+    backgroundLayer?.maskUrl,
+    backgroundLayer?.hidden,
+  ]);
 
   /** Vẽ nền + layer + grid/guides + vùng chọn + khung chọn. */
   function paintScene(
@@ -1713,7 +1784,7 @@ export default function ComposePanel() {
       canvas.width = natural.w;
       canvas.height = natural.h;
     }
-    const ctx = ctx2d(canvas);
+    const ctx = ctx2d(canvas, true);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (bgCanvas.current) {
       ctx.drawImage(bgCanvas.current, 0, 0, canvas.width, canvas.height);
@@ -1886,7 +1957,13 @@ export default function ComposePanel() {
     ) {
       return;
     }
-    paintScene(overlays, selectedOverlay, guidesRef.current);
+    let rafId: number | null = requestAnimationFrame(() => {
+      rafId = null;
+      paintScene(overlays, selectedOverlay, guidesRef.current);
+    });
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
   }, [
     overlays,
     groups,
@@ -1908,21 +1985,22 @@ export default function ComposePanel() {
     if (
       !image.active ||
       !natural ||
-      (overlays.length === 0 && !image.backgroundMaskUrl)
+      (overlays.length === 0 && !image.backgroundMaskUrl && !backgroundLayer?.hidden)
     ) {
       setPreviewFile(null);
       return;
     }
     const current = ++previewToken.current;
+    const hideBg = Boolean(backgroundLayer?.hidden);
     const timer = setTimeout(() => {
       void (async () => {
         try {
           const baseFile = await backgroundFile(image.active!);
           const bitmap = await loadBitmap(baseFile);
           const canvas = makeCanvas(bitmap.width, bitmap.height);
-          const ctx = ctx2d(canvas);
+          const ctx = ctx2d(canvas, true);
           const scale = bitmap.width / natural.w;
-          ctx.drawImage(bitmap, 0, 0);
+          if (!hideBg) ctx.drawImage(bitmap, 0, 0);
           drawAll(
             ctx,
             overlays.filter((overlay) => !groupHidden(overlay)),
@@ -1931,7 +2009,7 @@ export default function ComposePanel() {
             scale
           );
           bitmap.close();
-          const jpeg = baseFile.type === 'image/jpeg';
+          const jpeg = !hideBg && baseFile.type === 'image/jpeg';
           const blob = await toBlob(
             canvas,
             jpeg ? 'image/jpeg' : 'image/png',
@@ -1949,7 +2027,7 @@ export default function ComposePanel() {
           /* preview lỗi thì header dùng ảnh hiện tại */
         }
       })();
-    }, 320);
+    }, 650);
 
     return () => clearTimeout(timer);
   }, [overlays, groups, natural, tick, image.active, setPreviewFile]);
@@ -1966,7 +2044,8 @@ export default function ComposePanel() {
     let cancelled = false;
     for (const overlay of overlays) {
       if (overlay.type === 'logo' || overlay.type === 'image') {
-        if (!bitmaps.current.has(overlay.id)) {
+        const cached = bitmaps.current.get(overlay.id);
+        if (!cached || cached.src !== overlay.url) {
           void loadImage(overlay.url).then((image) => {
             if (cancelled) return;
             bitmaps.current.set(overlay.id, image);
@@ -2102,6 +2181,8 @@ export default function ComposePanel() {
     };
     setOverlays((prev) => [...prev, overlay]);
     setSelected(id);
+    setMode('select');
+    setEditTab('layer');
     setDone(false);
     setTick((value) => value + 1);
   }
@@ -2140,6 +2221,8 @@ export default function ComposePanel() {
     };
     setOverlays((prev) => [...prev, overlay]);
     setSelected(id);
+    setMode('select');
+    setEditTab('layer');
     setDone(false);
     setTick((value) => value + 1);
   }
@@ -2157,6 +2240,8 @@ export default function ComposePanel() {
       }
       setOverlays((prev) => [...prev, layer]);
       setSelected(layer.id);
+      setMode('select');
+      setEditTab('layer');
       setDone(false);
       setTick((value) => value + 1);
       notify(
@@ -2250,7 +2335,7 @@ export default function ComposePanel() {
     applySelectionMask(null);
   }
 
-  function currentCompositeImage(): ImageData | null {
+  function currentCompositeCanvas(): HTMLCanvasElement | null {
     if (!natural) return null;
     const canvas = makeCanvas(natural.w, natural.h);
     const ctx = ctx2d(canvas);
@@ -2261,7 +2346,37 @@ export default function ComposePanel() {
       groups,
       bitmaps.current
     );
-    return ctx.getImageData(0, 0, natural.w, natural.h);
+    return canvas;
+  }
+
+  function currentCompositeImage(): ImageData | null {
+    const canvas = currentCompositeCanvas();
+    if (!canvas) return null;
+    return ctx2d(canvas).getImageData(0, 0, canvas.width, canvas.height);
+  }
+
+  function commitGenFill(result: GenFillResult) {
+    const id = crypto.randomUUID();
+    const layer: ImageOverlay = {
+      id,
+      type: 'image',
+      name: result.label,
+      url: result.dataUrl,
+      x: result.x,
+      y: result.y,
+      width: result.width,
+      height: result.height,
+      opacity: 1,
+      hidden: false,
+      locked: false,
+      groupId: null,
+    };
+    setOverlays((prev) => [...prev, layer]);
+    setSelected(id);
+    applySelectionMask(null);
+    setMode('select');
+    setEditTab('layer');
+    notify(`Đã chèn lớp "${result.label}"`, 'info');
   }
 
   /** Raster layer đang chọn (hoặc toàn bộ layer hiện tại) ra canvas doc-size. */
@@ -2280,12 +2395,53 @@ export default function ComposePanel() {
     }
     await renderLayers(
       ctx,
-      overlays.filter((o) => !o.hidden && o.type !== 'adjust') as unknown as Layer[],
+      image.active.layers.filter((layer) => !layer.hidden),
       groups,
       1,
-      false
+      true
     );
     return canvas;
+  }
+
+  async function layerFromSelection() {
+    const mask = selectionRef.current;
+    if (!mask || !natural) return;
+    const source = await rasterizeSelectionSource();
+    if (!source) return;
+    const width = Math.max(1, mask.w);
+    const height = Math.max(1, mask.h);
+    const out = makeCanvas(width, height);
+    const octx = ctx2d(out);
+    octx.drawImage(source, -mask.x, -mask.y);
+    octx.globalCompositeOperation = 'destination-in';
+    octx.drawImage(selectionToMaskCanvas(mask), -mask.x, -mask.y);
+    octx.globalCompositeOperation = 'source-over';
+    const url = out.toDataURL('image/png');
+    const id = crypto.randomUUID();
+    const img = await loadImage(url);
+    bitmaps.current.set(id, img);
+    const overlay: ImageOverlay = {
+      id,
+      type: 'image',
+      name: 'Vùng chọn',
+      url,
+      x: mask.x,
+      y: mask.y,
+      width,
+      height,
+      opacity: 1,
+      hidden: false,
+      locked: false,
+      groupId: selectedGroup,
+    };
+    setOverlays((prev) => [...prev, overlay]);
+    setSelected(id);
+    setMode('select');
+    setEditTab('layer');
+    applySelectionMask(null);
+    setDone(false);
+    setTick((value) => value + 1);
+    notify('Đã tạo lớp mới từ vùng chọn.', 'success');
   }
 
   async function copySelection(cut = false) {
@@ -2331,18 +2487,25 @@ export default function ComposePanel() {
     };
     setOverlays((prev) => [...prev, overlay]);
     setSelected(id);
+    setMode('select');
+    setEditTab('layer');
     setDone(false);
   }
 
   async function deleteSelection() {
     const mask = selectionRef.current;
     if (!mask || !natural || !image.active || !key) return;
-    const selectedLayer = image.active.layers.find((layer) => layer.id === selected);
+    const selectedLayer =
+      image.active.layers.find((layer) => layer.id === selected) ??
+      image.active.layers.find(isBackground);
     if (!selectedLayer) {
       notify('Chọn một layer để xoá vùng chọn.', 'info');
       return;
     }
-    if (selectedLayer.locked) return;
+    if (!isBackground(selectedLayer) && selectedLayer.locked) {
+      notify('Layer đang bị khoá.', 'info');
+      return;
+    }
     const selCanvas = selectionToMaskCanvas(mask);
     if (isBackground(selectedLayer)) {
       const canvas = makeCanvas(natural.w, natural.h);
@@ -2383,27 +2546,59 @@ export default function ComposePanel() {
     ctx.drawImage(selCanvas, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     const ref = canvas.toDataURL('image/png');
-    void ensureMaskImage(ref);
+    await ensureMaskImage(ref);
     updateOverlay(overlay.id, {
       mask: { ...(overlay.mask ?? {}), ref, enabled: true },
     } as Partial<Overlay>);
+    setTick((value) => value + 1);
   }
 
   async function maskFromSelection() {
     const mask = selectionRef.current;
-    if (!mask || !natural || !image.active) return;
-    const selectedLayer = image.active.layers.find((layer) => layer.id === selected);
-    if (!selectedLayer || isBackground(selectedLayer)) {
-      notify('Chọn một layer (không phải Background) để tạo mask.', 'info');
+    if (!mask || !natural || !image.active || !key) return;
+    const selectedLayer =
+      image.active.layers.find((layer) => layer.id === selected) ??
+      image.active.layers.find(isBackground);
+    if (!selectedLayer) {
+      notify('Chọn một layer để tạo mask.', 'info');
+      return;
+    }
+    if (!isBackground(selectedLayer) && selectedLayer.locked) {
+      notify('Layer đang bị khoá.', 'info');
+      return;
+    }
+    const selCanvas = selectionToMaskCanvas(mask);
+    if (isBackground(selectedLayer)) {
+      const canvas = makeCanvas(natural.w, natural.h);
+      const ctx = ctx2d(canvas);
+      if (image.backgroundMaskUrl) {
+        try {
+          const img = await loadImage(image.backgroundMaskUrl);
+          ctx.drawImage(img, 0, 0, natural.w, natural.h);
+        } catch {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, natural.w, natural.h);
+        }
+      } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, natural.w, natural.h);
+      }
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.drawImage(selCanvas, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+      image.setMask(key, canvas.toDataURL('image/png'), 'Tạo mask vùng chọn');
+      notify('Đã tạo mask cho Background.', 'success');
       return;
     }
     const overlay = selectedLayer as unknown as Overlay;
     if (overlay.type === 'adjust') {
-      const ref = selectionToMaskCanvas(mask).toDataURL('image/png');
-      void ensureMaskImage(ref);
+      const ref = selCanvas.toDataURL('image/png');
+      await ensureMaskImage(ref);
       updateOverlay(overlay.id, {
         mask: { ...(overlay.mask ?? {}), ref, enabled: true },
       } as Partial<Overlay>);
+      setTick((value) => value + 1);
+      notify('Đã tạo mask từ vùng chọn.', 'success');
       return;
     }
     const canvas = makeCanvas(natural.w, natural.h);
@@ -2421,13 +2616,15 @@ export default function ComposePanel() {
       ctx.fillRect(0, 0, natural.w, natural.h);
       ctx.globalCompositeOperation = 'destination-in';
     }
-    ctx.drawImage(selectionToMaskCanvas(mask), 0, 0);
+    ctx.drawImage(selCanvas, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     const ref = canvas.toDataURL('image/png');
-    void ensureMaskImage(ref);
+    await ensureMaskImage(ref);
     updateOverlay(overlay.id, {
       mask: { ...(overlay.mask ?? {}), ref, enabled: true },
     } as Partial<Overlay>);
+    setTick((value) => value + 1);
+    notify('Đã tạo mask từ vùng chọn.', 'success');
   }
 
   function hexToRgba(hex: string, alpha: number): string {
@@ -2764,6 +2961,8 @@ export default function ComposePanel() {
     };
     setOverlays((prev) => [...prev, text]);
     setSelected(id);
+    setMode('select');
+    setEditTab('layer');
     setDone(false);
   }
 
@@ -2798,6 +2997,8 @@ export default function ComposePanel() {
       };
       setOverlays((prev) => [...prev, overlay]);
       setSelected(id);
+      setMode('select');
+      setEditTab('layer');
       setDone(false);
       setTick((value) => value + 1);
     } catch (err) {
@@ -2864,6 +3065,8 @@ export default function ComposePanel() {
       };
       setOverlays((prev) => [...prev, logo]);
       setSelected(id);
+      setMode('select');
+      setEditTab('layer');
       setDone(false);
       setTick((value) => value + 1);
     } catch (err) {
@@ -2895,6 +3098,8 @@ export default function ComposePanel() {
     };
     setOverlays((prev) => [...prev, sticker]);
     setSelected(id);
+    setMode('select');
+    setEditTab('layer');
     setDone(false);
     setTick((value) => value + 1);
   }
@@ -2905,7 +3110,11 @@ export default function ComposePanel() {
       .build(natural)
       .map((item) => ({ ...item, groupId: selectedGroup }));
     setOverlays((prev) => [...prev, ...items]);
-    if (items[0]) setSelected(items[0].id);
+    if (items[0]) {
+      setSelected(items[0].id);
+      setMode('select');
+      setEditTab('layer');
+    }
     setDone(false);
   }
 
@@ -3495,6 +3704,7 @@ export default function ComposePanel() {
       else ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
       return;
     }
+
     const active = strokeRef.current;
     if (!active && !shapeDraftRef.current && !eraseRef.current && !drag.current) {
       ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -3645,7 +3855,9 @@ export default function ComposePanel() {
       points: points.length > 0 ? points : base.points,
     };
     // Vẽ ngay nét vừa xong lên canvas chính để không nháy khi canvas preview bị xoá.
-    const overlayCtx = overlayRef.current?.getContext('2d');
+    const overlayCtx = overlayRef.current?.getContext('2d', {
+      willReadFrequently: true,
+    });
     if (overlayCtx) drawStroke(overlayCtx, committed, 1);
     clearLive();
     const existing = overlays.find(
@@ -3712,7 +3924,9 @@ export default function ComposePanel() {
       groupId: selectedGroup,
     };
     // Vẽ ngay hình vừa xong lên canvas chính để không nháy.
-    const overlayCtx = overlayRef.current?.getContext('2d');
+    const overlayCtx = overlayRef.current?.getContext('2d', {
+      willReadFrequently: true,
+    });
     if (overlayCtx) {
       overlayCtx.save();
       overlayCtx.globalAlpha = overlay.opacity;
@@ -3890,6 +4104,7 @@ export default function ComposePanel() {
     ) {
       const handle = handleHit(selectedOverlay, p);
       if (handle) {
+        setEditTab('layer');
         const box = boundsOf(ctx, selectedOverlay);
         const center = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
         drag.current = {
@@ -3927,6 +4142,7 @@ export default function ComposePanel() {
       return;
     }
     if (selectedGroup && target.groupId === selectedGroup) {
+      setEditTab('layer');
       drag.current = {
         mode: 'group',
         id: selectedGroup,
@@ -3949,6 +4165,7 @@ export default function ComposePanel() {
       return;
     }
     setSelected(target.id);
+    setEditTab('layer');
     const targets = collectGuideTargets(target.id);
     drag.current = {
       mode: 'move',
@@ -4157,8 +4374,11 @@ export default function ComposePanel() {
       { keys: 't', label: 'Thêm chữ', handler: addText },
       {
         keys: 'mod+j',
-        label: 'Nhân bản lớp đang chọn',
-        handler: () => selected && duplicateOverlay(selected),
+        label: 'Tạo lớp từ vùng chọn / nhân bản lớp',
+        handler: () => {
+          if (selectionRef.current) void layerFromSelection();
+          else if (selected) duplicateOverlay(selected);
+        },
       },
       {
         keys: 'mod+;',
@@ -4274,6 +4494,12 @@ export default function ComposePanel() {
           id: 'sel-delete',
           label: 'Xoá vùng chọn (tạo mask)',
           onSelect: () => void deleteSelection(),
+        },
+        {
+          id: 'sel-new-layer',
+          label: 'Tạo lớp mới từ vùng chọn',
+          shortcut: 'Ctrl/Cmd+J',
+          onSelect: () => void layerFromSelection(),
         },
         {
           id: 'sel-mask',
@@ -4415,10 +4641,27 @@ export default function ComposePanel() {
                       <button
                         type="button"
                         className="btn btn-sm"
+                        onClick={() => void layerFromSelection()}
+                        title="Tạo lớp mới từ vùng chọn (Ctrl/Cmd+J) — không ảnh hưởng ảnh gốc"
+                        aria-label="Tạo lớp mới từ vùng chọn"
+                      >
+                        <Layers size={13} aria-hidden="true" /> Lớp mới
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
                         onClick={() => void maskFromSelection()}
                         title="Tạo layer mask từ vùng chọn"
                       >
                         Mask
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={() => setGenFillOpen(true)}
+                        title="Generative Fill theo vùng chọn (AI BYOK / MI-GAN 0đ)"
+                      >
+                        <Sparkles size={13} aria-hidden="true" /> Điền AI
                       </button>
                     </>
                   )}
@@ -4509,34 +4752,20 @@ export default function ComposePanel() {
         }
         inspector={
           <>
-            <div className="inspector-head">
-              <div className="inspector-title">Edit</div>
-            </div>
-            <div
-              className="seg-tabs edit-tabs"
-              role="tablist"
-              aria-label="Nhóm công cụ Edit"
-            >
-              {(
-                [
-                  ['draw', 'Vẽ'],
-                  ['add', 'Thêm'],
-                  ['layer', 'Lớp'],
-                  ['effects', 'Hiệu ứng'],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={editTab === id}
-                  className={`seg-tab${editTab === id ? ' active' : ''}`}
-                  onClick={() => setEditTab(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <InspectorTabs
+              tabs={[
+                { id: 'draw', label: 'Vẽ' },
+                { id: 'add', label: 'Thêm' },
+                { id: 'effects', label: 'Hiệu ứng' },
+                { id: 'layer', label: 'Thuộc tính', pinRight: true },
+              ]}
+              activeId={editTab}
+              onSelect={(id) =>
+                setEditTab(id as 'draw' | 'add' | 'layer' | 'effects')
+              }
+              ariaLabel="Nhóm công cụ Edit"
+              srToolTitle="Edit"
+            />
 
             <div className="inspector-body">
               <input
@@ -4889,63 +5118,80 @@ export default function ComposePanel() {
               )}
 
               {editTab === 'layer' && selectedOverlay && (
-                <div className="section-card">
-                  <div className="field-head">
-                    <label>Mask</label>
+                <div className="section-card prop-section">
+                  <div className="prop-row">
+                    <span className="prop-label">Mask</span>
+                    <div className="prop-icon-group">
+                      <button
+                        type="button"
+                        className="prop-icon-btn"
+                        onClick={() => void maskFromSelection()}
+                        disabled={!hasSelection || selectedOverlay.type === 'draw'}
+                        title="Mask từ vùng chọn"
+                        aria-label="Mask từ vùng chọn"
+                      >
+                        <SquareDashedMousePointer size={14} aria-hidden="true" />
+                      </button>
+                      {selectedOverlay.mask?.ref && (
+                        <>
+                          <button
+                            type="button"
+                            className={`prop-icon-btn${maskEditId === selectedOverlay.id ? ' active' : ''}`}
+                            onClick={() => toggleMaskEdit(selectedOverlay)}
+                            aria-pressed={maskEditId === selectedOverlay.id}
+                            title="Sửa mask (Cọ: hiện · Tẩy: ẩn)"
+                            aria-label="Sửa mask"
+                          >
+                            <Brush size={14} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className={`prop-icon-btn${selectedOverlay.mask.enabled === false ? '' : ' active'}`}
+                            onClick={() => toggleMaskEnabled(selectedOverlay)}
+                            aria-pressed={selectedOverlay.mask.enabled !== false}
+                            title={
+                              selectedOverlay.mask.enabled === false
+                                ? 'Bật mask'
+                                : 'Tắt mask'
+                            }
+                            aria-label={
+                              selectedOverlay.mask.enabled === false
+                                ? 'Bật mask'
+                                : 'Tắt mask'
+                            }
+                          >
+                            {selectedOverlay.mask.enabled === false ? (
+                              <EyeOff size={14} aria-hidden="true" />
+                            ) : (
+                              <Eye size={14} aria-hidden="true" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            className="prop-icon-btn danger"
+                            onClick={() => removeMask(selectedOverlay.id)}
+                            title="Xoá mask"
+                            aria-label="Xoá mask"
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
-                  <div className="adj-add-row">
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => void maskFromSelection()}
-                      disabled={!hasSelection || selectedOverlay.type === 'draw'}
-                      title="Tạo mask hiển thị trong vùng chọn"
-                    >
-                      Mask từ vùng chọn
-                    </button>
-                    {selectedOverlay.mask?.ref && (
-                      <>
-                        <button
-                          type="button"
-                          className={`btn btn-sm${maskEditId === selectedOverlay.id ? ' btn-primary' : ' btn-ghost'}`}
-                          onClick={() => toggleMaskEdit(selectedOverlay)}
-                          aria-pressed={maskEditId === selectedOverlay.id}
-                          title="Cọ: hiện (trắng) · Tẩy: ẩn (đen)"
-                        >
-                          Sửa mask
-                        </button>
-                        <button
-                          type="button"
-                          className={`btn btn-sm${selectedOverlay.mask.enabled === false ? ' btn-ghost' : ' btn-primary'}`}
-                          onClick={() => toggleMaskEnabled(selectedOverlay)}
-                        >
-                          {selectedOverlay.mask.enabled === false
-                            ? 'Bật mask'
-                            : 'Tắt mask'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-ghost"
-                          onClick={() => removeMask(selectedOverlay.id)}
-                        >
-                          Xoá mask
-                        </button>
-                      </>
-                    )}
-                  </div>
-                  <div className="hint">
+                  <div className="hint prop-info">
                     {selectedOverlay.mask?.ref
                       ? maskEditId === selectedOverlay.id
-                        ? 'Đang sửa mask: Cọ = hiện (trắng), Tẩy = ẩn. Nhả chuột để lưu.'
-                        : 'Có layer mask. Bấm Sửa mask rồi dùng cọ/Tẩy.'
-                      : 'Tạo vùng chọn rồi bấm “Mask từ vùng chọn” (hoặc Xoá vùng chọn để tạo mask ẩn).'}
+                        ? 'Cọ = hiện (trắng), Tẩy = ẩn. Nhả chuột để lưu.'
+                        : 'Đang có layer mask. Bấm icon cọ để sửa mask.'
+                      : 'Tạo vùng chọn rồi bấm icon tạo mask (hoặc Xoá vùng chọn để ẩn).'}
                   </div>
                 </div>
               )}
 
               {editTab === 'layer' && !selectedOverlay && (
                 <div className="section-card">
-                  <div className="hint">
+                  <div className="hint prop-info">
                     Chọn một lớp trên canvas hoặc trong bảng Lớp để chỉnh sửa
                     thuộc tính.
                   </div>
@@ -5310,13 +5556,10 @@ export default function ComposePanel() {
               {editTab === 'layer' && (
                 <>
               {selectedOverlay && (
-                <div className="section-card">
-                  <div className="field-head">
-                    <label>Layer nâng cao</label>
-                  </div>
-                  <div className="measure-row" style={{ flexWrap: 'wrap' }}>
+                <div className="section-card prop-section">
+                  <div className="prop-row">
                     <select
-                      className="select"
+                      className="select prop-tag-select"
                       value={selectedOverlay.colorTag ?? ''}
                       aria-label="Nhãn màu layer"
                       onChange={(e) =>
@@ -5324,9 +5567,8 @@ export default function ComposePanel() {
                           colorTag: (e.target.value || null) as LayerColorTag | null,
                         } as Partial<Overlay>)
                       }
-                      style={{ flex: '1 1 100px' }}
                     >
-                      <option value="">Không nhãn màu</option>
+                      <option value="">Nhãn màu…</option>
                       <option value="red">Đỏ</option>
                       <option value="orange">Cam</option>
                       <option value="yellow">Vàng</option>
@@ -5336,59 +5578,89 @@ export default function ComposePanel() {
                       <option value="pink">Hồng</option>
                       <option value="gray">Xám</option>
                     </select>
-                    <button
-                      type="button"
-                      className={`btn btn-sm${selectedOverlay.lockAlpha ? ' btn-primary' : ' btn-ghost'}`}
-                      onClick={() =>
-                        updateOverlay(selectedOverlay.id, {
-                          lockAlpha: !selectedOverlay.lockAlpha,
-                        } as Partial<Overlay>)
-                      }
-                      aria-pressed={Boolean(selectedOverlay.lockAlpha)}
-                      title="Khoá pixel trong suốt: fill chỉ tác động phần đã có"
-                    >
-                      Khoá alpha
-                    </button>
-                    {selectedOverlay.type !== 'adjust' && (
+                    <div className="prop-icon-group">
                       <button
                         type="button"
-                        className={`btn btn-sm${selectedOverlay.clippedTo ? ' btn-primary' : ' btn-ghost'}`}
-                        onClick={toggleClipping}
-                        aria-pressed={Boolean(selectedOverlay.clippedTo)}
-                        title="Clipping mask vào layer ngay bên dưới"
+                        className={`prop-icon-btn${selectedOverlay.lockAlpha ? ' active' : ''}`}
+                        onClick={() =>
+                          updateOverlay(selectedOverlay.id, {
+                            lockAlpha: !selectedOverlay.lockAlpha,
+                          } as Partial<Overlay>)
+                        }
+                        aria-pressed={Boolean(selectedOverlay.lockAlpha)}
+                        title="Khoá alpha (chỉ tô phần pixel có sẵn)"
+                        aria-label="Khoá alpha"
                       >
-                        Clipping
+                        {selectedOverlay.lockAlpha ? (
+                          <Lock size={14} aria-hidden="true" />
+                        ) : (
+                          <Unlock size={14} aria-hidden="true" />
+                        )}
                       </button>
-                    )}
+                      {selectedOverlay.type !== 'adjust' && (
+                        <>
+                          <button
+                            type="button"
+                            className={`prop-icon-btn${selectedOverlay.clippedTo ? ' active' : ''}`}
+                            onClick={toggleClipping}
+                            aria-pressed={Boolean(selectedOverlay.clippedTo)}
+                            title="Clipping mask vào layer bên dưới"
+                            aria-label="Clipping"
+                          >
+                            <Scissors size={14} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className="prop-icon-btn"
+                            onClick={() => void mergeDown()}
+                            disabled={
+                              overlays.findIndex(
+                                (overlay) => overlay.id === selectedOverlay.id
+                              ) <= 0
+                            }
+                            title="Gộp xuống (Ctrl+E)"
+                            aria-label="Gộp xuống (Ctrl+E)"
+                          >
+                            <ArrowDownToLine size={14} aria-hidden="true" />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                   {selectedOverlay.type !== 'adjust' && (
-                    <>
-                      <MeasureField
-                        label="Fill opacity"
-                        value={Math.round((selectedOverlay.fillOpacity ?? 1) * 100)}
+                    <div className="prop-inline-slider">
+                      <span className="prop-label">Fill</span>
+                      <input
+                        type="range"
                         min={0}
                         max={100}
-                        suffix="%"
-                        presets={OPACITY_PRESETS}
-                        onChange={(value) =>
+                        step={1}
+                        value={Math.round((selectedOverlay.fillOpacity ?? 1) * 100)}
+                        aria-label="Fill opacity"
+                        onChange={(e) =>
                           updateOverlay(selectedOverlay.id, {
-                            fillOpacity: value / 100,
+                            fillOpacity: Number(e.target.value) / 100,
                           } as Partial<Overlay>)
                         }
                       />
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() => void mergeDown()}
-                        disabled={
-                          overlays.findIndex(
-                            (overlay) => overlay.id === selectedOverlay.id
-                          ) <= 0
-                        }
-                      >
-                        Gộp xuống (Ctrl+E)
-                      </button>
-                    </>
+                      <input
+                        className="input prop-num-compact"
+                        type="number"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={Math.round((selectedOverlay.fillOpacity ?? 1) * 100)}
+                        aria-label="Fill opacity (tuỳ chỉnh)"
+                        onChange={(e) => {
+                          const next = Number(e.target.value);
+                          if (!Number.isFinite(next)) return;
+                          updateOverlay(selectedOverlay.id, {
+                            fillOpacity: Math.max(0, Math.min(100, next)) / 100,
+                          } as Partial<Overlay>);
+                        }}
+                      />
+                      <span className="prop-unit">%</span>
+                    </div>
                   )}
                 </div>
               )}
@@ -5439,28 +5711,25 @@ export default function ComposePanel() {
                       }
                     />
                   </div>
-                  <div className="hint">
-                    Kéo trực tiếp trên canvas để di chuyển hoặc đổi kích thước.
-                  </div>
-                  <div className="hint">
-                    Chọn layer này rồi chạy tool server (nén, convert, xoá nền…)
-                    để xử lý riêng layer.
+                  <div className="hint prop-info">
+                    Kéo trên canvas để di chuyển/đổi cỡ; chọn layer này rồi chạy tool server để xử lý riêng.
                   </div>
                   <div className="field">
-                    <label>Hiệu ứng lớp ảnh</label>
-                    <div
-                      style={{ display: 'flex', alignItems: 'center', gap: 8 }}
-                    >
+                    <label>Bóng &amp; viền ảnh</label>
+                    <div className="prop-inline-slider">
                       <button
                         type="button"
-                        className={`btn btn-sm${selectedOverlay.shadow ? ' btn-primary' : ' btn-ghost'}`}
+                        className={`prop-icon-btn${selectedOverlay.shadow ? ' active' : ''}`}
                         onClick={() =>
                           updateOverlay(selectedOverlay.id, {
                             shadow: !selectedOverlay.shadow,
                           })
                         }
+                        aria-pressed={Boolean(selectedOverlay.shadow)}
+                        title="Bật/tắt bóng đổ"
+                        aria-label="Bóng đổ"
                       >
-                        Bóng đổ
+                        <Sparkles size={14} aria-hidden="true" />
                       </button>
                       <input
                         type="range"
@@ -5474,20 +5743,13 @@ export default function ComposePanel() {
                             shadowBlur: Number(e.target.value),
                           })
                         }
-                        style={{ flex: 1 }}
                         aria-label="Độ mờ bóng đổ"
                       />
                     </div>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        marginTop: 6,
-                      }}
-                    >
+                    <div className="prop-inline-slider" style={{ marginTop: 6 }}>
                       <input
                         type="color"
+                        className="prop-color"
                         value={selectedOverlay.borderColor ?? '#ffffff'}
                         aria-label="Màu viền lớp ảnh"
                         onChange={(e) =>
@@ -5496,14 +5758,6 @@ export default function ComposePanel() {
                             borderWidth: selectedOverlay.borderWidth ?? 4,
                           })
                         }
-                        style={{
-                          width: 42,
-                          height: 32,
-                          padding: 2,
-                          background: 'var(--surface-2)',
-                          border: '1px solid var(--border)',
-                          borderRadius: 7,
-                        }}
                       />
                       <input
                         type="range"
@@ -5516,17 +5770,19 @@ export default function ComposePanel() {
                             borderWidth: Number(e.target.value),
                           })
                         }
-                        style={{ flex: 1 }}
                         aria-label="Độ dày viền lớp ảnh"
                       />
                       <button
                         type="button"
-                        className="btn btn-sm btn-ghost"
+                        className="prop-icon-btn"
                         onClick={() =>
                           updateOverlay(selectedOverlay.id, { borderWidth: 0 })
                         }
+                        disabled={!selectedOverlay.borderWidth}
+                        title="Tắt viền"
+                        aria-label="Tắt viền"
                       >
-                        Tắt viền
+                        <X size={13} aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -5716,81 +5972,77 @@ export default function ComposePanel() {
                     </div>
                   </div>
 
-                  {isClosedShape(selectedOverlay.shape) && (
+                  <div className="prop-pair-grid">
+                    {isClosedShape(selectedOverlay.shape) && (
+                      <div className="field">
+                        <label>Nền</label>
+                        <div className="prop-icon-group">
+                          <input
+                            type="color"
+                            className="prop-color"
+                            value={selectedOverlay.fill ?? '#5b8cff'}
+                            aria-label="Màu nền hình"
+                            onChange={(e) =>
+                              updateOverlay(selectedOverlay.id, {
+                                fill: e.target.value,
+                              })
+                            }
+                          />
+                          <button
+                            type="button"
+                            className={`prop-icon-btn${selectedOverlay.fill ? ' active' : ''}`}
+                            onClick={() =>
+                              updateOverlay(selectedOverlay.id, {
+                                fill: selectedOverlay.fill ? null : '#5b8cff',
+                              })
+                            }
+                            aria-pressed={Boolean(selectedOverlay.fill)}
+                            title={selectedOverlay.fill ? 'Bỏ nền' : 'Bật nền'}
+                            aria-label={selectedOverlay.fill ? 'Bỏ nền' : 'Bật nền'}
+                          >
+                            {selectedOverlay.fill ? (
+                              <Eye size={14} aria-hidden="true" />
+                            ) : (
+                              <EyeOff size={14} aria-hidden="true" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     <div className="field">
-                      <label>Màu nền</label>
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 10,
-                        }}
-                      >
+                      <label>Viền</label>
+                      <div className="prop-icon-group">
                         <input
                           type="color"
-                          value={selectedOverlay.fill ?? '#5b8cff'}
+                          className="prop-color"
+                          value={selectedOverlay.stroke ?? '#ffffff'}
+                          aria-label="Màu viền hình"
                           onChange={(e) =>
                             updateOverlay(selectedOverlay.id, {
-                              fill: e.target.value,
+                              stroke: e.target.value,
                             })
                           }
-                          style={{
-                            width: 46,
-                            height: 34,
-                            padding: 2,
-                            background: 'var(--surface-2)',
-                            border: '1px solid var(--border)',
-                            borderRadius: 7,
-                          }}
                         />
                         <button
                           type="button"
-                          className="btn btn-sm btn-ghost"
+                          className={`prop-icon-btn${selectedOverlay.stroke ? ' active' : ''}`}
                           onClick={() =>
                             updateOverlay(selectedOverlay.id, {
-                              fill: selectedOverlay.fill ? null : '#5b8cff',
+                              stroke: selectedOverlay.stroke ? null : '#ffffff',
                             })
                           }
+                          aria-pressed={Boolean(selectedOverlay.stroke)}
+                          title={selectedOverlay.stroke ? 'Bỏ viền' : 'Bật viền'}
+                          aria-label={selectedOverlay.stroke ? 'Bỏ viền' : 'Bật viền'}
                         >
-                          {selectedOverlay.fill ? 'Bỏ nền' : 'Bật nền'}
+                          {selectedOverlay.stroke ? (
+                            <Eye size={14} aria-hidden="true" />
+                          ) : (
+                            <EyeOff size={14} aria-hidden="true" />
+                          )}
                         </button>
                       </div>
-                    </div>
-                  )}
-
-                  <div className="field">
-                    <label>Viền</label>
-                    <div
-                      style={{ display: 'flex', alignItems: 'center', gap: 10 }}
-                    >
-                      <input
-                        type="color"
-                        value={selectedOverlay.stroke ?? '#ffffff'}
-                        onChange={(e) =>
-                          updateOverlay(selectedOverlay.id, {
-                            stroke: e.target.value,
-                          })
-                        }
-                        style={{
-                          width: 46,
-                          height: 34,
-                          padding: 2,
-                          background: 'var(--surface-2)',
-                          border: '1px solid var(--border)',
-                          borderRadius: 7,
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-ghost"
-                        onClick={() =>
-                          updateOverlay(selectedOverlay.id, {
-                            stroke: selectedOverlay.stroke ? null : '#ffffff',
-                          })
-                        }
-                      >
-                        {selectedOverlay.stroke ? 'Bỏ viền' : 'Bật viền'}
-                      </button>
                     </div>
                   </div>
 
@@ -5857,19 +6109,20 @@ export default function ComposePanel() {
                   </div>
                   <div className="field">
                     <label>Bóng đổ</label>
-                    <div
-                      style={{ display: 'flex', alignItems: 'center', gap: 8 }}
-                    >
+                    <div className="prop-inline-slider">
                       <button
                         type="button"
-                        className={`btn btn-sm${selectedOverlay.shadow ? ' btn-primary' : ' btn-ghost'}`}
+                        className={`prop-icon-btn${selectedOverlay.shadow ? ' active' : ''}`}
                         onClick={() =>
                           updateOverlay(selectedOverlay.id, {
                             shadow: !selectedOverlay.shadow,
                           })
                         }
+                        aria-pressed={Boolean(selectedOverlay.shadow)}
+                        title={selectedOverlay.shadow ? 'Tắt bóng đổ' : 'Bật bóng đổ'}
+                        aria-label="Bóng đổ"
                       >
-                        {selectedOverlay.shadow ? 'Đang bật' : 'Tắt'}
+                        <Sparkles size={14} aria-hidden="true" />
                       </button>
                       <input
                         type="range"
@@ -5883,7 +6136,6 @@ export default function ComposePanel() {
                             shadowBlur: Number(e.target.value),
                           })
                         }
-                        style={{ flex: 1 }}
                         aria-label="Độ mờ bóng hình"
                       />
                     </div>
@@ -6351,11 +6603,10 @@ export default function ComposePanel() {
                   )}
                   <div className="field">
                     <label>Viền chữ</label>
-                    <div
-                      style={{ display: 'flex', alignItems: 'center', gap: 8 }}
-                    >
+                    <div className="prop-inline-slider">
                       <input
                         type="color"
+                        className="prop-color"
                         value={selectedOverlay.outline ?? '#000000'}
                         aria-label="Màu viền chữ"
                         onChange={(e) =>
@@ -6364,14 +6615,6 @@ export default function ComposePanel() {
                             outlineWidth: selectedOverlay.outlineWidth ?? 2,
                           })
                         }
-                        style={{
-                          width: 42,
-                          height: 32,
-                          padding: 2,
-                          background: 'var(--surface-2)',
-                          border: '1px solid var(--border)',
-                          borderRadius: 7,
-                        }}
                       />
                       <input
                         type="range"
@@ -6384,42 +6627,115 @@ export default function ComposePanel() {
                             outlineWidth: Number(e.target.value),
                           })
                         }
-                        style={{ flex: 1 }}
                         aria-label="Độ dày viền chữ"
                       />
                       <button
                         type="button"
-                        className="btn btn-sm btn-ghost"
+                        className="prop-icon-btn"
                         onClick={() =>
                           updateOverlay(selectedOverlay.id, { outline: null })
                         }
+                        disabled={!selectedOverlay.outline}
+                        title="Tắt viền chữ"
+                        aria-label="Tắt viền chữ"
                       >
-                        Tắt
+                        <X size={13} aria-hidden="true" />
                       </button>
                     </div>
                   </div>
                   <div className="field">
-                    <label>Màu chữ</label>
-                    <input
-                      type="color"
-                      value={selectedOverlay.color}
-                      onChange={(e) =>
-                        updateOverlay(selectedOverlay.id, {
-                          color: e.target.value,
-                        })
-                      }
-                      style={{
-                        width: 46,
-                        height: 34,
-                        padding: 2,
-                        background: 'var(--surface-2)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 7,
-                      }}
-                    />
+                    <label>Màu &amp; kiểu chữ</label>
+                    <div className="prop-row">
+                      <input
+                        type="color"
+                        className="prop-color"
+                        value={selectedOverlay.color}
+                        aria-label="Màu chữ"
+                        onChange={(e) =>
+                          updateOverlay(selectedOverlay.id, {
+                            color: e.target.value,
+                          })
+                        }
+                      />
+                      <div className="prop-icon-group">
+                        <button
+                          type="button"
+                          className={`prop-icon-btn${selectedOverlay.bold ? ' active' : ''}`}
+                          onClick={() =>
+                            updateOverlay(selectedOverlay.id, {
+                              bold: !selectedOverlay.bold,
+                              fontWeight: !selectedOverlay.bold ? 700 : 400,
+                            })
+                          }
+                          aria-pressed={Boolean(selectedOverlay.bold)}
+                          title="Đậm"
+                          aria-label="Đậm"
+                        >
+                          <Bold size={14} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className={`prop-icon-btn${selectedOverlay.italic ? ' active' : ''}`}
+                          onClick={() =>
+                            updateOverlay(selectedOverlay.id, {
+                              italic: !selectedOverlay.italic,
+                            })
+                          }
+                          aria-pressed={Boolean(selectedOverlay.italic)}
+                          title="Nghiêng"
+                          aria-label="Nghiêng"
+                        >
+                          <Italic size={14} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className={`prop-icon-btn${selectedOverlay.shadow ? ' active' : ''}`}
+                          onClick={() =>
+                            updateOverlay(selectedOverlay.id, {
+                              shadow: !selectedOverlay.shadow,
+                            })
+                          }
+                          aria-pressed={Boolean(selectedOverlay.shadow)}
+                          title="Đổ bóng"
+                          aria-label="Đổ bóng"
+                        >
+                          <Sparkles size={14} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className={`prop-icon-btn${selectedOverlay.background ? ' active' : ''}`}
+                          onClick={() =>
+                            updateOverlay(selectedOverlay.id, {
+                              background: selectedOverlay.background
+                                ? null
+                                : '#000000',
+                            })
+                          }
+                          aria-pressed={Boolean(selectedOverlay.background)}
+                          title="Nền chữ"
+                          aria-label="Nền chữ"
+                        >
+                          <PaintBucket size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                      {selectedOverlay.background && (
+                        <input
+                          type="color"
+                          className="prop-color"
+                          value={selectedOverlay.background}
+                          title="Màu nền chữ"
+                          aria-label="Màu nền chữ"
+                          onChange={(e) =>
+                            updateOverlay(selectedOverlay.id, {
+                              background: e.target.value,
+                            })
+                          }
+                        />
+                      )}
+                    </div>
                   </div>
                   <div className="field">
-                    <label>Độ mờ — {selectedOverlay.opacity.toFixed(2)}</label>
+                    <label>Độ mờ — {Math.round(selectedOverlay.opacity * 100)}%</label>
                     <input
                       type="range"
                       min={0.1}
@@ -6433,77 +6749,6 @@ export default function ComposePanel() {
                       }
                     />
                   </div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className={`btn btn-sm${selectedOverlay.bold ? ' btn-primary' : ' btn-ghost'}`}
-                      onClick={() =>
-                        updateOverlay(selectedOverlay.id, {
-                          bold: !selectedOverlay.bold,
-                          fontWeight: !selectedOverlay.bold ? 700 : 400,
-                        })
-                      }
-                    >
-                      Đậm
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn btn-sm${selectedOverlay.italic ? ' btn-primary' : ' btn-ghost'}`}
-                      onClick={() =>
-                        updateOverlay(selectedOverlay.id, {
-                          italic: !selectedOverlay.italic,
-                        })
-                      }
-                    >
-                      Nghiêng
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn btn-sm${selectedOverlay.shadow ? ' btn-primary' : ' btn-ghost'}`}
-                      onClick={() =>
-                        updateOverlay(selectedOverlay.id, {
-                          shadow: !selectedOverlay.shadow,
-                        })
-                      }
-                    >
-                      Đổ bóng
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn btn-sm${selectedOverlay.background ? ' btn-primary' : ' btn-ghost'}`}
-                      onClick={() =>
-                        updateOverlay(selectedOverlay.id, {
-                          background: selectedOverlay.background
-                            ? null
-                            : '#000000',
-                        })
-                      }
-                    >
-                      Nền chữ
-                    </button>
-                  </div>
-                  {selectedOverlay.background && (
-                    <div className="field">
-                      <label>Màu nền chữ</label>
-                      <input
-                        type="color"
-                        value={selectedOverlay.background}
-                        onChange={(e) =>
-                          updateOverlay(selectedOverlay.id, {
-                            background: e.target.value,
-                          })
-                        }
-                        style={{
-                          width: 46,
-                          height: 34,
-                          padding: 2,
-                          background: 'var(--surface-2)',
-                          border: '1px solid var(--border)',
-                          borderRadius: 7,
-                        }}
-                      />
-                    </div>
-                  )}
                 </>
               )}
 
@@ -6753,6 +6998,13 @@ export default function ComposePanel() {
           setQrModal((prev) => ({ ...prev, open: false, editId: null }))
         }
         onInsert={insertOrUpdateQr}
+      />
+      <GenFillModal
+        open={genFillOpen}
+        onClose={() => setGenFillOpen(false)}
+        getComposite={currentCompositeCanvas}
+        mask={selectionRef.current}
+        onCommit={commitGenFill}
       />
     </>
   );

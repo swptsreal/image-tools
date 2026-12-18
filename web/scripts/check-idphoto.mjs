@@ -101,7 +101,7 @@ await page.goto(`${BASE}/id-photo`, { waitUntil: "domcontentloaded" });
 await page.waitForSelector(".canvas-shell");
 await page.waitForTimeout(1400);
 
-const tabs = await page.locator(".seg-tabs .seg-tab").allTextContents();
+const tabs = await page.locator('[aria-label="Cách cắt ảnh thẻ"] .seg-tab').allTextContents();
 log("Hai tab trong ảnh thẻ", tabs.join(",") === "Cắt AI,Cắt nhanh", tabs.join(","));
 log("Tab AI có control", (await page.locator("#c-size").count()) === 1);
 

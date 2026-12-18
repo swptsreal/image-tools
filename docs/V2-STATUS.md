@@ -1,7 +1,7 @@
-# V2.5 — Trạng thái triển khai
+# V2.6 — Trạng thái triển khai
 
-Cập nhật v2.5: triển khai đầy đủ theo [`PRD-v2.5.md`](PRD-v2.5.md) (client-first, 0 lượt Cloudflare, tương thích document v2.3/v2.4).
-Bản deploy prod gần nhất: `66cffd87-a52d-4044-bdea-e1cb01b6fdba`.
+Cập nhật v2.6: triển khai đầy đủ 5 trụ cột **AI & Retouch** theo [`PRD-v2.6.md`](PRD-v2.6.md) (client-first, 0 lượt Cloudflare mặc định, tương thích document v2.3/v2.4/v2.5).
+Bản deploy prod hiện tại: `e6e4a5ec-09e4-4866-b5c5-e8daa088cf06` (2026-12-18).
 
 ## Đã xong
 
@@ -89,7 +89,7 @@ Bản deploy prod gần nhất: `66cffd87-a52d-4044-bdea-e1cb01b6fdba`.
 
 ## Đã xong v2.3 (và Gemini Agent BYOK)
 
-- [x] **AI Agent BYOK (Gemini direct)** — gọi trực tiếp Google Gemini API từ trình duyệt, API key mã hoá bằng passphrase; planner `gemini-3.5-flash-lite`, sửa ảnh `gemini-2.5-flash-image` / `gemini-3.1-flash-image`, kèm 33 tool thao tác document/layer/v2.4.
+- [x] **AI Agent BYOK (Gemini direct)** — gọi trực tiếp Google Gemini API từ trình duyệt, API key mã hoá bằng passphrase; planner `gemini-3.5-flash-lite`, sửa ảnh `gemini-2.5-flash-image` / `gemini-3.1-flash-image`, kèm 51 tool thao tác document/layer/thiết kế/retouch (tính đến v2.6).
 - [x] **Blob store + dedupe history** — kho `image-tools-blobs` (SHA-256) tách riêng trên IndexedDB, dedupe ảnh giữa document hiện tại, layer ảnh/logo/mask và toàn bộ history snapshot; tự GC blob mồ côi khi xoá document/truncate history, tương thích ngược bản lưu v1.
 - [x] **Histogram (RGB & Độ sáng)** — biểu đồ 256 mức cập nhật trực tiếp theo slider/preset trong panel Chỉnh màu (`AdjustPanel`).
 - [x] **Bảng màu chủ đạo (Color Palette)** — median-cut trích 6 màu chủ đạo trong `Edit` & `Adjust`, bấm để copy HEX hoặc áp nhanh vào layer/bút đang chọn.
@@ -130,17 +130,37 @@ PRD chi tiết: [`PRD-v2.5.md`](PRD-v2.5.md) — toàn bộ tính năng chạy c
 - [x] **Tích hợp v2.5** — Option **Thiết kế** trên thanh rail (nhấn mới mở DesignDrawer; bỏ nút thiết kế khỏi inspector/PageBar), Command Palette lệnh thiết kế + xuất preset, context menu trang/canvas, ShortcutHelp, Mobile/Tablet `DesignDrawer` full-screen + PageBar compact, Gemini Agent +12 tool (tổng 45: `list_templates`, `create_from_template`, `create_blank_design`, `add_page`, `delete_page`, `set_active_page`, `update_page`, `magic_resize`, `apply_brand`, `set_text_path`, `import_svg`, `merge_csv`) + `get_document_state` có pages/placeholder.
 - [x] **Test Playwright v2.5** — `check-v25-pages` 7/7, `check-v25-templates` 9/9, `check-v25-brandkit` 4/4, `check-v25-magic-resize` 6/6, `check-v25-merge` 6/6, `check-v25-svg` 6/6, `check-v25-textpath` 5/5, `check-v25-export` 7/7, `check-v25-integration` 8/8, `check-v25-agent` 8/8, `check-v25-mobile` 9/9; `npm run typecheck` + `npm run build` pass.
 
-### Lộ trình tiếp theo
+## Đã xong v2.6 — AI & Retouch
 
-- [ ] Generative fill theo vùng chọn, thay nền, retouch chân dung, clone/heal, batch recipe (**v2.6 AI & Retouch**).
+PRD chi tiết: [`PRD-v2.6.md`](PRD-v2.6.md) — client-first (0đ / 0 lượt Cloudflare mặc định), tương thích hoàn toàn IDB/Blob Store/document v2.3–v2.5.
+
+- [x] **Clone Stamp (`C`) độc lập & Vá mụn (`J`) trong Chân dung** — `Clone Stamp` là một rail tool riêng biệt (`clone`, `ClonePanel`), tách hẳn khỏi `Vá mụn (Spot Healing)` (tab thứ 2 trong nhóm `Chân dung`, `retouch`, `RetouchPanel`); cả hai đều ghi non-destructive vào layer ảnh riêng `Retouch`, hỗ trợ vòng tròn cỡ cọ, chọn điểm mẫu không cần `Alt`, So sánh gốc, Undo/Redo & F5.
+- [x] **Generative Fill theo vùng chọn** — nút **Điền AI** trên thanh `.selection-bar` mở `GenFillModal` (`lib/gen-fill.ts`): gửi ảnh ngữ cảnh + mask nhị phân tới Gemini BYOK (tối đa 3 biến thể, ghép ngược theo feather giữ 100% pixel ngoài vùng chọn) hoặc fallback 0đ MI-GAN ONNX để xoá vật thể.
+- [x] **Thay nền nâng cao (Replace Background)** — tab thứ 2 (`Xoá nền | Thay nền`) trong `Xoá nền` (`lib/bg-replace.ts`, `ReplaceBgPanel.tsx`): 6 nguồn nền (Màu đặc, Gradient 2 điểm, Bokeh làm mờ nền gốc, 6 mẫu Studio, Ảnh từ khay/tải lên, Nền AI BYOK) + Feather, Defringe/Choke, Drop shadow, preview trực tiếp & Undo.
+- [x] **Retouch chân dung** — công cụ `Chân dung` (`portrait`, nhóm `AI`, `lib/portrait.ts`, `PortraitPanel.tsx`): tải lười MediaPipe Face Landmarker (Apache-2.0, 478 landmarks) tự fallback BlazeFace 225 KB + YCbCr skin filter; mịn da bảo toàn cạnh, sáng khuôn mặt, sáng mắt, trắng răng, xoá mắt đỏ tự động/click tay, làm mờ nền chân dung, so sánh gốc & Undo.
+- [x] **Batch Recipe** — công cụ `Batch Recipe` (`batch`, nhóm `Tiện ích`, `lib/recipes.ts`, `lib/batch-runner.ts`, `BatchPanel.tsx`): kho IDB riêng `image-tools-recipes` (v1), 5 công thức sẵn + CRUD + JSON import/export, 9 bước client 0đ + 2 bước server (`remove-bg`, `upscale` bắt buộc xác nhận số lượt trước khi chạy), xem trước ảnh mẫu, xuất ZIP hoặc áp dụng vào khay ảnh.
+- [x] **Tích hợp v2.6** — Command Palette (Clone, Spot Heal, GenFill, Thay nền, Chân dung, Batch Recipe), phím tắt `C`/`J`, `THIRD_PARTY_NOTICES.md` & `/licenses` cập nhật MediaPipe Face Landmarker, Gemini Agent **+6 tool (tổng 51 tool**: `generative_fill`, `replace_background`, `spot_heal`, `retouch_portrait`, `list_recipes`, `run_recipe`).
+- [x] **Gộp gọn thanh công cụ (3 hub mới qua `ToolGroupTabs`)**:
+  - **Transform** (trên thanh nhanh, đổi từ `Resize`): 3 tab `Resize` | `Ảnh thẻ` | `Ảnh sản phẩm`.
+  - **Chân dung** (trên rail): 3 tab `Retouch` | `Vá mụn` (`J`) | `Mờ mặt`.
+  - **Clone Stamp** (trên rail, nhóm Xử lý ảnh): công cụ độc lập (`C`, `/clone`).
+  - **Tiện ích** (trên rail): 6 tab lưới 3×2 `Ảnh → PDF` | `Trích chữ` | `ICO / BMP` | `Tách lưới` | `Ghép ảnh` | `Nền & khung`.
+  - Giữ nguyên toàn bộ route cũ (`/id-photo`, `/product-photo`, `/retouch`, `/face-blur`, `/ocr`, `/image-to-pdf`, `/icon-export`, `/grid-split`, `/collage`, `/canvas`), phím tắt `C`/`J`, Command Palette và active highlight trên rail/toolbar.
+- [x] **Test Playwright v2.6** — `check-v26-retouch-brush` 4/4, `check-v26-genfill` 2/2, `check-v26-replace-bg` 2/2, `check-v26-portrait` 2/2, `check-v26-batch` 3/3, `check-v26-integration` 4/4; hồi quy `check-draw` 10/10, `check-selection` 6/6, `check-shortcuts` 9/9, `check-agent` 13/13, `check-unified` PASS (14 công cụ hiển thị + `/ocr`), `check-layout` PASS; `npm run typecheck` + `npm run build` pass.
 
 Đề xuất chi tiết v2.2, gồm layer nâng cao và right-click context menu:
 [`docs/V2.2-PROPOSALS.md`](V2.2-PROPOSALS.md).
 ## Kiểm thử
 
-Đã pass trên bản deploy prod `1ac13f0f-99f9-4999-90a5-c2a773b291b4`:
+Tổng hợp các bộ test Playwright (từ v2.2 đến v2.6, bản prod `e6e4a5ec-09e4-4866-b5c5-e8daa088cf06`):
 
 ```
+check-v26-retouch-brush 4/4 Inspector riêng Clone & Vá mụn (C/J), Edit không rối, layer Retouch, F5 & Undo
+check-v26-genfill      2/2  Gemini GenFill gửi 2 ảnh (context+mask), chỉ đổi trong vùng chọn, giữ 100% ngoài
+check-v26-replace-bg   2/2  Tab Thay nền trong Xoá nền, đổi màu giữ chủ thể, Undo & Studio/Bokeh
+check-v26-portrait     2/2  Retouch chân dung (xoá mắt đỏ click tay, áp dụng) & Undo khôi phục
+check-v26-batch        3/3  Batch Recipe 0đ xuất ZIP, xác nhận lượt server, lưu công thức & F5
+check-v26-integration  4/4  Rail Chân dung/Batch, Command Palette, Clone/Heal, 51 Agent tools + spot_heal
 check-blob-store       3/3  IndexedDB blob store dedupe, F5, GC orphan blobs
 check-color-tools      3/3  Palette chủ đạo, Eyedropper (I), Histogram RGB/Luma live
 check-qr               3/3  tạo QR, chèn layer, sửa nội dung QR, F5 giữ metadata

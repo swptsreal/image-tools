@@ -217,6 +217,17 @@ export function parseBackgroundMask(raw: string | undefined | null): string | un
   }
 }
 
+export function parseBackgroundHidden(raw: string | undefined | null): boolean {
+  if (!raw) return false;
+  try {
+    const data = JSON.parse(raw) as { type?: string; hidden?: boolean }[];
+    const background = data.find((layer) => layer.type === "raster");
+    return Boolean(background?.hidden);
+  } catch {
+    return false;
+  }
+}
+
 /** Biến đổi toạ độ/kích thước layer khi crop, thêm khung hoặc resize. */
 export interface LayerTransform {
   dx?: number;

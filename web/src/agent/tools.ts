@@ -41,6 +41,20 @@ import { ensureMaskImage } from "../lib/layer-effects";
 import { rotateDocument, type RotateKind } from "../lib/rotate";
 import { runServerTool } from "../lib/run-tool";
 import { extractPaletteFromSource } from "../lib/color-analysis";
+import { applySpotHealDab } from "../lib/retouch-brush";
+import {
+  DEFAULT_BG_REPLACE,
+  generateAiBackground,
+  renderReplacedBackground,
+  type BgReplaceMode,
+} from "../lib/bg-replace";
+import {
+  DEFAULT_PORTRAIT,
+  detectPortraitFaces,
+  renderPortraitRetouch,
+} from "../lib/portrait";
+import { listAllRecipes, serverStepsCount } from "../lib/recipes";
+import { runRecipeOnFile } from "../lib/batch-runner";
 import {
   DEFAULT_QR_CONFIG,
   renderQrToDataUrl,
@@ -644,6 +658,98 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
     },
   },
   {
+    name: "generative_fill",
+    description:
+      "Điền nội dung AI (Gemini BYOK) vào vùng chọn hiện tại (cần gọi select_region trước). Giữ nguyên 100% ngoài vùng chọn và tạo thành layer mới.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        prompt: { type: "STRING", description: "Mô tả nội dung cần điền trong vùng chọn" },
+        feather: { type: "NUMBER", description: "Làm mềm viền ghép (0..24 px, mặc định 4)" },
+      },
+      required: ["prompt"],
+    },
+  },
+  {
+    name: "replace_background",
+    description:
+      "Thay nền cho ảnh đã tách nền (có maskUrl): solid / gradient / bokeh / studio (0đ) hoặc ai (Gemini BYOK).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        mode: {
+          type: "STRING",
+          enum: ["solid", "gradient", "bokeh", "studio", "ai"],
+          description: "Kiểu nền mới",
+        },
+        color: { type: "STRING", description: "Màu nền CSS (cho solid/gradient)" },
+        color2: { type: "STRING", description: "Màu thứ 2 (cho gradient)" },
+        blur: { type: "NUMBER", description: "Độ mờ hậu cảnh px (cho bokeh, mặc định 14)" },
+        studioId: {
+          type: "STRING",
+          enum: ["studio-light", "studio-dark", "warm-sunset", "pastel-sky", "wood-desk", "spotlight"],
+        },
+        prompt: { type: "STRING", description: "Mô tả bối cảnh (khi mode='ai')" },
+        shadowOpacity: { type: "NUMBER", description: "Độ mờ bóng chủ thể 0..0.8" },
+      },
+      required: ["mode"],
+    },
+  },
+  {
+    name: "spot_heal",
+    description:
+      "Vá khuyết điểm / mụn / vết bẩn 0đ tại danh sách toạ độ pixel (x, y) và bán kính radius. Tạo layer Retouch non-destructive.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        points: {
+          type: "ARRAY",
+          description: "Danh sách điểm {x, y} theo pixel document",
+          items: {
+            type: "OBJECT",
+            properties: { x: { type: "NUMBER" }, y: { type: "NUMBER" } },
+            required: ["x", "y"],
+          },
+        },
+        radius: { type: "NUMBER", description: "Bán kính cọ vá (4..120 px, mặc định 18)" },
+      },
+      required: ["points"],
+    },
+  },
+  {
+    name: "retouch_portrait",
+    description:
+      "Retouch chân dung 0đ tại trình duyệt (mịn da giữ nét, sáng mặt, sáng mắt, trắng răng, xoá mắt đỏ, mờ nền).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        skinSmooth: { type: "NUMBER", description: "Mịn da 0..100" },
+        faceBright: { type: "NUMBER", description: "Sáng khuôn mặt -30..50" },
+        eyeBright: { type: "NUMBER", description: "Sáng mắt 0..100" },
+        teethWhiten: { type: "NUMBER", description: "Trắng răng 0..100" },
+        redEye: { type: "BOOLEAN", description: "Tự động xoá mắt đỏ" },
+        bgBlur: { type: "NUMBER", description: "Mờ hậu cảnh 0..24 px" },
+      },
+    },
+  },
+  {
+    name: "list_recipes",
+    description: "Liệt kê các Batch Recipe có sẵn và cá nhân (kèm số bước & chi phí lượt).",
+    parameters: { type: "OBJECT", properties: {} },
+  },
+  {
+    name: "run_recipe",
+    description:
+      "Chạy một Batch Recipe theo recipeId lên ảnh đang chọn (chỉ tự chạy khi không tốn quá hạn mức server).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        recipeId: { type: "STRING", description: "ID của recipe từ list_recipes" },
+      },
+      required: ["recipeId"],
+    },
+  },
+  {
     name: "generate_edit",
     description:
       "Sửa pixel bằng Gemini image model (tốn phí). Chỉ dùng khi cần đổi nội dung ảnh; không dùng cho crop/chữ/màu thông thường.",
@@ -999,6 +1105,7 @@ async function patchLayerFields(
 function composeCommand(
   action: string,
   payload: Record<string, unknown> = {},
+  timeoutMs = 5000,
 ): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     if (typeof window === "undefined") {
@@ -1026,7 +1133,7 @@ function composeCommand(
     timer = window.setTimeout(() => {
       cleanup();
       reject(new Error("Editor chưa sẵn sàng cho thao tác vùng chọn."));
-    }, 5000);
+    }, timeoutMs);
     window.dispatchEvent(
       new CustomEvent("it:agent-command", { detail: { id, action, payload } }),
     );
@@ -2013,6 +2120,209 @@ export async function executeTool(
         return {
           ok: true,
           data: { width: canvas.width, height: canvas.height },
+        };
+      }
+
+      case "generative_fill": {
+        if (ctx.imageCount.value >= AGENT_MAX_IMAGES) {
+          return { ok: false, error: `Tối đa ${AGENT_MAX_IMAGES} lần sinh ảnh mỗi lệnh.` };
+        }
+        const prompt = asString(args.prompt).trim();
+        if (!prompt) return { ok: false, error: "Thiếu prompt cho generative_fill." };
+        const feather = asNumber(args.feather, 4, 0, 24);
+        ctx.imageCount.value += 1;
+        const result = await composeCommand(
+          "generative-fill",
+          { prompt, feather },
+          60000,
+        );
+        await ctx.refresh();
+        return { ok: true, data: result };
+      }
+
+      case "replace_background": {
+        const modeRaw = asString(args.mode, "bokeh") as BgReplaceMode;
+        const bgLayer = doc.layers.find(isBackground);
+        const maskUrl = bgLayer?.maskUrl;
+        const [srcImg, maskImg] = await Promise.all([
+          loadImage(doc.url),
+          maskUrl ? loadImage(maskUrl) : Promise.resolve(null),
+        ]);
+        if (modeRaw === "ai") {
+          if (ctx.imageCount.value >= AGENT_MAX_IMAGES) {
+            return { ok: false, error: `Tối đa ${AGENT_MAX_IMAGES} lần sinh ảnh mỗi lệnh.` };
+          }
+          const prompt = asString(args.prompt).trim();
+          if (!prompt) return { ok: false, error: "Thiếu mô tả bối cảnh (prompt)." };
+          ctx.imageCount.value += 1;
+          const res = await generateAiBackground(
+            ctx.config,
+            srcImg,
+            maskImg,
+            prompt,
+            ctx.signal,
+          );
+          const file = await dataUrlToFile(res.dataUrl, "replace-bg-ai.png");
+          ctx.files.replacePending(doc.key, file, false, "Thay nền AI");
+          await ctx.refresh();
+          return { ok: true, data: { mode: "ai", model: res.model, cost: res.cost } };
+        }
+        if (!maskImg) {
+          return {
+            ok: false,
+            error: "Ảnh chưa có mask tách nền. Hãy gọi run_tool(toolId='remove-bg') trước.",
+          };
+        }
+        const canvas = renderReplacedBackground(srcImg, maskImg, {
+          ...DEFAULT_BG_REPLACE,
+          mode: modeRaw,
+          color: asString(args.color, DEFAULT_BG_REPLACE.color),
+          color2: asString(args.color2, DEFAULT_BG_REPLACE.color2),
+          blurPx: asNumber(args.blur, DEFAULT_BG_REPLACE.blurPx, 2, 40),
+          studioId: asString(args.studioId, DEFAULT_BG_REPLACE.studioId),
+          shadowOpacity: asNumber(
+            args.shadowOpacity,
+            DEFAULT_BG_REPLACE.shadowOpacity,
+            0,
+            0.8,
+          ),
+        });
+        const blob = await toBlob(canvas, "image/png");
+        const file = new File([blob], "replace-bg.png", {
+          type: "image/png",
+          lastModified: Date.now(),
+        });
+        ctx.files.replacePending(doc.key, file, false, "Thay nền");
+        await ctx.refresh();
+        return { ok: true, data: { mode: modeRaw, width: canvas.width, height: canvas.height } };
+      }
+
+      case "spot_heal": {
+        const rawPts = args.points;
+        if (!Array.isArray(rawPts) || rawPts.length === 0) {
+          return { ok: false, error: "Cần ít nhất 1 điểm {x, y} để vá." };
+        }
+        const radius = asNumber(args.radius, 18, 4, 120);
+        const flat = await flattenDocument(doc);
+        const bmp = await loadBitmap(flat);
+        const w = bmp.width;
+        const h = bmp.height;
+        const workCan = makeCanvas(w, h);
+        const workCtx = ctx2d(workCan);
+        workCtx.drawImage(bmp, 0, 0);
+        bmp.close();
+        const working = new Uint8ClampedArray(workCtx.getImageData(0, 0, w, h).data);
+        const dstImg = workCtx.createImageData(w, h);
+        let applied = 0;
+        for (const item of rawPts.slice(0, 40)) {
+          const rec = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+          const px = asNumber(rec.x, -1, 0, w - 1);
+          const py = asNumber(rec.y, -1, 0, h - 1);
+          if (px < 0 || py < 0) continue;
+          applySpotHealDab(working, dstImg.data, w, h, px, py, {
+            radius,
+            hardness: 0.45,
+            opacity: 1,
+          });
+          applied++;
+        }
+        const outCan = makeCanvas(w, h);
+        ctx2d(outCan).putImageData(dstImg, 0, 0);
+        const layer = {
+          id: crypto.randomUUID(),
+          type: "image",
+          name: "Retouch",
+          url: outCan.toDataURL("image/png"),
+          x: 0,
+          y: 0,
+          width: w,
+          height: h,
+          opacity: 1,
+          hidden: false,
+          locked: false,
+          groupId: null,
+          isRetouch: true,
+        } as OverlayLayer;
+        await setOverlays(ctx, doc, [...overlaysOf(doc), layer], layer.id);
+        return { ok: true, data: { layerId: layer.id, healedPoints: applied, radius } };
+      }
+
+      case "retouch_portrait": {
+        const flat = await flattenDocument(doc);
+        const bmp = await loadBitmap(flat);
+        const detected = await detectPortraitFaces(bmp);
+        const out = renderPortraitRetouch(bmp, detected.faces, {
+          ...DEFAULT_PORTRAIT,
+          skinSmooth: asNumber(args.skinSmooth, 35, 0, 100),
+          faceBright: asNumber(args.faceBright, 8, -30, 50),
+          eyeBright: asNumber(args.eyeBright, 20, 0, 100),
+          teethWhiten: asNumber(args.teethWhiten, 0, 0, 100),
+          redEyeAuto: asBool(args.redEye, false),
+          bgBlur: asNumber(args.bgBlur, 0, 0, 24),
+        });
+        bmp.close();
+        const blob = await toBlob(out, "image/png");
+        const file = new File([blob], "portrait-retouch.png", {
+          type: "image/png",
+          lastModified: Date.now(),
+        });
+        ctx.files.replacePending(doc.key, file, false, "Retouch chân dung");
+        await ctx.refresh();
+        return {
+          ok: true,
+          data: {
+            facesDetected: detected.faces.length,
+            engine: detected.engine,
+            width: out.width,
+            height: out.height,
+          },
+        };
+      }
+
+      case "list_recipes": {
+        const recipes = await listAllRecipes();
+        return {
+          ok: true,
+          data: {
+            recipes: recipes.map((r) => ({
+              id: r.id,
+              name: r.name,
+              steps: r.steps.length,
+              serverSteps: serverStepsCount(r),
+              builtin: Boolean(r.builtin),
+            })),
+          },
+        };
+      }
+
+      case "run_recipe": {
+        const recipeId = asString(args.recipeId).trim();
+        const recipes = await listAllRecipes();
+        const recipe = recipes.find((r) => r.id === recipeId);
+        if (!recipe) return { ok: false, error: `Không tìm thấy recipe: ${recipeId}` };
+        const srv = serverStepsCount(recipe);
+        if (ctx.serverCount.value + srv > AGENT_MAX_SERVER_TOOLS) {
+          return {
+            ok: false,
+            error: `Recipe tốn ${srv} lượt server, vượt giới hạn mỗi lệnh agent.`,
+          };
+        }
+        ctx.serverCount.value += srv;
+        const res = await runRecipeOnFile(doc.file, recipe, {
+          applyUsage: ctx.applyUsage,
+          signal: ctx.signal,
+        });
+        ctx.files.replacePending(doc.key, res.file, false, `Recipe: ${recipe.name}`);
+        await ctx.refresh();
+        return {
+          ok: true,
+          data: {
+            recipeId: recipe.id,
+            name: recipe.name,
+            inBytes: res.inBytes,
+            outBytes: res.outBytes,
+            serverCalls: res.serverCalls,
+          },
         };
       }
 

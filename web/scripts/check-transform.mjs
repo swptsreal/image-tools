@@ -90,7 +90,7 @@ await seed(page);
 await page.getByRole("tab", { name: "Thêm" }).click();
 await page.getByRole("button", { name: /Thêm chữ/i }).click();
 await page.waitForTimeout(700);
-await page.getByRole("tab", { name: "Lớp" }).click();
+await page.getByRole("tab", { name: "Thuộc tính" }).click();
 await page.locator("#ov-text").fill("MOVE");
 await page.waitForTimeout(700);
 

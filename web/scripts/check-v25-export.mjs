@@ -69,7 +69,7 @@ try {
   await page.getByRole("tab", { name: "Thêm" }).click();
   await page.getByRole("button", { name: "Thêm chữ" }).click();
   await page.waitForTimeout(400);
-  await page.getByRole("tab", { name: "Lớp" }).click();
+  await page.getByRole("tab", { name: "Thuộc tính" }).click();
   await page.locator("#ov-text").fill("QUALITY TEST 123");
   await page.waitForTimeout(500);
   const apiBefore = apiCalls;

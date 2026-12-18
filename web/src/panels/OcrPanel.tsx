@@ -2,6 +2,7 @@ import { useState } from "react";
 import EditorShell from "../components/EditorShell";
 import EditorCanvas from "../components/EditorCanvas";
 import Filmstrip from "../components/Filmstrip";
+import ToolGroupTabs from "../components/ToolGroupTabs";
 import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
 import { usePanelStatus } from "../status-context";
 import { reportError } from "../api";
@@ -93,12 +94,10 @@ src={image.active?.url ?? null}
       }
       inspector={
         <>
-          <div className="inspector-head">
-            <div className="inspector-title">Trích chữ (OCR)</div>
-            <div className="inspector-sub">Đọc chữ trong ảnh hoá đơn, giấy tờ, ảnh màn hình.</div>
-          </div>
+          <ToolGroupTabs />
 
           <div className="inspector-body">
+            <p className="inspector-desc">Đọc chữ trong ảnh hoá đơn, giấy tờ, ảnh màn hình.</p>
             <div className="field">
               <label htmlFor="ocr-lang">Ngôn ngữ</label>
               <select

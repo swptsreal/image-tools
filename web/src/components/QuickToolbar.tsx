@@ -14,7 +14,7 @@ import {
   SquareDashedMousePointer,
   WandSparkles,
 } from 'lucide-react';
-import { QUICK_TOOL_IDS, TOOLS } from '../tools';
+import { QUICK_TOOL_IDS, TOOLS, hubToolIdOf } from '../tools';
 import { useEditor } from '../editor-context';
 import { useToolMode } from '../tool-mode-context';
 import { useAgent } from '../agent/agent-context';
@@ -24,24 +24,19 @@ const QUICK_IDS = QUICK_TOOL_IDS;
 
 interface Props {
   canEdit: boolean;
-  hasResult: boolean;
-  compare: boolean;
   showEdit?: boolean;
   onRotate: (direction: 'left' | 'right') => void;
   onFlip: (axis: 'h' | 'v') => void;
-  onToggleCompare: () => void;
 }
 
 export default function QuickToolbar({
   canEdit,
-  hasResult,
-  compare,
   showEdit = true,
   onRotate,
   onFlip,
-  onToggleCompare,
 }: Props) {
   const { toolId, openTool } = useEditor();
+  const activeHubId = hubToolIdOf(toolId);
   const { mode, setMode } = useToolMode();
   const { toggle: toggleAgent } = useAgent();
   const quick = QUICK_IDS.map((id) =>
@@ -57,8 +52,8 @@ export default function QuickToolbar({
             type="button"
             onClick={() => openTool(tool.id)}
             title={tool.title}
-            aria-pressed={toolId === tool.id}
-            className={`quick-tool${toolId === tool.id ? ' active' : ''}`}
+            aria-pressed={activeHubId === tool.id}
+            className={`quick-tool${activeHubId === tool.id ? ' active' : ''}`}
           >
             <ToolIcon id={tool.id} size={15} />
             <span className="quick-tool-label">{tool.short}</span>
@@ -216,17 +211,6 @@ export default function QuickToolbar({
                 <FlipVertical size={15} />
               </button>
             </>
-          )}
-
-          {hasResult && (
-            <button
-              type="button"
-              className={`btn btn-sm${compare ? ' btn-primary' : ' btn-ghost'}`}
-              onClick={onToggleCompare}
-              title="So sánh với ảnh gốc"
-            >
-              {compare ? 'Đang so sánh' : 'So sánh'}
-            </button>
           )}
         </div>
       </div>

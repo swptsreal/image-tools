@@ -133,13 +133,18 @@ app.post("/api/jobs", async (c) => {
   const expiresAt = now + cf.fileTtlHours * 3_600_000;
 
   try {
-    const { spec } = buildSpec(toolRaw, params, format, dims, {
+    const { spec, warnings: specWarnings } = buildSpec(toolRaw, params, format, dims, {
       avifMaxDim: cf.avifMaxDim,
       watermarkFontUrl: cf.watermarkFontUrl,
     });
-    const warnings = applyAvifLimit(spec, dims, cf.avifMaxDim);
+    const avifWarnings = applyAvifLimit(spec, dims, cf.avifMaxDim);
 
     const output = await transformImage(c.env, buffer, spec, cf.devPassthrough);
+    const warnings = [
+      ...specWarnings,
+      ...avifWarnings,
+      ...(output.warning ? [output.warning] : []),
+    ];
 
     await Promise.all([
       c.env.BUCKET.put(`in/${id}`, buffer, { httpMetadata: { contentType: mimeOf(format) } }),

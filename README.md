@@ -15,18 +15,18 @@ Giới hạn mềm **100 lượt/ngày cho toàn server** (đặt lại 00:00 UT
 | Nén ảnh                    | Cloudflare Images (`quality`, `format`)                                                                  |
 | **Nén theo KB**            | Binary search trên trình duyệt, preview dung lượng — 0đ                                                  |
 | Đổi định dạng              | JPG / PNG / WebP / AVIF, hỗ trợ HEIC đầu vào                                                             |
-| Resize                     | `width`, `height`, `fit` (scale-down/contain/cover/pad)                                                  |
+| **Transform (3 tab)**      | Gộp 3 tab trên thanh nhanh: **Resize** (`width`, `height`, `fit`), **Ảnh thẻ** (`Cắt AI` + `Cắt nhanh` kèm khổ in PDF), và **Ảnh sản phẩm** (nền trắng 1:1 chuẩn Shopee/Lazada/Tiki/TikTok) |
 | Crop                       | `fit=crop` + `gravity` (auto/face/center)                                                                |
 | Xoay & lật                 | `rotate` + `flip`                                                                                        |
 | Cắt viền trắng             | `trim=mode:color`                                                                                        |
 | **Chỉnh màu & filter**     | Slider + preset + auto-enhance + **Histogram RGB/Luma** + **Bảng màu chủ đạo** chạy trên trình duyệt — 0đ |
 | **Cắt, Nắn thẳng & Phối cảnh** | 3 tab trong `Cắt ảnh`: Cắt khung tự do/tỉ lệ, **Nắn thẳng** (`-45°…+45°`, kéo đường chân trời, auto-crop), **Phối cảnh 4 góc** (Homography) — 0đ |
-| Xoá nền                    | `segment=foreground` (BiRefNet) + nền màu                                                                |
+| Xoá & thay nền             | 2 tab trong `Xoá nền`: **Xoá nền** (`segment=foreground` BiRefNet, mask không phá huỷ) và **Thay nền (v2.6)** (Màu, Gradient, Bokeh từ nền gốc, 6 mẫu Studio, Ảnh nền, Nền AI BYOK + Feather/Defringe/Drop shadow) |
 | **Tăng độ nét AI**         | `fit.upscale=generate` (ESRGAN của Cloudflare)                                                           |
-| **Ảnh thẻ**                | 2 tab: `segment` + `gravity=face` + `zoom` (AI), và Cắt nhanh client-side từ ảnh gốc, kèm khổ in PDF     |
-| **Ảnh sản phẩm**           | `segment` + `background` + `fit=pad` theo chuẩn sàn                                                      |
-| **Edit** (mặc định)        | Chữ, logo, sticker, **Mã QR** (sửa lại được + tải PNG/SVG), **Hút màu (`I`) & Bảng màu**, 4 loại bút (cọ/mực/dạ/chì), Tẩy, 9 hình dựng sẵn, template — kéo trực tiếp trên canvas, 0đ |
-| **Trợ lý AI (BYOK)**       | Gọi trực tiếp Google Gemini API từ trình duyệt (key mã hoá passphrase): planner `gemini-3.5-flash-lite` + sửa ảnh `2.5`/`3.1` + **45 tool** thao tác editor (v2.4: vùng chọn, fill, mask, adjustment, style, typography, guide, merge…; v2.5: trang, mẫu, brand, magic resize, CSV, SVG, chữ cong) |
+| **Chân dung (3 tab)**      | Gộp 3 tab trên rail: **Retouch** (mịn da bảo toàn cạnh, sáng mặt/mắt, trắng răng, xoá mắt đỏ, bokeh), **Vá mụn** (Spot Healing `J` lưu layer `Retouch`), **Mờ mặt** (MediaPipe Face Blur + OCR blur) — 0đ |
+| **Tiện ích (6 tab)**       | Gộp 6 tab trên rail: **Ảnh → PDF** (`pdf-lib`), **Trích chữ OCR** (Tesseract tiếng Việt), **ICO / BMP**, **Tách lưới** (ZIP), **Ghép ảnh**, và **Nền & khung** (lề/tỉ lệ/viền/bóng đổ) — 0đ |
+| **Edit** (mặc định)        | Chữ, logo, sticker, **Mã QR** (sửa lại được + tải PNG/SVG), **Hút màu (`I`) & Bảng màu**, 4 loại bút (cọ/mực/dạ/chì), Tẩy, **Generative Fill theo vùng chọn**, 9 hình dựng sẵn, template — kéo trực tiếp trên canvas, 0đ |
+| **Trợ lý AI (BYOK)**       | Gọi trực tiếp Google Gemini API từ trình duyệt (key mã hoá passphrase): planner `gemini-3.5-flash-lite` + sửa ảnh `2.5`/`3.1` + **51 tool** thao tác editor (v2.4: vùng chọn, mask, adjustment, style, typography, guide…; v2.5: trang, mẫu, brand, magic resize, CSV, SVG, chữ cong; v2.6: generative fill, thay nền, spot heal, retouch chân dung, batch recipe) |
 | **Layer ảnh**              | Kéo ảnh từ filmstrip vào canvas; di chuyển, resize, độ mờ riêng từng layer — 0đ                          |
 | **Chuột phải**             | Context menu layer/group/filmstrip/canvas/history: multi-select, opacity, export layer, truncate history |
 | **Layer style**            | Blend mode 8 chế độ, text outline, bóng đổ/viền ảnh, bóng shape, xoay tự do                              |
@@ -49,6 +49,10 @@ Giới hạn mềm **100 lượt/ngày cho toàn server** (đặt lại 00:00 UT
 | **Chữ trên đường cong (v2.5)** | Text path cung tròn / vòng tròn / đường cong (bán kính, góc, độ cong, offset, lật hướng) trong tab Lớp; preview/export/F5/undo thống nhất - 0đ |
 | **Preset xuất theo kênh (v2.5)** | Instagram, TikTok, YouTube, Facebook, Shopee/Lazada, avatar, in A4 300 DPI kèm bleed 0/3mm; PDF nhiều trang (pdf-lib), ZIP ảnh, tuỳ chỉnh kích thước/quality, tuỳ chọn áp kích thước vào thiết kế - 0đ (trừ AVIF chủ động) |
 | **Tích hợp v2.5** | Option **Thiết kế** trên thanh rail mở `DesignDrawer` (mẫu, trang, brand, dữ liệu, nhập/xuất); Command Palette ~20 lệnh thiết kế/xuất, context menu trang/canvas, ShortcutHelp, Gemini Agent +12 tool, DesignDrawer modal/mobile full-screen - 0đ |
+| **Clone Stamp (v2.6)** | Rail tool độc lập (`C`, giữ `Alt+Click` hoặc bấm nút chọn điểm mẫu, chỉnh cỡ cọ/độ cứng/độ mờ/Aligned); ghi vào layer `Retouch` riêng (non-destructive), So sánh gốc, hỗ trợ Undo & F5 - 0đ |
+| **Generative Fill theo vùng chọn (v2.6)** | Nút **Điền AI** trên thanh vùng chọn trong `Edit`; gửi vùng chọn + mask cho Gemini BYOK (tối đa 3 biến thể, giữ 100% pixel ngoài vùng chọn theo Feather) hoặc fallback 0đ MI-GAN ONNX để xoá vật thể |
+| **Retouch chân dung (v2.6)** | Công cụ `Chân dung` trên rail (MediaPipe Face Landmarker lazy ~3.7 MB + fallback BlazeFace 225 KB): mịn da bảo toàn cạnh, sáng mặt, sáng mắt, trắng răng, xoá mắt đỏ tự động/click tay, làm mờ nền chân dung - 0đ |
+| **Batch Recipe (v2.6)** | Công cụ `Batch Recipe` trên rail (`image-tools-recipes` IndexedDB): 5 công thức sẵn + tạo/sửa/xoá + JSON import/export; 9 bước client 0đ + 2 bước server (`remove-bg`, `upscale` có xác nhận lượt trước khi chạy); xem trước ảnh mẫu, xuất ZIP hoặc áp dụng vào khay ảnh |
 | **Group isolation**        | Opacity/blend nhóm áp lên composite offscreen, không nhân từng layer                                     |
 | **Nhóm layer**             | Chọn nhiều layer → nhóm; chuyển layer vào/ra nhóm bằng menu hoặc kéo-thả                                 |
 | **Align & export**         | Căn/phân bố nhiều layer, gộp layer hiện, xuất tất cả layer ZIP                                           |
@@ -134,7 +138,7 @@ chung một màn hình editor. Không tool nào có giao diện riêng hay route
   Không còn nút Lưu; tool AI/transform dùng nút text riêng (Xoá nền…).
 - **Canvas cố định:** canvas, inspector bên phải và filmstrip bên dưới có kích
   thước cố định theo viewport, không co giãn khi đổi tool.
-- **Phím tắt:** `?` mở bảng phím tắt; `Ctrl/Cmd+Shift+P` mở **Command Palette** (tìm không dấu); `Ctrl/Cmd+K` mở/đóng **Trợ lý AI**; `Ctrl/Cmd+Z` hoàn tác, `Ctrl/Cmd+S` tải ảnh, `Ctrl/Cmd+Shift+S` tải tất cả ZIP, `Alt+1…5` mở tool nhanh, `V/B/S/I/H` đổi chế độ, `T` thêm chữ, `Delete` xoá lớp, `+/-/0` zoom.
+- **Phím tắt:** `?` mở bảng phím tắt; `Ctrl/Cmd+Shift+P` mở **Command Palette** (tìm không dấu); `Ctrl/Cmd+K` mở/đóng **Trợ lý AI**; `Ctrl/Cmd+Z` hoàn tác, `Ctrl/Cmd+S` tải ảnh, `Ctrl/Cmd+Shift+S` tải tất cả ZIP, `Alt+1…5` mở tool nhanh, `V/B/C/J/S/I/H/M/L/W` đổi chế độ, `T` thêm chữ, `Delete` xoá lớp, `+/-/0` zoom.
 - **F5 không mất việc (Blob Store dedupe):** ảnh gốc, layer ảnh/logo/mask và lịch sử undo lưu tách vào kho blob `image-tools-blobs` theo mã SHA-256 trên IndexedDB (dedupe, tự GC khi xoá); tool, thông số, ảnh đang chọn và kết quả lưu ở localStorage.
 - **Di động & tablet (≤1024px):** rail dọc chuyển thành thanh công cụ ngang cuộn ở đáy; inspector thành bottom sheet mở bằng nút **Công cụ** (đóng bằng X, chạm nền hoặc Esc); canvas chiếm toàn bộ vùng trên; toolbar/filmstrip thu gọn, nút cảm ứng lớn hơn và input 16px để không bị iOS tự zoom.
 - **Cử chỉ cảm ứng trên canvas:** vẽ/kéo một ngón, **pinch 2 ngón** để phóng to/thu nhỏ + pan, **double-tap** để vừa khung; tay nắm chọn/xoay và vùng chạm nét tự phóng to theo tỉ lệ hiển thị để bấm trúng trên màn hình nhỏ.
@@ -143,7 +147,9 @@ chung một màn hình editor. Không tool nào có giao diện riêng hay route
 
 - **Edit v2.4 (Photoshop-lite):** vùng chọn (marquee/ellipse/lasso/magic wand + add/subtract/intersect/feather), fill/gradient, copy/cut/paste; layer mask không phá huỷ + mask brush, clipping mask; adjustment layer (Curves/Levels/HSL) + preset màu + LUT `.cube` (nằm trong công cụ Chỉnh màu & filter, 2 tab Bộ lọc / Lớp điều chỉnh); layer style (stroke/shadow/glow/gradient overlay), copy/paste style, merge down, lock alpha, fill opacity, color tag; typography nâng cao (font self-host/Google/upload, spacing/line-height/wrap/auto-fit); ruler/guide/grid + snap; shape gradient/dashed stroke. **Inspector Edit chia 4 tab Vẽ / Thêm / Lớp / Hiệu ứng** để thanh công cụ gọn, dễ dùng. Tất cả client-side, 0 lượt server; có Command Palette, context menu, shortcut và 11 tool Gemini Agent mới.
 
-Kế hoạch nâng cấp chi tiết: [`docs/PRD-v2.4.md`](docs/PRD-v2.4.md) ·
+Kế hoạch nâng cấp chi tiết: [`docs/PRD-v2.6.md`](docs/PRD-v2.6.md) ·
+[`docs/PRD-v2.5.md`](docs/PRD-v2.5.md) ·
+[`docs/PRD-v2.4.md`](docs/PRD-v2.4.md) ·
 [`docs/PRD-editor-v2.md`](docs/PRD-editor-v2.md) ·
 [`docs/FEATURE-PROPOSALS-V2.md`](docs/FEATURE-PROPOSALS-V2.md) ·
 [`docs/V2.2-PROPOSALS.md`](docs/V2.2-PROPOSALS.md) ·
@@ -373,6 +379,7 @@ Cần Playwright: `npm i -D playwright && npx playwright install chromium`.
 | Tài nguyên                             | Kích thước | Nguồn                             |
 | -------------------------------------- | ---------- | --------------------------------- |
 | `models/blaze_face_short_range.tflite` | 225 KB     | MediaPipe (Apache-2.0), self-host |
+| MediaPipe Face Landmarker              | ~3.7 MB    | MediaPipe (Apache-2.0), CDN lazy (fallback BlazeFace) |
 | `fonts/BeVietnamPro-Regular.ttf`       | 133 KB     | Be Vietnam Pro (OFL), self-host   |
 | MediaPipe wasm                         | ~5 MB      | jsDelivr, lazy                    |
 | Tesseract lang `vie`                   | ~10 MB     | jsDelivr, lazy + cache            |

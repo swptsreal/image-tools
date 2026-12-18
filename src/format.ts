@@ -77,7 +77,7 @@ export function detectFormat(buf: ArrayBuffer): ImageFormat {
 
 /**
  * Đọc kích thước ảnh từ header (không decode toàn bộ).
- * Chỉ hỗ trợ PNG / GIF / BMP / JPEG. Trả null nếu không đọc được.
+ * Hỗ trợ PNG / GIF / BMP / JPEG / WebP. Trả null nếu không đọc được.
  */
 export function readDimensions(
   buf: ArrayBuffer,
@@ -97,8 +97,31 @@ export function readDimensions(
       return { width: view.getInt32(18, true), height: Math.abs(view.getInt32(22, true)) };
     }
     if (format === "jpeg") return readJpegSize(view, b.length);
+    if (format === "webp") return readWebpSize(b, view);
   } catch {
     return null;
+  }
+  return null;
+}
+
+function readWebpSize(b: Uint8Array, view: DataView): { width: number; height: number } | null {
+  if (b.length < 30) return null;
+  const chunk = ascii(b, 12, 16);
+  if (chunk === "VP8X" && b.length >= 30) {
+    const width = 1 + (b[24]! | (b[25]! << 8) | (b[26]! << 16));
+    const height = 1 + (b[27]! | (b[28]! << 8) | (b[29]! << 16));
+    return { width, height };
+  }
+  if (chunk === "VP8 " && b.length >= 30) {
+    const width = view.getUint16(26, true) & 0x3fff;
+    const height = view.getUint16(28, true) & 0x3fff;
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+  if (chunk === "VP8L" && b.length >= 25 && b[20] === 0x2f) {
+    const bits = view.getUint32(21, true);
+    const width = (bits & 0x3fff) + 1;
+    const height = ((bits >>> 14) & 0x3fff) + 1;
+    return { width, height };
   }
   return null;
 }

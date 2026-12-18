@@ -146,12 +146,9 @@ export function ClientToolbar() {
   return (
     <QuickToolbar
       canEdit={Boolean(active) && !busy}
-      hasResult={false}
-      compare={false}
       showEdit
       onRotate={(direction) => void run(direction === "left" ? "rotL" : "rotR")}
       onFlip={(axis) => void run(axis === "h" ? "flipH" : "flipV")}
-      onToggleCompare={() => undefined}
     />
   );
 }

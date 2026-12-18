@@ -202,6 +202,8 @@ export async function generateImage(
   args: {
     prompt: string;
     imageDataUrl: string;
+    /** Ảnh tham chiếu bổ sung (ví dụ mask highlight cho Generative Fill). */
+    extraImages?: string[];
     model?: string;
     size?: string;
     signal: AbortSignal;
@@ -209,16 +211,20 @@ export async function generateImage(
 ): Promise<ImageResult> {
   const model = args.model ?? chooseImageModel(config, args.prompt);
   const size = model.includes("3.1") ? (args.size ?? config.imageSize) : "1K";
-  const match = args.imageDataUrl.match(/^data:(image\/[^;]+);base64,(.+)$/);
-  if (!match) throw new AgentError("BAD_IMAGE", "Ảnh đầu vào không hợp lệ.");
+  const parseDataUrl = (url: string) => {
+    const m = url.match(/^data:(image\/[^;]+);base64,(.+)$/);
+    return m ? { inlineData: { mimeType: m[1]!, data: m[2]! } } : null;
+  };
+  const primary = parseDataUrl(args.imageDataUrl);
+  if (!primary) throw new AgentError("BAD_IMAGE", "Ảnh đầu vào không hợp lệ.");
+  const extraParts = (args.extraImages ?? [])
+    .map(parseDataUrl)
+    .filter((p): p is NonNullable<typeof p> => Boolean(p));
   const body: Record<string, unknown> = {
     contents: [
       {
         role: "user",
-        parts: [
-          { inlineData: { mimeType: match[1], data: match[2] } },
-          { text: args.prompt },
-        ],
+        parts: [primary, ...extraParts, { text: args.prompt }],
       },
     ],
     generationConfig: {

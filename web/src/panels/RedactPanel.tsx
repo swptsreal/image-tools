@@ -3,6 +3,7 @@ import { Trash2 } from 'lucide-react';
 import EditorShell from '../components/EditorShell';
 import EditorCanvas from '../components/EditorCanvas';
 import Filmstrip from '../components/Filmstrip';
+import InspectorTabs from '../components/InspectorTabs';
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
 import { usePreview } from '../preview-context';
 import { usePanelStatus } from '../status-context';
@@ -366,15 +367,16 @@ export default function RedactPanel() {
       }
       inspector={
         <>
-          <div className="inspector-head">
-            <div className="inspector-title">Che thông tin</div>
-            <div className="inspector-sub">
-              Kéo để che mặt, biển số, số điện thoại… bằng hộp đen, mosaic hoặc
-              làm mờ.
-            </div>
-          </div>
+          <InspectorTabs
+            tabs={[{ id: 'redact', label: 'Che thông tin' }]}
+            activeId="redact"
+            ariaLabel="Che thông tin"
+          />
 
           <div className="inspector-body">
+            <p className="inspector-desc">
+              Kéo để che mặt, biển số, số điện thoại… bằng hộp đen, mosaic hoặc làm mờ.
+            </p>
             <div className="field">
               <label>Kiểu che</label>
               <div style={{ display: 'flex', gap: 6 }}>

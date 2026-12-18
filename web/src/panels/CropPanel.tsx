@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import EditorShell from "../components/EditorShell";
 import EditorCanvas from "../components/EditorCanvas";
 import Filmstrip from "../components/Filmstrip";
+import InspectorTabs from "../components/InspectorTabs";
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
 import {
   DEFAULT_CORNERS,
@@ -863,56 +864,36 @@ export default function CropPanel() {
       }
       inspector={
         <>
-          <div className="inspector-head">
-            <div className="inspector-title">Cắt ảnh</div>
-            <div className="inspector-sub">
-              {tab === "crop" && "Kéo khung để chọn vùng, kéo góc để đổi kích thước."}
-              {tab === "straighten" && "Kéo slider góc hoặc vẽ 1 đường dọc đường chân trời."}
-              {tab === "perspective" && "Kéo 4 điểm góc để duỗi thẳng tài liệu hoặc kiến trúc."}
-            </div>
-          </div>
-
-          <div className="seg-tabs" role="tablist" aria-label="Chế độ cắt & nắn ảnh" style={{ margin: "0 14px 10px" }}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "crop"}
-              className={`seg-tab${tab === "crop" ? " active" : ""}`}
-              onClick={() => {
+          <InspectorTabs
+            tabs={[
+              { id: "crop", label: "Cắt khung" },
+              { id: "straighten", label: "Nắn thẳng" },
+              { id: "perspective", label: "Phối cảnh" },
+            ]}
+            activeId={tab}
+            onSelect={(id) => {
+              if (id === "crop") {
                 setTab("crop");
                 setPerspPreview(false);
                 clearPreview();
-              }}
-            >
-              Cắt khung
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "straighten"}
-              className={`seg-tab${tab === "straighten" ? " active" : ""}`}
-              onClick={() => {
+              } else if (id === "straighten") {
                 setTab("straighten");
                 setPerspPreview(false);
-              }}
-            >
-              Nắn thẳng
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "perspective"}
-              className={`seg-tab${tab === "perspective" ? " active" : ""}`}
-              onClick={() => {
+              } else if (id === "perspective") {
                 setTab("perspective");
                 clearPreview();
-              }}
-            >
-              Phối cảnh
-            </button>
-          </div>
+              }
+            }}
+            ariaLabel="Chế độ cắt & nắn ảnh"
+            srToolTitle="Cắt ảnh"
+          />
 
           <div className="inspector-body">
+            <p className="inspector-desc">
+              {tab === "crop" && "Kéo khung để chọn vùng, kéo góc để đổi kích thước."}
+              {tab === "straighten" && "Kéo slider góc hoặc vẽ 1 đường dọc đường chân trời."}
+              {tab === "perspective" && "Kéo 4 điểm góc để duỗi thẳng tài liệu hoặc kiến trúc."}
+            </p>
             {tab === "crop" && (
               <>
                 <div className="field">

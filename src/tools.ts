@@ -271,21 +271,54 @@ export function buildSpec(
     }
 
     case "upscale": {
-      const factor = int(params, "factor") === 4 ? 4 : 2;
+      const requestedFactor = int(params, "factor") === 4 ? 4 : 2;
       if (!source) {
         throw new ToolError(
           "INVALID_PARAMS",
-          "Không đọc được kích thước ảnh gốc (WebP/AVIF). Hãy dùng JPG hoặc PNG.",
+          "Không đọc được kích thước ảnh gốc. Hãy dùng JPG, PNG hoặc WebP.",
+          422,
         );
       }
+
+      // Giới hạn thực tế của Cloudflare Images ESRGAN (9401 ở >2000px, 9529 timeout ở ảnh quá lớn).
+      const MAX_SOURCE_DIM = 2000;
+      const MAX_PIXELS_2X = 2_250_000; // ~1920×1080 hoặc 1500×1500
+      const MAX_PIXELS_4X = 450_000;   // ~670×670
+
+      if (source.width > MAX_SOURCE_DIM || source.height > MAX_SOURCE_DIM) {
+        throw new ToolError(
+          "IMAGE_TOO_LARGE",
+          `Ảnh gốc (${source.width}×${source.height}) vượt giới hạn tối đa ${MAX_SOURCE_DIM}×${MAX_SOURCE_DIM}px của AI Tăng độ nét. Hãy thu nhỏ ảnh về ≤ 1400px trong Transform → Resize rồi thử lại.`,
+          422,
+        );
+      }
+
+      const pixels = source.width * source.height;
+      let factor = requestedFactor;
+
+      if (factor === 4 && pixels > MAX_PIXELS_4X) {
+        if (pixels <= MAX_PIXELS_2X) {
+          factor = 2;
+          warnings.push(
+            `Ảnh gốc ${source.width}×${source.height} quá lớn cho mức 4× trên GPU Cloudflare, đã tự động phóng 2× AI (${source.width * 2}×${source.height * 2}) để tránh lỗi quá thời gian.`,
+          );
+        } else {
+          throw new ToolError(
+            "IMAGE_TOO_LARGE",
+            `Ảnh gốc (${source.width}×${source.height}, ${(pixels / 1_000_000).toFixed(1)} MP) quá lớn cho AI Tăng độ nét (tối đa ~2.2 MP cho 2×, ~0.45 MP cho 4×). Hãy thu nhỏ ảnh trước trong Transform → Resize.`,
+            422,
+          );
+        }
+      } else if (factor === 2 && pixels > MAX_PIXELS_2X) {
+        throw new ToolError(
+          "IMAGE_TOO_LARGE",
+          `Ảnh gốc (${source.width}×${source.height}, ${(pixels / 1_000_000).toFixed(1)} MP) quá lớn cho AI Tăng độ nét 2× (tối đa ~2.2 MP, ví dụ 1920×1080 hoặc 1500×1500). Hãy thu nhỏ ảnh trước trong Transform → Resize.`,
+          422,
+        );
+      }
+
       const width = Math.round(source.width * factor);
       const height = Math.round(source.height * factor);
-      if (width > 8192 || height > 8192) {
-        throw new ToolError(
-          "INVALID_PARAMS",
-          `Kết quả ${width}×${height} vượt giới hạn 8192px. Thử ảnh nhỏ hơn hoặc mức 2x.`,
-        );
-      }
       return {
         spec: {
           format: baseFormat(inputFormat),
@@ -294,7 +327,7 @@ export function buildSpec(
           fit: { mode: "contain", upscale: "generate" },
           keepMetadata: false,
         },
-        warnings: [`Phóng ${factor}× bằng AI (ESRGAN), có thể mất vài giây.`],
+        warnings,
       };
     }
 

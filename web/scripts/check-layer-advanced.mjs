@@ -76,7 +76,7 @@ try {
 
   // Select circle, advanced fields
   await page.locator(".layers-panel .layer-row").filter({ hasText: "Tròn" }).click();
-  await page.getByRole("tab", { name: "Lớp" }).click();
+  await page.getByRole("tab", { name: "Thuộc tính" }).click();
   await page.waitForTimeout(150);
   await page.locator('select[aria-label="Nhãn màu layer"]').selectOption("red");
   await page.getByRole("button", { name: /^Khoá alpha$/ }).click();

@@ -83,6 +83,12 @@ const LABELS: Record<string, string> = {
   set_text_path: "Chữ trên đường cong",
   import_svg: "Nhập SVG",
   merge_csv: "Trộn CSV",
+  generative_fill: "Generative Fill",
+  replace_background: "Thay nền",
+  spot_heal: "Vá khuyết điểm",
+  retouch_portrait: "Retouch chân dung",
+  list_recipes: "Liệt kê Batch Recipe",
+  run_recipe: "Chạy Batch Recipe",
 };
 
 function labelFor(name: string): string {

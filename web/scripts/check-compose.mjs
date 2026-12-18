@@ -67,12 +67,12 @@ try {
   });
   await page.getByRole("button", { name: /Thêm chữ/i }).click();
   await page.waitForTimeout(250);
-  await page.getByRole("tab", { name: "Lớp" }).click();
+  await page.getByRole("tab", { name: "Thuộc tính" }).click();
   await page.locator("#ov-text").fill("SHOP ABC");
   await page.getByRole("tab", { name: "Thêm" }).click();
   await page.getByRole("button", { name: /Thêm chữ/i }).click();
   await page.waitForTimeout(300);
-  await page.getByRole("tab", { name: "Lớp" }).click();
+  await page.getByRole("tab", { name: "Thuộc tính" }).click();
   await page.locator("#ov-text").fill("KHUYEN MAI 50%");
   await page.waitForTimeout(300);
 

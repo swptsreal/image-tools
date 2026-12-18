@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import EditorShell from '../components/EditorShell';
 import EditorCanvas from '../components/EditorCanvas';
 import Filmstrip from '../components/Filmstrip';
-import CompressTabs from '../components/CompressTabs';
+import ToolGroupTabs from '../components/ToolGroupTabs';
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
 import { encodeToTarget } from '../lib/encode';
 import { formatBytes, savedPercent } from '../api';
@@ -226,16 +226,13 @@ export default function TargetKbPanel() {
       }
       inspector={
         <>
-          <div className="inspector-head">
-            <div className="inspector-title">Nén theo KB</div>
-            <div className="inspector-sub">
-              Đặt dung lượng mong muốn. Ảnh được nén nhiều lần trên máy để tìm
-              chất lượng cao nhất còn nằm dưới mức đó.
-            </div>
-            <CompressTabs />
-          </div>
+          <ToolGroupTabs />
 
           <div className="inspector-body">
+            <p className="inspector-desc">
+              Đặt dung lượng mong muốn. Ảnh được nén nhiều lần trên máy để tìm
+              chất lượng cao nhất còn nằm dưới mức đó.
+            </p>
             <NumberField
               label="Dung lượng mục tiêu"
               value={target}

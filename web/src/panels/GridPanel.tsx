@@ -4,6 +4,7 @@ import { zip } from "fflate";
 import EditorShell from "../components/EditorShell";
 import EditorCanvas from "../components/EditorCanvas";
 import Filmstrip from "../components/Filmstrip";
+import ToolGroupTabs from "../components/ToolGroupTabs";
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
 import { formatBytes } from "../api";
 import { usePanelStatus } from "../status-context";
@@ -171,12 +172,10 @@ src={image.active?.url ?? null}
       }
       inspector={
         <>
-          <div className="inspector-head">
-            <div className="inspector-title">Tách lưới</div>
-            <div className="inspector-sub">Cắt ảnh thành ô đều nhau để đăng carousel.</div>
-          </div>
+          <ToolGroupTabs />
 
           <div className="inspector-body">
+            <p className="inspector-desc">Cắt ảnh thành ô đều nhau để đăng carousel.</p>
             <NumberField label="Số cột" value={cols} min={1} max={10} onChange={setCols} />
             <NumberField label="Số hàng" value={rows} min={1} max={10} onChange={setRows} />
             <div className="notice">

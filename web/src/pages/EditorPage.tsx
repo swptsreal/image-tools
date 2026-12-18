@@ -6,6 +6,7 @@ import {
   PRESETS,
   TOOLS,
   defaultParams,
+  toolTabGroupOf,
   type Control,
 } from '../tools';
 import { useAppState } from '../state';
@@ -16,9 +17,12 @@ import { runServerTool } from '../lib/run-tool';
 import EditorCanvas from '../components/EditorCanvas';
 import QuickToolbar from '../components/QuickToolbar';
 import LayerDock from '../components/LayerDock';
-import CompressTabs from '../components/CompressTabs';
+import InspectorTabs from '../components/InspectorTabs';
+import ToolGroupTabs from '../components/ToolGroupTabs';
 import IdPhotoQuick from '../panels/IdPhotoQuick';
+import ReplaceBgPanel from '../panels/ReplaceBgPanel';
 import ContextMenu from '../components/ContextMenu';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 const WORK_KEY = 'it_editor_work';
 
@@ -49,6 +53,25 @@ export default function EditorPage() {
     defaultParams(tool)
   );
   const [idTab, setIdTab] = useState<'ai' | 'quick'>('ai');
+  const [bgTab, setBgTab] = useState<'remove' | 'replace'>('remove');
+  const [replacePreviewUrl, setReplacePreviewUrl] = useState<string | null>(null);
+  const [activeSize, setActiveSize] = useState<{ w: number; h: number } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'clear' | 'download' | null>(null);
+
+  useEffect(() => {
+    const onBgTab = (event: Event) => {
+      const next = (event as CustomEvent<'remove' | 'replace'>).detail;
+      if (next === 'remove' || next === 'replace') setBgTab(next);
+    };
+    window.addEventListener('it:bg-tab', onBgTab);
+    return () => window.removeEventListener('it:bg-tab', onBgTab);
+  }, []);
+
+  useEffect(() => {
+    if (tool.id !== 'remove-bg' || bgTab !== 'replace') {
+      setReplacePreviewUrl(null);
+    }
+  }, [tool.id, bgTab]);
   const [filmMenu, setFilmMenu] = useState<{ x: number; y: number; key: string } | null>(
     null,
   );
@@ -58,7 +81,6 @@ export default function EditorPage() {
   const [progress, setProgress] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [compare, setCompare] = useState(false);
   const [zipping, setZipping] = useState(false);
   const [sheetBusy, setSheetBusy] = useState(false);
   const [lastJob, setLastJob] = useState<{ key: string; job: ApiJob } | null>(
@@ -93,7 +115,30 @@ export default function EditorPage() {
   const processingActive = Boolean(activeId) && busyKey === activeId;
   const canUndo = Boolean(active && active.cursor > 0);
   const canRedo = Boolean(active && active.cursor < active.history.length - 1);
-  const changed = Boolean(active && active.cursor > 0);
+
+  const upscaleCaps = (() => {
+    if (!activeSize) return { can2: true, can4: true };
+    const { w, h } = activeSize;
+    const pixels = w * h;
+    const withinDim = w <= 2000 && h <= 2000;
+    return {
+      can2: withinDim && pixels <= 2_250_000,
+      can4: withinDim && pixels <= 450_000,
+    };
+  })();
+  const upscaleBlocked =
+    tool.id === 'upscale' && Boolean(activeSize) && !upscaleCaps.can2;
+
+  useEffect(() => {
+    if (!active) setActiveSize(null);
+  }, [active]);
+
+  useEffect(() => {
+    if (tool.id !== 'upscale') return;
+    if (!upscaleCaps.can4 && upscaleCaps.can2 && String(params.factor ?? '2') === '4') {
+      setParams((prev) => ({ ...prev, factor: '2' }));
+    }
+  }, [tool.id, upscaleCaps.can2, upscaleCaps.can4, params.factor]);
 
   // Khôi phục công việc sau khi F5.
   useEffect(() => {
@@ -129,7 +174,6 @@ export default function EditorPage() {
       return;
     }
     setParams(defaultParams(tool));
-    setCompare(false);
     setDirty(false);
     setError(null);
     setBatchConfirm(null);
@@ -238,8 +282,9 @@ export default function EditorPage() {
       replaceLayer,
     });
 
-    if (!aliveRef.current) return;
+    if (!aliveRef.current) return null;
     setLastJob({ key: item.key, job });
+    return job;
   }
 
   async function applyActive(): Promise<boolean> {
@@ -251,10 +296,14 @@ export default function EditorPage() {
     setBatchConfirm(null);
 
     try {
-      await runOne(active, 0, 1);
+      const job = await runOne(active, 0, 1);
       if (token !== runToken.current) return false;
       setDirty(false);
-      notify('Đã xử lý ảnh.', 'success');
+      if (job && job.warnings.length > 0) {
+        notify(job.warnings[0]!, 'warn', 7000);
+      } else {
+        notify('Đã xử lý ảnh.', 'success');
+      }
       return true;
     } catch (err) {
       if (token !== runToken.current) return false;
@@ -410,6 +459,49 @@ export default function EditorPage() {
 
   function renderControl(control: Control) {
     if (control.kind === 'select') {
+      if (tool.id === 'upscale' && control.name === 'factor') {
+        const available = control.options.filter((opt) =>
+          opt.value === '4' ? upscaleCaps.can4 : upscaleCaps.can2,
+        );
+        if (available.length === 0) {
+          return (
+            <div className="notice warn" key={control.name}>
+              Ảnh hiện tại ({activeSize?.w}×{activeSize?.h}px) vượt giới hạn tăng độ nét AI — không còn mức phóng khả dụng.
+            </div>
+          );
+        }
+        const rawVal = String(params[control.name] ?? control.default);
+        const value = available.some((opt) => opt.value === rawVal)
+          ? rawVal
+          : available[0]!.value;
+        const factorNum = value === '4' ? 4 : 2;
+        const tip =
+          factorNum === 4
+            ? activeSize
+              ? `Chi tiết hơn, chậm hơn — phóng ${activeSize.w}×${activeSize.h} → ${activeSize.w * 4}×${activeSize.h * 4}px.`
+              : 'Chi tiết hơn, chậm hơn — phóng to 4× bằng AI (cho ảnh nhỏ ≤ 640×640).'
+            : activeSize
+              ? `Nhanh — phóng ${activeSize.w}×${activeSize.h} → ${activeSize.w * 2}×${activeSize.h * 2}px.`
+              : 'Nhanh — phóng to 2× bằng AI.';
+        return (
+          <div className="field" key={control.name}>
+            <label htmlFor={`c-${control.name}`}>{control.label}</label>
+            <select
+              id={`c-${control.name}`}
+              className="select"
+              value={value}
+              onChange={(e) => setParam(control.name, e.target.value)}
+            >
+              {available.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <span className="hint">{tip}</span>
+          </div>
+        );
+      }
       return (
         <div className="field" key={control.name}>
           <label htmlFor={`c-${control.name}`}>{control.label}</label>
@@ -555,11 +647,8 @@ export default function EditorPage() {
       <div className="editor-main">
         <QuickToolbar
           canEdit={Boolean(active) && !busy}
-          hasResult={changed}
-          compare={compare}
           onRotate={(dir) => void quickEdit(dir === 'left' ? 'rotL' : 'rotR')}
           onFlip={(axis) => void quickEdit(axis === 'h' ? 'flipH' : 'flipV')}
-          onToggleCompare={() => setCompare((value) => !value)}
         />
 
         {batchConfirm && (
@@ -593,18 +682,23 @@ export default function EditorPage() {
         )}
 
         <EditorCanvas
-          src={active?.url ?? null}
+          src={
+            tool.id === 'remove-bg' && bgTab === 'replace' && replacePreviewUrl
+              ? replacePreviewUrl
+              : (active?.url ?? null)
+          }
+          showDocumentOverlay={!(tool.id === 'remove-bg' && bgTab === 'replace' && replacePreviewUrl)}
           alt={active?.file.name ?? ''}
-          overlaySrc={compare && changed && active ? active.originalUrl : null}
           processing={processingActive}
           onDropFiles={onPick}
           onPick={pick}
+          onImageSize={setActiveSize}
         />
 
         <div className="filmstrip">
           <div className="film-head">
             <span>
-              {pending.length} ảnh{changed ? ' · đã chỉnh' : ''}
+              {pending.length} ảnh
             </span>
             <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               {tool.id === 'id-photo' && active && (
@@ -640,21 +734,29 @@ export default function EditorPage() {
               {pending.length > 0 && (
                 <button
                   type="button"
-                  className="btn btn-sm btn-ghost"
-                  onClick={clearPending}
+                  className="zoom-btn film-icon-danger"
+                  onClick={() => setConfirmAction('clear')}
                   disabled={busy}
+                  title="Bỏ tất cả"
+                  aria-label="Bỏ tất cả"
                 >
-                  Bỏ tất cả
+                  <Trash2 size={14} aria-hidden="true" />
                 </button>
               )}
               {pending.length > 1 && (
                 <button
                   type="button"
-                  className="btn btn-sm"
-                  onClick={downloadZip}
+                  className="zoom-btn"
+                  onClick={() => setConfirmAction('download')}
                   disabled={zipping}
+                  title={zipping ? 'Đang nén…' : 'Tải tất cả (.zip)'}
+                  aria-label="Tải tất cả (.zip)"
                 >
-                  {zipping ? 'Đang nén…' : 'Tải tất cả (.zip)'}
+                  {zipping ? (
+                    <span className="spin" aria-hidden="true" />
+                  ) : (
+                    <Download size={14} aria-hidden="true" />
+                  )}
                 </button>
               )}
             </span>
@@ -770,16 +872,30 @@ export default function EditorPage() {
         >
           <X size={17} aria-hidden="true" />
         </button>
-        <div className="inspector-head">
-          <div className="inspector-title">
-            {tool.title}
-            {tool.badge && <span className="badge">{tool.badge}</span>}
-          </div>
-          <div className="inspector-sub">{tool.blurb}</div>
-          {tool.id === 'compress' && <CompressTabs />}
-        </div>
+        {toolTabGroupOf(tool.id) ? (
+          <ToolGroupTabs />
+        ) : tool.id === 'remove-bg' ? (
+          <InspectorTabs
+            tabs={[
+              { id: 'remove', label: 'Xoá nền', badge: 'AI' },
+              { id: 'replace', label: 'Thay nền' },
+            ]}
+            activeId={bgTab}
+            onSelect={(id) => setBgTab(id as 'remove' | 'replace')}
+            ariaLabel="Xoá nền hoặc thay nền"
+          />
+        ) : (
+          <InspectorTabs
+            tabs={[{ id: tool.id, label: tool.title, badge: tool.badge }]}
+            activeId={tool.id}
+            ariaLabel={tool.title}
+          />
+        )}
 
         <div className="inspector-body">
+          {!(tool.id === 'remove-bg' && bgTab === 'replace') && (
+            <p className="inspector-desc">{tool.blurb}</p>
+          )}
           {tool.id === 'id-photo' && (
             <div
               className="seg-tabs"
@@ -809,6 +925,12 @@ export default function EditorPage() {
 
           {tool.id === 'id-photo' && idTab === 'quick' ? (
             <IdPhotoQuick />
+          ) : tool.id === 'remove-bg' && bgTab === 'replace' ? (
+            <ReplaceBgPanel
+              onPreviewUrl={setReplacePreviewUrl}
+              onRunRemoveBg={() => void applyActive()}
+              removingBg={busy}
+            />
           ) : (
             <>
               {tool.controls.map(renderControl)}
@@ -856,13 +978,16 @@ export default function EditorPage() {
           )}
         </div>
 
-        {!(tool.id === 'id-photo' && idTab === 'quick') && (
+        {!(
+          (tool.id === 'id-photo' && idTab === 'quick') ||
+          (tool.id === 'remove-bg' && bgTab === 'replace')
+        ) && (
           <div className="inspector-actions">
             <button
               type="button"
               className="btn btn-primary btn-block"
               onClick={() => void applyActive()}
-              disabled={busy || !active || exhausted}
+              disabled={busy || !active || exhausted || upscaleBlocked}
             >
               {busy && !busyAll ? (
                 <>
@@ -874,7 +999,9 @@ export default function EditorPage() {
               )}
             </button>
 
-            {pending.length > 1 && (
+            {pending.length > 1 &&
+              tool.id !== 'upscale' &&
+              tool.id !== 'remove-bg' && (
               <button
                 type="button"
                 className="btn btn-block"
@@ -900,6 +1027,31 @@ export default function EditorPage() {
         />
         <LayerDock />
       </aside>
+
+      <ConfirmDialog
+        open={confirmAction === 'clear'}
+        title="Bỏ tất cả ảnh?"
+        message={`Xoá toàn bộ ${pending.length} ảnh khỏi khay làm việc. Thao tác này không thể hoàn tác.`}
+        confirmLabel="Bỏ tất cả"
+        danger
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => {
+          setConfirmAction(null);
+          clearPending();
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmAction === 'download'}
+        title="Tải tất cả ảnh (.zip)?"
+        message={`Nén và tải xuống toàn bộ ${pending.length} ảnh đang có trong khay thành một file .zip.`}
+        confirmLabel="Tải xuống"
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => {
+          setConfirmAction(null);
+          void downloadZip();
+        }}
+      />
 
       {filmMenu && (
         <ContextMenu

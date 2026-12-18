@@ -44,7 +44,7 @@ async function measure() {
 const base = await measure();
 console.log("gốc:", JSON.stringify(base));
 
-const tools = ["Ảnh thẻ", "Ảnh sản phẩm", "Xoá vật thể", "Nén ảnh"];
+const tools = ["Transform", "Chân dung", "Tiện ích", "Xoá vật thể", "Nén ảnh"];
 const failures = [];
 
 for (const name of tools) {

@@ -53,7 +53,7 @@ log(
 );
 
 // Sửa lại mã QR trực tiếp từ inspector.
-await page.getByRole("tab", { name: "Lớp" }).click();
+await page.getByRole("tab", { name: "Thuộc tính" }).click();
 await page.getByRole("button", { name: "Sửa mã QR" }).click();
 await page.waitForSelector(".qr-modal");
 const prevVal = await page.locator("#qr-text").inputValue();
@@ -74,7 +74,7 @@ await page.waitForSelector(".canvas-shell");
 await page.waitForTimeout(1800);
 const rowsAfterF5 = await page.locator(".layers-panel .layer-row").count();
 await page.locator(".layers-panel .layer-row").first().click();
-await page.getByRole("tab", { name: "Lớp" }).click();
+await page.getByRole("tab", { name: "Thuộc tính" }).click();
 await page.waitForTimeout(300);
 const hasEditBtn = (await page.getByRole("button", { name: "Sửa mã QR" }).count()) === 1;
 log(

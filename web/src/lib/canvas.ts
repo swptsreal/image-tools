@@ -9,8 +9,13 @@ export function makeCanvas(width: number, height: number): HTMLCanvasElement {
   return canvas;
 }
 
-export function ctx2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
-  const ctx = canvas.getContext("2d");
+export function ctx2d(
+  canvas: HTMLCanvasElement,
+  willReadFrequently = false,
+): CanvasRenderingContext2D {
+  const ctx = willReadFrequently
+    ? canvas.getContext("2d", { willReadFrequently: true })
+    : canvas.getContext("2d");
   if (!ctx) throw new Error("Trình duyệt không hỗ trợ canvas.");
   return ctx;
 }

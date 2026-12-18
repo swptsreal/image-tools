@@ -3,6 +3,7 @@ import { Download } from "lucide-react";
 import EditorShell from "../components/EditorShell";
 import EditorCanvas from "../components/EditorCanvas";
 import Filmstrip from "../components/Filmstrip";
+import ToolGroupTabs from "../components/ToolGroupTabs";
 import { formatBytes } from "../api";
 import { usePanelStatus } from "../status-context";
 import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
@@ -103,14 +104,12 @@ export default function PdfPanel() {
       }
       inspector={
         <>
-          <div className="inspector-head">
-            <div className="inspector-title">Ghép ảnh thành PDF</div>
-            <div className="inspector-sub">
-              Mỗi ảnh là một trang A4, theo đúng thứ tự trong filmstrip.
-            </div>
-          </div>
+          <ToolGroupTabs />
 
           <div className="inspector-body">
+            <p className="inspector-desc">
+              Mỗi ảnh là một trang A4, theo đúng thứ tự trong filmstrip.
+            </p>
             <div className="notice">
               Chạy hoàn toàn trong trình duyệt — không gửi ảnh lên máy chủ, không tốn lượt.
               PDF chỉ được tải khi bạn bấm nút.

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import EditorShell from '../components/EditorShell';
 import EditorCanvas from '../components/EditorCanvas';
 import Filmstrip from '../components/Filmstrip';
+import ToolGroupTabs from '../components/ToolGroupTabs';
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from '../lib/canvas';
 import { usePreview } from '../preview-context';
 import { usePanelStatus } from '../status-context';
@@ -338,14 +339,12 @@ export default function CanvasPanel() {
       }
       inspector={
         <>
-          <div className="inspector-head">
-            <div className="inspector-title">Nền &amp; khung</div>
-            <div className="inspector-sub">
-              Thêm nền, lề và đổi tỉ lệ khung — hợp ảnh sản phẩm, ảnh social.
-            </div>
-          </div>
+          <ToolGroupTabs />
 
           <div className="inspector-body">
+            <p className="inspector-desc">
+              Thêm nền, lề và đổi tỉ lệ khung — hợp ảnh sản phẩm, ảnh social.
+            </p>
             <div className="field">
               <label>Tỉ lệ khung</label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

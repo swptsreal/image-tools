@@ -9,7 +9,7 @@ import { backgroundFile, flattenDocument } from "../lib/render-layers";
 import { usePreview } from "../preview-context";
 import { useShortcuts } from "../shortcuts-context";
 import { useToolMode } from "../tool-mode-context";
-import { GROUP_LABELS, GROUP_ORDER, QUICK_TOOL_IDS, TOOLS, toolsByGroup } from "../tools";
+import { GROUP_LABELS, GROUP_ORDER, QUICK_TOOL_IDS, TOOLS, hubToolIdOf, toolsByGroup } from "../tools";
 import { ToolIcon } from "../icons";
 import DownloadButton from "./DownloadButton";
 import ShortcutHelp from "./ShortcutHelp";
@@ -29,6 +29,7 @@ const PAGE_TITLES: Record<string, string> = {
 export default function Layout() {
   const { state } = useAppState();
   const { toolId, openTool } = useEditor();
+  const activeHubId = hubToolIdOf(toolId);
   const { pending, active, undoPending, redoPending, setActiveKey } = useFiles();
   const { previewFile } = usePreview();
   const { setMode } = useToolMode();
@@ -115,6 +116,16 @@ export default function Layout() {
         handler: () => {
           if (toolId === "edit") setMode("brush");
         },
+      },
+      {
+        keys: "c",
+        label: "Clone Stamp",
+        handler: () => openTool("clone"),
+      },
+      {
+        keys: "j",
+        label: "Spot Healing (Vá mụn)",
+        handler: () => openTool("retouch"),
       },
       {
         keys: "s",
@@ -261,30 +272,38 @@ export default function Layout() {
         const hasVisibleOverlay = item.layers.some(
           (layer) => !isBackground(layer) && !layer.hidden,
         );
-        if (hasVisibleOverlay) return flattenDocument(item);
+        if (hasVisibleOverlay || background.hidden) return flattenDocument(item);
         if (background.maskUrl) return backgroundFile(item);
         return item.file;
       }
-      void exportFile(active!)
-        .then((file) => {
-          if (exportTokenRef.current === token) setExportActive(file);
+      const activeDoc = active!;
+      void exportFile(activeDoc)
+        .then(async (activeFile) => {
+          if (exportTokenRef.current !== token) return;
+          setExportActive(activeFile);
+          if (pending.length <= 1) {
+            setExportAll([{ blob: activeFile, name: activeFile.name }]);
+            return;
+          }
+          const items = await Promise.all(
+            pending.map(async (item) => {
+              if (item.key === activeDoc.key) {
+                return { blob: activeFile, name: activeFile.name };
+              }
+              try {
+                const file = await exportFile(item);
+                return { blob: file, name: file.name };
+              } catch {
+                return { blob: item.file, name: item.file.name };
+              }
+            }),
+          );
+          if (exportTokenRef.current === token) setExportAll(items);
         })
         .catch(() => {
           if (exportTokenRef.current === token) setExportActive(null);
         });
-      void Promise.all(
-        pending.map(async (item) => {
-          try {
-            const file = await exportFile(item);
-            return { blob: file, name: file.name };
-          } catch {
-            return { blob: item.file, name: item.file.name };
-          }
-        }),
-      ).then((items) => {
-        if (exportTokenRef.current === token) setExportAll(items);
-      });
-    }, 240);
+    }, 550);
   }, [active, pending]);
 
   useEffect(
@@ -328,8 +347,8 @@ export default function Layout() {
                   onClick={() => openTool(tool.id)}
                   title={`${GROUP_LABELS[group]} · ${tool.title}`}
                   aria-label={tool.title}
-                  aria-pressed={isEditor && toolId === tool.id}
-                  className={`rail-btn${isEditor && toolId === tool.id ? " active" : ""}`}
+                  aria-pressed={isEditor && activeHubId === tool.id}
+                  className={`rail-btn${isEditor && activeHubId === tool.id ? " active" : ""}`}
                 >
                   <ToolIcon id={tool.id} size={18} />
                 </button>

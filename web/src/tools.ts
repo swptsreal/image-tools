@@ -56,7 +56,11 @@ export type ClientPageId =
   | "redact"
   | "canvas"
   | "crop"
-  | "compose";
+  | "compose"
+  | "clone"
+  | "retouch"
+  | "portrait"
+  | "batch";
 
 export interface ToolDef {
   id: string;
@@ -180,9 +184,9 @@ export const TOOLS: ToolDef[] = [
   {
     id: "resize",
     path: "/resize-image",
-    title: "Thay đổi kích thước",
-    short: "Resize",
-    blurb: "Nhập chiều rộng hoặc chiều cao. Để trống một ô để giữ đúng tỷ lệ.",
+    title: "Transform",
+    short: "Transform",
+    blurb: "Đổi kích thước, tạo ảnh thẻ 3×4/4×6 và ảnh sản phẩm chuẩn sàn thương mại điện tử.",
     accept: "image/*",
     group: "basic",
     controls: [
@@ -282,12 +286,12 @@ export const TOOLS: ToolDef[] = [
         label: "Mức phóng",
         default: "2",
         options: [
-          { value: "2", label: "2× (nhanh)" },
-          { value: "4", label: "4× (chi tiết hơn, chậm hơn)" },
+          { value: "2", label: "2×" },
+          { value: "4", label: "4×" },
         ],
       },
     ],
-    note: "Cần JPG hoặc PNG để đọc được kích thước gốc. Ảnh lớn có thể mất 10–20 giây.",
+    note: "Hỗ trợ ảnh JPG, PNG, WebP, tối đa 2000x2000 sau khi phóng.",
   },
   {
     id: "id-photo",
@@ -297,6 +301,7 @@ export const TOOLS: ToolDef[] = [
     blurb: "Tách nền, thay nền màu và cắt đúng khổ ảnh thẻ, kèm khổ in 10×15 cm.",
     accept: "image/*",
     group: "special",
+    hidden: true,
     badge: "AI",
     controls: [
       {
@@ -336,6 +341,7 @@ export const TOOLS: ToolDef[] = [
     blurb: "Tách nền, đưa về nền trắng và vuông 1:1 theo chuẩn sàn thương mại điện tử.",
     accept: "image/*",
     group: "special",
+    hidden: true,
     badge: "AI",
     controls: [
       {
@@ -372,7 +378,8 @@ export const TOOLS: ToolDef[] = [
     short: "Ảnh → PDF",
     blurb: "Ghép nhiều ảnh thành một file PDF A4, mỗi ảnh một trang.",
     accept: "image/*",
-    group: "docs",
+    group: "utils",
+    hidden: true,
     clientPage: "pdf",
     controls: [],
     note: "Chạy hoàn toàn trong trình duyệt — không dùng lượt xử lý nào.",
@@ -384,7 +391,8 @@ export const TOOLS: ToolDef[] = [
     short: "Mờ khuôn mặt",
     blurb: "Tự phát hiện và làm mờ khuôn mặt trước khi chia sẻ ảnh. Chạy trên máy bạn.",
     accept: "image/*",
-    group: "special",
+    group: "ai",
+    hidden: true,
     clientPage: "face-blur",
     controls: [],
     note: "Dùng MediaPipe chạy trong trình duyệt — ảnh không rời máy, không tốn lượt.",
@@ -408,7 +416,8 @@ export const TOOLS: ToolDef[] = [
     short: "Nền",
     blurb: "Thêm nền, lề, đổi tỉ lệ khung cho ảnh sản phẩm hoặc ảnh social.",
     accept: "image/*",
-    group: "special",
+    group: "utils",
+    hidden: true,
     clientPage: "canvas",
     controls: [],
     note: "Chạy trên máy — 0 lượt, ảnh không rời trình duyệt.",
@@ -420,7 +429,8 @@ export const TOOLS: ToolDef[] = [
     short: "Trích chữ",
     blurb: "Đọc chữ trong ảnh chụp hoá đơn, giấy tờ, ảnh màn hình. Hỗ trợ tiếng Việt.",
     accept: "image/*",
-    group: "docs",
+    group: "utils",
+    hidden: true,
     clientPage: "ocr",
     controls: [],
     note: "Tesseract.js chạy trong trình duyệt — lần đầu tải ~10MB dữ liệu ngôn ngữ.",
@@ -433,6 +443,7 @@ export const TOOLS: ToolDef[] = [
     blurb: "Tạo favicon .ico nhiều kích thước hoặc ảnh .bmp từ ảnh bất kỳ.",
     accept: "image/*",
     group: "utils",
+    hidden: true,
     clientPage: "icon",
     controls: [],
     note: "Cloudflare Images không xuất được ICO/BMP nên phần này làm ở trình duyệt.",
@@ -445,6 +456,7 @@ export const TOOLS: ToolDef[] = [
     blurb: "Cắt ảnh thành lưới ô đều nhau để đăng carousel Instagram.",
     accept: "image/*",
     group: "utils",
+    hidden: true,
     clientPage: "grid",
     controls: [],
     note: "Tải về file ZIP gồm các ô đã cắt.",
@@ -457,9 +469,22 @@ export const TOOLS: ToolDef[] = [
     blurb: "Xếp nhiều ảnh thành một bức theo lưới, có khoảng cách và nền tuỳ chọn.",
     accept: "image/*",
     group: "utils",
+    hidden: true,
     clientPage: "collage",
     controls: [],
     note: "Chạy ở trình duyệt — không tốn lượt.",
+  },
+  {
+    id: "utilities",
+    path: "/utilities",
+    title: "Tiện ích",
+    short: "Tiện ích",
+    blurb: "Ghép ảnh thành PDF, trích chữ OCR, xuất ICO/BMP, tách lưới, ghép ảnh và nền & khung.",
+    accept: "image/*",
+    group: "utils",
+    clientPage: "pdf",
+    controls: [],
+    note: "Chạy hoàn toàn trong trình duyệt — 0 lượt xử lý.",
   },
   {
     id: "inpaint",
@@ -474,6 +499,55 @@ export const TOOLS: ToolDef[] = [
     controls: [],
     note: "Thử nghiệm: model MI-GAN chạy trong trình duyệt, cần tải ~27MB lần đầu.",
   },
+  {
+    id: "clone",
+    path: "/clone",
+    title: "Clone Stamp",
+    short: "Clone",
+    blurb: "Nhân bản vùng ảnh bằng Alt + Click lấy mẫu — lưu vào layer Retouch riêng, không phá ảnh gốc.",
+    accept: "image/*",
+    group: "basic",
+    clientPage: "clone",
+    controls: [],
+    note: "Chạy 100% tại trình duyệt (0đ). Mọi nét vẽ lưu vào layer Retouch riêng.",
+  },
+  {
+    id: "retouch",
+    path: "/retouch",
+    title: "Vá mụn (Spot Healing)",
+    short: "Vá mụn",
+    blurb: "Spot Healing chấm/kéo xoá mụn, vết bẩn, dây điện — tự hoà màu biên, không phá ảnh gốc.",
+    accept: "image/*",
+    group: "ai",
+    hidden: true,
+    clientPage: "retouch",
+    controls: [],
+    note: "Chạy 100% tại trình duyệt (0đ). Mọi nét vẽ lưu vào layer Retouch riêng.",
+  },
+  {
+    id: "portrait",
+    path: "/portrait-retouch",
+    title: "Chân dung",
+    short: "Chân dung",
+    blurb: "Retouch chân dung, Vá mụn (Spot Healing) và làm mờ khuôn mặt — chạy 100% tại trình duyệt.",
+    accept: "image/*",
+    group: "ai",
+    clientPage: "portrait",
+    controls: [],
+    note: "Chạy 100% tại trình duyệt (0đ) bằng MediaPipe Face Landmarker + fallback BlazeFace.",
+  },
+  {
+    id: "batch",
+    path: "/batch-recipe",
+    title: "Batch Recipe",
+    short: "Hàng loạt",
+    blurb: "Chạy chuỗi thao tác hàng loạt (resize, chỉnh màu, watermark, nén KB, xoá nền) và tải ZIP.",
+    accept: "image/*",
+    group: "utils",
+    clientPage: "batch",
+    controls: [],
+    note: "Các bước client miễn phí 0đ; bước AI Cloudflare sẽ báo rõ số lượt trước khi chạy.",
+  },
 ];
 
 export const PRESETS: { label: string; width: number; height: number }[] = [
@@ -485,6 +559,68 @@ export const PRESETS: { label: string; width: number; height: number }[] = [
   { label: "YouTube Thumbnail", width: 1280, height: 720 },
 ];
 
+export interface ToolTabGroup {
+  /** ID công cụ đại diện trên rail / quick toolbar. */
+  hubId: string;
+  ariaLabel: string;
+  tabs: { id: string; label: string }[];
+  grid?: boolean;
+}
+
+export const TOOL_TAB_GROUPS: ToolTabGroup[] = [
+  {
+    hubId: "compress",
+    ariaLabel: "Cách nén ảnh",
+    tabs: [
+      { id: "compress", label: "Nén ảnh" },
+      { id: "target-kb", label: "Nén theo KB" },
+    ],
+  },
+  {
+    hubId: "resize",
+    ariaLabel: "Công cụ Transform",
+    tabs: [
+      { id: "resize", label: "Resize" },
+      { id: "id-photo", label: "Ảnh thẻ" },
+      { id: "product-photo", label: "Ảnh sản phẩm" },
+    ],
+  },
+  {
+    hubId: "portrait",
+    ariaLabel: "Công cụ Chân dung",
+    tabs: [
+      { id: "portrait", label: "Retouch" },
+      { id: "retouch", label: "Vá mụn" },
+      { id: "face-blur", label: "Mờ mặt" },
+    ],
+  },
+  {
+    hubId: "utilities",
+    ariaLabel: "Công cụ Tiện ích",
+    grid: true,
+    tabs: [
+      { id: "image-to-pdf", label: "Ảnh → PDF" },
+      { id: "ocr", label: "Trích chữ" },
+      { id: "icon-export", label: "ICO / BMP" },
+      { id: "grid-split", label: "Tách lưới" },
+      { id: "collage", label: "Ghép ảnh" },
+      { id: "canvas", label: "Nền & khung" },
+    ],
+  },
+];
+
+export function toolTabGroupOf(toolId: string): ToolTabGroup | null {
+  return (
+    TOOL_TAB_GROUPS.find(
+      (g) => g.hubId === toolId || g.tabs.some((t) => t.id === toolId),
+    ) ?? null
+  );
+}
+
+export function hubToolIdOf(toolId: string): string {
+  return toolTabGroupOf(toolId)?.hubId ?? toolId;
+}
+
 export function toolByPath(path: string): ToolDef | undefined {
   const alias: Record<string, string> = {
     "/watermark": "edit",
@@ -492,6 +628,7 @@ export function toolByPath(path: string): ToolDef | undefined {
     "/compose": "edit",
     "/rotate-image": "edit",
     "/pipeline": "id-photo",
+    "/transform": "resize",
   };
   const id = alias[path] ?? path;
   return TOOLS.find((t) => t.id === id || t.path === path);

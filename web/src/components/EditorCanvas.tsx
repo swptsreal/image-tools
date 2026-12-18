@@ -4,7 +4,7 @@ import { Maximize2, Minus, Plus } from "lucide-react";
 import { getCachedImage, loadImage } from "../lib/image-cache";
 import { useShortcuts } from "../shortcuts-context";
 import { useFiles } from "../files";
-import type { GuideLine } from "../lib/layers";
+import { isBackground, type GuideLine } from "../lib/layers";
 import DocumentOverlay from "./DocumentOverlay";
 
 const RULER = 18;
@@ -79,6 +79,9 @@ export default function EditorCanvas({
   } | null>(null);
   const lastTapRef = useRef<{ t: number; x: number; y: number } | null>(null);
   const { active } = useFiles();
+  const bgHidden = Boolean(
+    active && src === active.url && active.layers.find(isBackground)?.hidden,
+  );
 
   const [scale, setScale] = useState(1);
   const [pos, setPos] = useState({ x: 0, y: 0 });
@@ -141,17 +144,19 @@ export default function EditorCanvas({
       if (!ctx) return;
       ctx.globalCompositeOperation = "source-over";
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(image, 0, 0);
+      if (!bgHidden) {
+        ctx.drawImage(image, 0, 0);
 
-      if (maskSrc) {
-        try {
-          const mask = await loadImage(maskSrc);
-          if (cancelled) return;
-          ctx.globalCompositeOperation = "destination-in";
-          ctx.drawImage(mask, 0, 0, canvas.width, canvas.height);
-          ctx.globalCompositeOperation = "source-over";
-        } catch {
-          /* mask lỗi thì giữ ảnh gốc */
+        if (maskSrc) {
+          try {
+            const mask = await loadImage(maskSrc);
+            if (cancelled) return;
+            ctx.globalCompositeOperation = "destination-in";
+            ctx.drawImage(mask, 0, 0, canvas.width, canvas.height);
+            ctx.globalCompositeOperation = "source-over";
+          } catch {
+            /* mask lỗi thì giữ ảnh gốc */
+          }
         }
       }
 
@@ -176,7 +181,7 @@ export default function EditorCanvas({
     return () => {
       cancelled = true;
     };
-  }, [src, maskSrc, fitWith]);
+  }, [src, maskSrc, bgHidden, fitWith]);
 
   // Lớp so sánh (ảnh gốc chồng lên kết quả).
   useEffect(() => {

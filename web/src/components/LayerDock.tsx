@@ -58,9 +58,120 @@ const LAYER_COLOR_TAGS: { value: LayerColorTag; label: string }[] = [
   { value: "gray", label: "Xám" },
 ];
 
+function supportsOpacityBlend(layer: Layer | null): layer is OverlayLayer {
+  return Boolean(layer && !isBackground(layer) && layer.type !== "adjust");
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    target.isContentEditable
+  );
+}
+
+function OpacitySlider({
+  value,
+  ariaLabel,
+  onCommit,
+}: {
+  value: number;
+  ariaLabel: string;
+  onCommit: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const draggingRef = useRef(false);
+  const rafRef = useRef<number | null>(null);
+  const pendingRef = useRef<number | null>(null);
+  const commitRef = useRef(onCommit);
+  commitRef.current = onCommit;
+
+  useEffect(() => {
+    if (!draggingRef.current) setDraft(value);
+  }, [value]);
+
+  useEffect(
+    () => () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    },
+    [],
+  );
+
+  function flush() {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    const val = pendingRef.current;
+    pendingRef.current = null;
+    if (val !== null) commitRef.current(val);
+  }
+
+  function schedule(next: number) {
+    if (!draggingRef.current) {
+      pendingRef.current = null;
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      commitRef.current(next);
+      return;
+    }
+    pendingRef.current = next;
+    if (rafRef.current !== null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      const val = pendingRef.current;
+      pendingRef.current = null;
+      if (val !== null) commitRef.current(val);
+    });
+  }
+
+  return (
+    <div className="layer-opacity">
+      <span>Mờ</span>
+      <input
+        type="range"
+        min={0}
+        max={1}
+        step={0.01}
+        value={draft}
+        onPointerDown={() => {
+          draggingRef.current = true;
+        }}
+        onPointerUp={() => {
+          draggingRef.current = false;
+          flush();
+        }}
+        onPointerCancel={() => {
+          draggingRef.current = false;
+          flush();
+        }}
+        onChange={(e) => {
+          const next = Number(e.target.value);
+          setDraft(next);
+          schedule(next);
+        }}
+        aria-label={ariaLabel}
+      />
+      <span>{Math.round(draft * 100)}%</span>
+    </div>
+  );
+}
+
 export default function LayerDock() {
-  const { active, setLayers, setGroups, setActiveLayerId, setMask, replacePending } =
-    useFiles();
+  const {
+    active,
+    setLayers,
+    setGroups,
+    setActiveLayerId,
+    setMask,
+    setBackgroundHidden,
+    replacePending,
+  } = useFiles();
   const { toolId } = useEditor();
 
   const layers = active?.layers ?? [];
@@ -111,6 +222,69 @@ export default function LayerDock() {
 
   const selected = layers.find((layer) => layer.id === selectedId) ?? null;
   const selectedGroup = groups.find((group) => group.id === selectedId) ?? null;
+
+  // Hỗ trợ nhấn Delete / Backspace để xoá lớp hoặc nhóm đang chọn trong LayerDock.
+  useEffect(() => {
+    const onDeleteKey = (event: KeyboardEvent) => {
+      if (event.key !== "Delete" && event.key !== "Backspace") return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (renaming !== null || isEditableTarget(event.target)) return;
+      if (!active) return;
+
+      // Trong Edit, ComposePanel đã xử lý Delete cho vùng chọn và 1 lớp đơn.
+      if (editMode && !selectedGroup && selectedIds.length <= 1) return;
+
+      if (selectedGroup && !selectedGroup.locked) {
+        event.preventDefault();
+        setLayers(
+          active.key,
+          layers.filter(
+            (layer): layer is OverlayLayer =>
+              !isBackground(layer) && layer.groupId !== selectedGroup.id,
+          ),
+        );
+        setGroups(
+          active.key,
+          groups.filter((group) => group.id !== selectedGroup.id),
+        );
+        setActiveLayerId(active.key, null);
+        return;
+      }
+
+      const candidateIds =
+        selectedIds.length > 0 ? selectedIds : selected ? [selected.id] : [];
+      const deletable = candidateIds.filter((id) => {
+        const layer = layers.find((item) => item.id === id);
+        return Boolean(layer && !isBackground(layer) && !layer.locked);
+      });
+      if (deletable.length === 0) return;
+
+      event.preventDefault();
+      setLayers(
+        active.key,
+        layers.filter(
+          (layer): layer is OverlayLayer =>
+            !isBackground(layer) && !deletable.includes(layer.id),
+        ),
+      );
+      setSelectedIds([]);
+      setActiveLayerId(active.key, null);
+    };
+    window.addEventListener("keydown", onDeleteKey);
+    return () => window.removeEventListener("keydown", onDeleteKey);
+  }, [
+    active,
+    editMode,
+    groups,
+    layers,
+    renaming,
+    selected,
+    selectedGroup,
+    selectedIds,
+    setActiveLayerId,
+    setGroups,
+    setLayers,
+  ]);
 
   if (!active) return null;
 
@@ -164,6 +338,15 @@ export default function LayerDock() {
     setMenu({ x: event.clientX, y: event.clientY, groupId: group.id });
   }
 
+  function notifyOpenProps(id: string) {
+    if (!editMode) return;
+    const target = layers.find((layer) => layer.id === id);
+    if (!target || isBackground(target) || target.type === "adjust") return;
+    window.dispatchEvent(
+      new CustomEvent("it:compose-action", { detail: "open-properties" }),
+    );
+  }
+
   function selectRow(event: ReactMouseEvent, id: string) {
     const multi = event.metaKey || event.ctrlKey;
     const range = event.shiftKey;
@@ -178,6 +361,7 @@ export default function LayerDock() {
         const ids = ordered.slice(Math.min(from, to), Math.max(from, to) + 1);
         setSelectedIds(ids);
         setActiveLayerId(active!.key, id);
+        notifyOpenProps(id);
         return;
       }
     }
@@ -191,12 +375,14 @@ export default function LayerDock() {
           return next;
         }
         setActiveLayerId(active!.key, id);
+        notifyOpenProps(id);
         return [...prev, id];
       });
       return;
     }
     setSelectedIds([id]);
     setActiveLayerId(active!.key, id);
+    notifyOpenProps(id);
   }
 
   function bulkDuplicate(ids: string[]) {
@@ -811,32 +997,17 @@ export default function LayerDock() {
         {ungrouped.map((layer) => renderRow(layer, false))}
       </div>
 
-      {selected && !isBackground(selected) && (
-        <>
-          <div className="layer-opacity">
-            <span>Độ mờ</span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.01}
-              value={Number((selected as OverlayLayer).opacity ?? 1)}
-              onChange={(e) =>
-                updateOverlay(selected.id, { opacity: Number(e.target.value) })
-              }
-              aria-label="Độ mờ lớp"
-            />
-            <span>{Math.round(Number((selected as OverlayLayer).opacity ?? 1) * 100)}%</span>
-          </div>
+      {supportsOpacityBlend(selected) && (
+        <div className="layer-mix-row">
           <div className="layer-blend">
-            <span>Hoà trộn</span>
             <select
               className="select"
-              value={String((selected as OverlayLayer).blendMode ?? "normal")}
+              value={String(selected.blendMode ?? "normal")}
               onChange={(e) =>
                 updateOverlay(selected.id, { blendMode: e.target.value })
               }
               aria-label="Chế độ hoà trộn"
+              title="Hoà trộn"
             >
               {BLEND_MODES.map((mode) => (
                 <option key={mode.value} value={mode.value}>
@@ -845,28 +1016,17 @@ export default function LayerDock() {
               ))}
             </select>
           </div>
-        </>
+          <OpacitySlider
+            value={Number(selected.opacity ?? 1)}
+            ariaLabel="Độ mờ lớp"
+            onCommit={(opacity) => updateOverlay(selected.id, { opacity })}
+          />
+        </div>
       )}
 
       {selectedGroup && (
-        <>
-          <div className="layer-opacity">
-            <span>Độ mờ</span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.01}
-              value={selectedGroup.opacity ?? 1}
-              onChange={(e) =>
-                updateGroup(selectedGroup.id, { opacity: Number(e.target.value) })
-              }
-              aria-label="Độ mờ nhóm"
-            />
-            <span>{Math.round((selectedGroup.opacity ?? 1) * 100)}%</span>
-          </div>
+        <div className="layer-mix-row">
           <div className="layer-blend">
-            <span>Hoà trộn</span>
             <select
               className="select"
               value={selectedGroup.blendMode ?? "normal"}
@@ -874,6 +1034,7 @@ export default function LayerDock() {
                 updateGroup(selectedGroup.id, { blendMode: e.target.value })
               }
               aria-label="Chế độ hoà trộn nhóm"
+              title="Hoà trộn nhóm"
             >
               {BLEND_MODES.map((mode) => (
                 <option key={mode.value} value={mode.value}>
@@ -882,7 +1043,12 @@ export default function LayerDock() {
               ))}
             </select>
           </div>
-        </>
+          <OpacitySlider
+            value={selectedGroup.opacity ?? 1}
+            ariaLabel="Độ mờ nhóm"
+            onCommit={(opacity) => updateGroup(selectedGroup.id, { opacity })}
+          />
+        </div>
       )}
 
       <div className="layers-actions">
@@ -1143,32 +1309,33 @@ export default function LayerDock() {
                       onSelect: () =>
                         updateOverlay(menuLayer.id, { locked: !menuLayer.locked }),
                     },
-                    { kind: "separator" },
-                    {
-                      id: "opacity-sub",
-                      label: "Độ mờ",
-                      children: [1, 0.75, 0.5, 0.25].map((val) => ({
-                        id: `opacity-${Math.round(val * 100)}`,
-                        label: `Độ mờ ${Math.round(val * 100)}%`,
-                        active:
-                          Math.abs(
-                            Number((menuLayer as OverlayLayer).opacity ?? 1) - val,
-                          ) < 0.02,
-                        onSelect: () => updateOverlay(menuLayer.id, { opacity: val }),
-                      })),
-                    },
-                    {
-                      id: "blend-sub",
-                      label: "Hoà trộn (Blend)",
-                      children: BLEND_MODES.map((b) => ({
-                        id: `blend-${b.value}`,
-                        label: b.label,
-                        active:
-                          String((menuLayer as OverlayLayer).blendMode ?? "normal") ===
-                          b.value,
-                        onSelect: () => updateOverlay(menuLayer.id, { blendMode: b.value }),
-                      })),
-                    },
+                    ...(supportsOpacityBlend(menuLayer)
+                      ? [
+                          { kind: "separator" as const },
+                          {
+                            id: "opacity-sub",
+                            label: "Độ mờ",
+                            children: [1, 0.75, 0.5, 0.25].map((val) => ({
+                              id: `opacity-${Math.round(val * 100)}`,
+                              label: `Độ mờ ${Math.round(val * 100)}%`,
+                              active:
+                                Math.abs(Number(menuLayer.opacity ?? 1) - val) < 0.02,
+                              onSelect: () => updateOverlay(menuLayer.id, { opacity: val }),
+                            })),
+                          },
+                          {
+                            id: "blend-sub",
+                            label: "Hoà trộn (Blend)",
+                            children: BLEND_MODES.map((b) => ({
+                              id: `blend-${b.value}`,
+                              label: b.label,
+                              active: String(menuLayer.blendMode ?? "normal") === b.value,
+                              onSelect: () =>
+                                updateOverlay(menuLayer.id, { blendMode: b.value }),
+                            })),
+                          },
+                        ]
+                      : []),
                     ...layerExtraItems,
                     { kind: "separator" },
                     {
@@ -1245,11 +1412,14 @@ export default function LayerDock() {
           className="layer-eye"
           onClick={(e) => {
             e.stopPropagation();
-            if (isBackground(layer)) return;
+            if (isBackground(layer)) {
+              setBackgroundHidden(active!.key, !layer.hidden);
+              return;
+            }
             updateOverlay(layer.id, { hidden: !layer.hidden });
           }}
           aria-label={layer.hidden ? "Hiện lớp" : "Ẩn lớp"}
-          disabled={isBackground(layer)}
+          title={layer.hidden ? "Hiện lớp" : "Ẩn lớp"}
         >
           {layer.hidden ? <EyeOff size={13} /> : <Eye size={13} />}
         </button>

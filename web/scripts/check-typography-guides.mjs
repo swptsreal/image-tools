@@ -72,7 +72,7 @@ try {
   await page.getByRole("tab", { name: "Thêm" }).click();
   await page.getByRole("button", { name: /^Thêm chữ$/ }).click();
   await page.waitForTimeout(350);
-  await page.getByRole("tab", { name: "Lớp" }).click();
+  await page.getByRole("tab", { name: "Thuộc tính" }).click();
   await page.waitForTimeout(150);
   await page.locator("#ov-text").fill("Hello v2.4 xin chào");
   await page.locator("#ov-font").selectOption("georgia");

@@ -82,25 +82,32 @@ try {
   await drag(S(150, 140), S(350, 340));
   await page.getByRole("button", { name: /^Chọn$/ }).click();
   await page.waitForTimeout(200);
-  // Kiểm tra 4 tab tách nội dung gọn theo nhóm.
+  // Chuyển sang Chế độ chọn (V) tự động mở tab Thuộc tính; kiểm tra 4 tab tách nội dung.
+  const autoAttrOk =
+    (await page.getByRole("tab", { name: "Thuộc tính" }).getAttribute("aria-selected")) === "true" &&
+    (await page.locator('select[aria-label="Nhãn màu layer"]').count()) === 1 &&
+    (await page.locator(".style-toggle").count()) === 0;
+  await page.getByRole("tab", { name: "Vẽ" }).click();
+  await page.waitForTimeout(120);
   const drawGrid = await page.locator(".shape-grid").count();
   await page.getByRole("tab", { name: "Thêm" }).click();
   await page.waitForTimeout(120);
   const addOk =
     (await page.locator('select[aria-label="Chèn template"]').count()) === 1 &&
     (await page.locator(".shape-grid").count()) === 0;
-  await page.getByRole("tab", { name: "Lớp" }).click();
+  await page.getByRole("tab", { name: "Thuộc tính" }).click();
   await page.waitForTimeout(120);
   const layerOk =
+    autoAttrOk &&
     (await page.locator('select[aria-label="Nhãn màu layer"]').count()) === 1 &&
     (await page.locator(".style-toggle").count()) === 0;
   await page.getByRole("tab", { name: "Hiệu ứng" }).click();
   await page.waitForTimeout(120);
   const effectsOk = (await page.locator(".style-toggle").count()) >= 1;
   log(
-    "Edit 4 tab tách nội dung: Vẽ / Thêm / Lớp / Hiệu ứng",
+    "Edit 4 tab tách nội dung: Vẽ / Thêm / Hiệu ứng / Thuộc tính (+ tự mở khi Chọn V)",
     drawGrid === 1 && addOk && layerOk && effectsOk,
-    `draw=${drawGrid} add=${addOk} layer=${layerOk} effects=${effectsOk}`,
+    `draw=${drawGrid} add=${addOk} autoAttr=${autoAttrOk} layer=${layerOk} effects=${effectsOk}`,
   );
   for (const label of ["Viền ngoài (stroke)", "Bóng đổ (drop shadow)", "Quầng sáng (glow)", "Phủ gradient (gradient overlay)"]) {
     await page.locator("label.style-toggle", { hasText: label }).locator("input").check();
@@ -124,60 +131,70 @@ try {
 
   // Chuyển sang công cụ Chỉnh màu & filter, tab Lớp điều chỉnh.
   const editBodyText = await page.locator(".inspector-body").innerText();
-  const editTabs = await page.locator(".edit-tabs .seg-tab").allTextContents();
+  const editTabs = await page
+    .getByRole("tablist", { name: "Nhóm công cụ Edit" })
+    .getByRole("tab")
+    .allTextContents();
   const editAdjustButtons = await page
     .locator(".inspector-body .adj-add-row button")
     .allTextContents();
   log(
-    "Edit inspector chia 4 tab (Vẽ/Thêm/Lớp/Hiệu ứng), không có Điều chỉnh màu",
-    editTabs.join("|") === "Vẽ|Thêm|Lớp|Hiệu ứng" &&
+    "Edit inspector chia 4 tab (Vẽ/Thêm/Hiệu ứng/Thuộc tính), không có Điều chỉnh màu",
+    editTabs.join("|") === "Vẽ|Thêm|Hiệu ứng|Thuộc tính" &&
       !editBodyText.includes("Điều chỉnh màu") &&
       !editAdjustButtons.some((label) => /Curves|Levels|HSL|LUT/.test(label)),
     `tabs=${editTabs.join("|")} buttons=${editAdjustButtons.join(",")}`,
   );
   await page.locator('.quick-tool[title="Chỉnh màu & filter"]').click();
-  await page.waitForSelector(".seg-tabs");
+  await page.waitForSelector(".chrome-tabbar");
   await page.getByRole("tab", { name: "Lớp điều chỉnh" }).click();
   await page.waitForTimeout(350);
   const layersTabInfo = await page.evaluate(() => {
     const panel = document.querySelector(".adj-panel");
+    const addSelect = document.querySelector('#adj-add-select');
+    const addBtn = document.querySelector('button[aria-label="Thêm lớp điều chỉnh"]');
     const preset = document.querySelector('select[aria-label="Chọn preset"]');
-    const body = panel ? panel.innerText : "";
+    const hasDupList = Boolean(document.querySelector(".adj-list-card"));
+    const cards = [...document.querySelectorAll(".adj-panel > .section-card")];
+    const saveIsLast = cards.at(-1)?.classList.contains("adj-save-card") ?? false;
     return {
       hasPanel: Boolean(panel),
+      hasAddSelect: addSelect instanceof HTMLSelectElement,
+      hasAddBtn: Boolean(addBtn),
       hasSelect: preset instanceof HTMLSelectElement,
-      hasOldExplanation:
-        body.includes("không phá huỷ") ||
-        body.includes("không phá hoại") ||
-        body.includes("Chọn lớp điều chỉnh trong danh sách") ||
-        body.includes("Chọn một lớp điều chỉnh để sửa"),
-      addButtons: panel?.querySelectorAll(".adj-add-row button").length ?? 0,
+      hasDupList,
+      saveIsLast,
     };
   });
   log(
-    "Lớp điều chỉnh gọn: bỏ text giải thích thừa, preset trong select",
+    "Lớp điều chỉnh gọn: select + nút Thêm lớp, bỏ danh sách trùng, Lưu preset ở cuối",
     layersTabInfo.hasPanel &&
+      layersTabInfo.hasAddSelect &&
+      layersTabInfo.hasAddBtn &&
       layersTabInfo.hasSelect &&
-      !layersTabInfo.hasOldExplanation &&
-      layersTabInfo.addButtons >= 4,
+      !layersTabInfo.hasDupList &&
+      layersTabInfo.saveIsLast,
     JSON.stringify(layersTabInfo),
   );
 
   // HSL adjustment
-  await page.locator(".adj-add-row button", { hasText: "HSL" }).click();
+  await page.locator("#adj-add-select").selectOption("hsl");
+  await page.locator('button[aria-label="Thêm lớp điều chỉnh"]').click();
   await page.waitForTimeout(350);
+  const hasTypeSelect = (await page.locator("#adj-type-select").count()) > 0;
   await page.locator('input[aria-label="Hue"]').fill("90");
   await page.waitForTimeout(350);
   const shifted = await pixel(650, 120);
   overlays = await storedOverlays();
   let adjust = overlays.find((l) => l.type === "adjust");
   log(
-    "Adjustment HSL đổi màu ảnh phía dưới",
-    adjust?.adjustment === "hsl" &&
+    "Adjustment HSL đổi màu ảnh phía dưới & bỏ select đổi loại",
+    !hasTypeSelect &&
+      adjust?.adjustment === "hsl" &&
       adjust.params.hue === 90 &&
       shifted &&
       Math.abs(shifted[0] - 30) + Math.abs(shifted[2] - 138) > 20,
-    `params=${JSON.stringify(adjust?.params)} pixel=${shifted}`,
+    `hasTypeSelect=${hasTypeSelect} params=${JSON.stringify(adjust?.params)} pixel=${shifted}`,
   );
 
   // Preset đen trắng trên adjustment đang chọn (preset nằm trong select)
@@ -215,7 +232,8 @@ try {
   );
 
   // Curves: kéo điểm giữa
-  await page.locator(".adj-add-row button", { hasText: "Curves" }).click();
+  await page.locator("#adj-add-select").selectOption("curves");
+  await page.locator('button[aria-label="Thêm lớp điều chỉnh"]').click();
   await page.waitForTimeout(350);
   await page.locator(".curve-editor").scrollIntoViewIfNeeded();
   await page.waitForTimeout(150);
@@ -250,7 +268,8 @@ try {
     "0 0 0",
   ].join("\n");
   const chooserPromise = page.waitForEvent("filechooser");
-  await page.locator(".adj-add-row button", { hasText: "LUT .cube" }).click();
+  await page.locator("#adj-add-select").selectOption("lut");
+  await page.locator('button[aria-label="Thêm lớp điều chỉnh"]').click();
   const chooser = await chooserPromise;
   await chooser.setFiles({ name: "invert.cube", mimeType: "text/plain", buffer: Buffer.from(cube) });
   await page.waitForTimeout(700);

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import EditorShell from "../components/EditorShell";
 import EditorCanvas from "../components/EditorCanvas";
 import Filmstrip from "../components/Filmstrip";
+import ToolGroupTabs from "../components/ToolGroupTabs";
 import { ctx2d, downloadBlob, drawContain, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
 import { usePanelStatus } from "../status-context";
 import { ClientToolbar, NumberField, toFilmItems, useActiveImage, useFilePicker } from "./common";
@@ -106,12 +107,10 @@ export default function CollagePanel() {
       }
       inspector={
         <>
-          <div className="inspector-head">
-            <div className="inspector-title">Ghép ảnh</div>
-            <div className="inspector-sub">Xếp nhiều ảnh thành một bức theo lưới.</div>
-          </div>
+          <ToolGroupTabs />
 
           <div className="inspector-body">
+            <p className="inspector-desc">Xếp nhiều ảnh thành một bức theo lưới.</p>
             <NumberField label="Số cột" value={cols} min={1} max={6} onChange={setCols} />
             <NumberField label="Chiều rộng" value={width} min={400} max={3000} step={100} onChange={setWidth} />
             <NumberField label="Khoảng cách" value={gap} min={0} max={80} onChange={setGap} />

@@ -63,7 +63,7 @@ try {
   await page.getByRole("tab", { name: "Thêm" }).click();
   await page.getByRole("button", { name: "Thêm chữ" }).click();
   await page.waitForTimeout(300);
-  await page.getByRole("tab", { name: "Lớp" }).click();
+  await page.getByRole("tab", { name: "Thuộc tính" }).click();
   await page.locator("#ov-text").fill("CHỮ CONG TIẾNG VIỆT");
   await page.waitForTimeout(700);
   await page.waitForFunction(() => document.querySelector(".canvas-frame canvas")?.width === 900);
@@ -140,7 +140,7 @@ try {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForSelector(".canvas-shell");
   await page.waitForTimeout(1800);
-  await page.getByRole("tab", { name: "Lớp" }).click();
+  await page.getByRole("tab", { name: "Thuộc tính" }).click();
   await page.waitForTimeout(300);
   const kindAfter = await page.getByLabel("Kiểu đường chữ").inputValue();
   const bendExists = await page.getByLabel("Độ cong chữ").count();

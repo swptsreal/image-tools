@@ -243,7 +243,7 @@ log(
 );
 
 // Layer style cho ảnh: viền + bóng đổ.
-await page.getByRole("tab", { name: "Lớp" }).click();
+await page.getByRole("tab", { name: "Thuộc tính" }).click();
 await page.waitForTimeout(150);
 await page.getByLabel("Màu viền lớp ảnh").fill("#ff0000");
 await page.getByRole("button", { name: /^Bóng đổ$/i }).click();

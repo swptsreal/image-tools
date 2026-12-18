@@ -91,7 +91,7 @@ try {
   // Clipping: circle over rect, area (400,320) inside circle but outside rect
   const beforeClip = await pixel(400, 320);
   await page.locator(".layers-panel .layer-row").filter({ hasText: "Tròn" }).click();
-  await page.getByRole("tab", { name: "Lớp" }).click();
+  await page.getByRole("tab", { name: "Thuộc tính" }).click();
   await page.waitForTimeout(150);
   await page.getByRole("button", { name: /^Clipping$/ }).click();
   await page.waitForTimeout(500);
@@ -111,7 +111,7 @@ try {
 
   // Rect mask from selection
   await page.locator(".layers-panel .layer-row").filter({ hasText: "Chữ nhật" }).click();
-  await page.getByRole("tab", { name: "Lớp" }).click();
+  await page.getByRole("tab", { name: "Thuộc tính" }).click();
   await page.locator('button[aria-label="Chọn chữ nhật"]').click();
   await drag(S(180, 160), S(260, 320));
   await page.getByRole("button", { name: /Mask từ vùng chọn/ }).click();
@@ -138,7 +138,7 @@ try {
   await page.waitForTimeout(150);
   await drag(S(190, 200), S(255, 200), 10);
   await page.waitForTimeout(400);
-  await page.getByRole("tab", { name: "Lớp" }).click();
+  await page.getByRole("tab", { name: "Thuộc tính" }).click();
   await page.waitForTimeout(150);
   await page.getByRole("button", { name: /^Sửa mask$/ }).click();
   await page.keyboard.press("Escape");

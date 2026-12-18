@@ -12,6 +12,9 @@ import RedactPanel from "./RedactPanel";
 import CanvasPanel from "./CanvasPanel";
 import CropPanel from "./CropPanel";
 import ComposePanel from "./ComposePanel";
+import RetouchPanel, { ClonePanel } from "./RetouchPanel";
+import PortraitPanel from "./PortraitPanel";
+import BatchPanel from "./BatchPanel";
 
 const PANELS: Record<ClientPageId, () => React.JSX.Element> = {
   pdf: PdfPanel,
@@ -27,6 +30,10 @@ const PANELS: Record<ClientPageId, () => React.JSX.Element> = {
   canvas: CanvasPanel,
   crop: CropPanel,
   compose: ComposePanel,
+  clone: ClonePanel,
+  retouch: RetouchPanel,
+  portrait: PortraitPanel,
+  batch: BatchPanel,
 };
 
 export default function ClientPanel({ id }: { id: ClientPageId }) {

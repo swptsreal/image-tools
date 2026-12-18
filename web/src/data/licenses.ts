@@ -67,6 +67,13 @@ export const LICENSES: LicenseEntry[] = [
     note: "Model 225 KB, tự host.",
   },
   {
+    name: "MediaPipe Face Landmarker",
+    license: "Apache-2.0",
+    url: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+    kind: "asset",
+    note: "478 điểm mốc khuôn mặt (~3.7 MB), tải lazy khi dùng Retouch chân dung.",
+  },
+  {
     name: "Tesseract.js",
     license: "Apache-2.0",
     url: "https://github.com/naptha/tesseract.js",

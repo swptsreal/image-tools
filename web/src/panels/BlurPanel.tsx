@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import EditorShell from "../components/EditorShell";
 import EditorCanvas from "../components/EditorCanvas";
 import Filmstrip from "../components/Filmstrip";
+import ToolGroupTabs from "../components/ToolGroupTabs";
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
 import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
 import { reportError } from "../api";
@@ -236,12 +237,10 @@ src={image.targetImage?.url ?? image.active?.url ?? null}
       }
       inspector={
         <>
-          <div className="inspector-head">
-            <div className="inspector-title">Làm mờ khuôn mặt &amp; chữ</div>
-            <div className="inspector-sub">Phát hiện và làm mờ trước khi chia sẻ ảnh.</div>
-          </div>
+          <ToolGroupTabs />
 
           <div className="inspector-body">
+            <p className="inspector-desc">Phát hiện và làm mờ khuôn mặt hoặc chữ trước khi chia sẻ ảnh.</p>
             <label className="checkbox">
               <input
                 type="checkbox"

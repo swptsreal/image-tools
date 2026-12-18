@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import EditorShell from "../components/EditorShell";
 import EditorCanvas from "../components/EditorCanvas";
 import Filmstrip from "../components/Filmstrip";
+import InspectorTabs from "../components/InspectorTabs";
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
 import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
 import { reportError } from "../api";
@@ -400,16 +401,16 @@ src={image.targetImage?.url ?? image.active?.url ?? null}
       }
       inspector={
         <>
-          <div className="inspector-head">
-            <div className="inspector-title">
-              Xoá vật thể <span className="badge">Thử nghiệm</span>
-            </div>
-            <div className="inspector-sub">
-              Tô lên vùng cần xoá, AI lấp đầy bằng nội dung xung quanh. Ảnh không rời máy.
-            </div>
-          </div>
+          <InspectorTabs
+            tabs={[{ id: "inpaint", label: "Xoá vật thể", badge: "Thử nghiệm" }]}
+            activeId="inpaint"
+            ariaLabel="Xoá vật thể"
+          />
 
           <div className="inspector-body">
+            <p className="inspector-desc">
+              Tô lên vùng cần xoá, AI lấp đầy bằng nội dung xung quanh. Ảnh không rời máy.
+            </p>
             <label className="checkbox">
               <input
                 type="checkbox"

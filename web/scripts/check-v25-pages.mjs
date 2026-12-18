@@ -44,7 +44,7 @@ try {
   await page.getByRole("tab", { name: "Thêm" }).click();
   await page.getByRole("button", { name: "Thêm chữ" }).click();
   await page.waitForTimeout(300);
-  await page.getByRole("tab", { name: "Lớp" }).click();
+  await page.getByRole("tab", { name: "Thuộc tính" }).click();
   await page.locator("#ov-text").fill("PAGE-ONE");
   await page.waitForTimeout(300);
 
@@ -56,7 +56,7 @@ try {
   await page.getByRole("tab", { name: "Thêm" }).click();
   await page.getByRole("button", { name: "Thêm chữ" }).click();
   await page.waitForTimeout(300);
-  await page.getByRole("tab", { name: "Lớp" }).click();
+  await page.getByRole("tab", { name: "Thuộc tính" }).click();
   await page.locator("#ov-text").fill("PAGE-TWO");
   await page.waitForTimeout(300);
   const heightAfter = await page.locator(".canvas-shell").evaluate((el) => Math.round(el.getBoundingClientRect().height));
@@ -71,12 +71,12 @@ try {
   // Chuyển lại trang 1 → thấy PAGE-ONE, không thấy PAGE-TWO
   await page.locator(".page-chip").nth(0).click();
   await page.waitForTimeout(700);
-  await page.getByRole("tab", { name: "Lớp" }).click();
+  await page.getByRole("tab", { name: "Thuộc tính" }).click();
   await page.waitForTimeout(250);
   const p1Text = await page.locator("#ov-text").inputValue().catch(() => "");
   await page.locator(".page-chip").nth(1).click();
   await page.waitForTimeout(700);
-  await page.getByRole("tab", { name: "Lớp" }).click();
+  await page.getByRole("tab", { name: "Thuộc tính" }).click();
   await page.waitForTimeout(250);
   const p2Text = await page.locator("#ov-text").inputValue().catch(() => "");
   log("Layer tách biệt theo trang", p1Text === "PAGE-ONE" && p2Text === "PAGE-TWO", `p1=${p1Text}, p2=${p2Text}`);

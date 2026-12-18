@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
 export type ToolMode =
@@ -14,14 +14,20 @@ export type ToolMode =
 
 interface ToolModeContextValue {
   mode: ToolMode;
+  modeSeq: number;
   setMode: (mode: ToolMode) => void;
 }
 
 const Ctx = createContext<ToolModeContextValue | null>(null);
 
 export function ToolModeProvider({ children }: { children: ReactNode }) {
-  const [mode, setMode] = useState<ToolMode>("select");
-  const value = useMemo(() => ({ mode, setMode }), [mode]);
+  const [mode, setModeState] = useState<ToolMode>("select");
+  const [modeSeq, setModeSeq] = useState(0);
+  const setMode = useCallback((next: ToolMode) => {
+    setModeState(next);
+    setModeSeq((n) => n + 1);
+  }, []);
+  const value = useMemo(() => ({ mode, modeSeq, setMode }), [mode, modeSeq, setMode]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
