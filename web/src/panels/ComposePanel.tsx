@@ -2497,7 +2497,7 @@ export default function ComposePanel() {
     if (!mask || !natural || !image.active || !key) return;
     const selectedLayer =
       image.active.layers.find((layer) => layer.id === selected) ??
-      image.active.layers.find(isBackground);
+      image.active.layers.find((layer) => isBackground(layer) && !layer.removed);
     if (!selectedLayer) {
       notify('Chọn một layer để xoá vùng chọn.', 'info');
       return;
@@ -2558,7 +2558,7 @@ export default function ComposePanel() {
     if (!mask || !natural || !image.active || !key) return;
     const selectedLayer =
       image.active.layers.find((layer) => layer.id === selected) ??
-      image.active.layers.find(isBackground);
+      image.active.layers.find((layer) => isBackground(layer) && !layer.removed);
     if (!selectedLayer) {
       notify('Chọn một layer để tạo mask.', 'info');
       return;
@@ -3559,13 +3559,21 @@ export default function ComposePanel() {
           height = side;
         }
         draft = { ...start, width, height } as Overlay;
-      } else if (start.type === 'logo' || start.type === 'sticker') {
+      } else if (
+        start.type === 'image' ||
+        start.type === 'logo' ||
+        start.type === 'sticker'
+      ) {
+        const maxDim = Math.max(8000, natural.w * 4, natural.h * 4);
         const ratio = start.height / Math.max(1, start.width);
-        const width = Math.max(24, Math.min(natural.w, start.width + dx));
+        const width = Math.max(16, Math.min(maxDim, start.width + dx));
+        const height = it.shift
+          ? Math.max(16, Math.min(maxDim, start.height + dy))
+          : Math.max(16, Math.min(maxDim, Math.round(width * ratio)));
         draft = {
           ...start,
           width,
-          height: Math.round(width * ratio),
+          height,
         } as Overlay;
       } else if (start.type === 'text') {
         const fontSize = Math.max(
@@ -3594,8 +3602,12 @@ export default function ComposePanel() {
         let x = start.x + dx;
         let y = start.y + dy;
         if (start.type === 'text' || start.type === 'shape' || start.type === 'logo' || start.type === 'sticker' || start.type === 'image') {
-          x = Math.max(0, Math.min(natural.w - it.box.w, x));
-          y = Math.max(0, Math.min(natural.h - it.box.h, y));
+          const minX = Math.min(0, natural.w - it.box.w);
+          const maxX = Math.max(0, natural.w - it.box.w);
+          const minY = Math.min(0, natural.h - it.box.h);
+          const maxY = Math.max(0, natural.h - it.box.h);
+          x = Math.max(minX, Math.min(maxX, x));
+          y = Math.max(minY, Math.min(maxY, y));
         }
         const threshold = Math.max(4, natural.w * 0.006);
         const moved = boundsOf(ctx, { ...start, x, y } as Overlay);
@@ -4389,16 +4401,28 @@ export default function ComposePanel() {
         keys: 'delete',
         label: 'Xoá vùng chọn / lớp đang chọn',
         handler: () => {
-          if (selectionRef.current) void deleteSelection();
-          else if (selected) removeOverlay(selected);
+          if (selectionRef.current) {
+            void deleteSelection();
+          } else if (selected && backgroundLayer && selected === backgroundLayer.id && key) {
+            if (overlays.length === 0) image.removePending(key);
+            else image.removeBackground(key);
+          } else if (selected) {
+            removeOverlay(selected);
+          }
         },
       },
       {
         keys: 'backspace',
         label: 'Xoá vùng chọn / lớp đang chọn',
         handler: () => {
-          if (selectionRef.current) void deleteSelection();
-          else if (selected) removeOverlay(selected);
+          if (selectionRef.current) {
+            void deleteSelection();
+          } else if (selected && backgroundLayer && selected === backgroundLayer.id && key) {
+            if (overlays.length === 0) image.removePending(key);
+            else image.removeBackground(key);
+          } else if (selected) {
+            removeOverlay(selected);
+          }
         },
       },
       {
@@ -6756,13 +6780,38 @@ export default function ComposePanel() {
                 <>
                   <div className="field">
                     <label>Logo — {selectedOverlay.name}</label>
-                    <div className="hint">
-                      Kéo logo để đổi vị trí; kéo ô vuông góc dưới phải để đổi
-                      cỡ.
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '1fr 1fr',
+                        gap: 8,
+                      }}
+                    >
+                      <NumberField
+                        label="Rộng (px)"
+                        value={Math.round(selectedOverlay.width)}
+                        min={8}
+                        max={8000}
+                        onChange={(width) =>
+                          updateOverlay(selectedOverlay.id, { width })
+                        }
+                      />
+                      <NumberField
+                        label="Cao (px)"
+                        value={Math.round(selectedOverlay.height)}
+                        min={8}
+                        max={8000}
+                        onChange={(height) =>
+                          updateOverlay(selectedOverlay.id, { height })
+                        }
+                      />
+                    </div>
+                    <div className="hint prop-info">
+                      Kéo logo để đổi vị trí; kéo tay nắm góc dưới phải để đổi cỡ (giữ Shift để đổi tự do).
                     </div>
                   </div>
                   <div className="field">
-                    <label>Độ mờ — {selectedOverlay.opacity.toFixed(2)}</label>
+                    <label>Độ mờ — {Math.round(selectedOverlay.opacity * 100)}%</label>
                     <input
                       type="range"
                       min={0.1}

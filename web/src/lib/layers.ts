@@ -16,6 +16,8 @@ export interface BackgroundLayer {
   isBackground: true;
   /** Alpha mask data URL (xoá nền non-destructive). */
   maskUrl?: string;
+  /** True khi người dùng đã xoá lớp Background (giữ khung kích thước trong suốt). */
+  removed?: boolean;
 }
 
 /** Text / shape / sticker / logo / brush / draw / ảnh / adjustment lưu dạng object tự do. */
@@ -180,6 +182,7 @@ export function serializeLayers(layers: Layer[]): string {
             groupId: null,
             isBackground: true,
             maskUrl: layer.maskUrl,
+            removed: layer.removed,
           }
         : layer,
     ),
@@ -223,6 +226,17 @@ export function parseBackgroundHidden(raw: string | undefined | null): boolean {
     const data = JSON.parse(raw) as { type?: string; hidden?: boolean }[];
     const background = data.find((layer) => layer.type === "raster");
     return Boolean(background?.hidden);
+  } catch {
+    return false;
+  }
+}
+
+export function parseBackgroundRemoved(raw: string | undefined | null): boolean {
+  if (!raw) return false;
+  try {
+    const data = JSON.parse(raw) as { type?: string; removed?: boolean }[];
+    const background = data.find((layer) => layer.type === "raster");
+    return Boolean(background?.removed);
   } catch {
     return false;
   }

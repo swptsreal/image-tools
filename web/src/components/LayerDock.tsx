@@ -165,11 +165,13 @@ function OpacitySlider({
 export default function LayerDock() {
   const {
     active,
+    removePending,
     setLayers,
     setGroups,
     setActiveLayerId,
     setMask,
     setBackgroundHidden,
+    removeBackground,
     replacePending,
   } = useFiles();
   const { toolId } = useEditor();
@@ -205,7 +207,7 @@ export default function LayerDock() {
       if (event.key !== "F10" || !event.shiftKey) return;
       if (!active || !selectedId) return;
       const layer = active.layers.find((item) => item.id === selectedId);
-      if (!layer || isBackground(layer)) return;
+      if (!layer) return;
       event.preventDefault();
       const el = document.querySelector(`[data-layer-id="${CSS.escape(selectedId)}"]`);
       const rect = el?.getBoundingClientRect();
@@ -253,20 +255,32 @@ export default function LayerDock() {
 
       const candidateIds =
         selectedIds.length > 0 ? selectedIds : selected ? [selected.id] : [];
+      const bgSelected = candidateIds.some((id) => {
+        const layer = layers.find((item) => item.id === id);
+        return Boolean(layer && isBackground(layer) && !layer.removed);
+      });
       const deletable = candidateIds.filter((id) => {
         const layer = layers.find((item) => item.id === id);
         return Boolean(layer && !isBackground(layer) && !layer.locked);
       });
-      if (deletable.length === 0) return;
+      if (!bgSelected && deletable.length === 0) return;
 
       event.preventDefault();
-      setLayers(
-        active.key,
-        layers.filter(
-          (layer): layer is OverlayLayer =>
-            !isBackground(layer) && !deletable.includes(layer.id),
-        ),
+      const remainingOverlays = layers.filter(
+        (layer): layer is OverlayLayer =>
+          !isBackground(layer) && !deletable.includes(layer.id),
       );
+      if (bgSelected && remainingOverlays.length === 0) {
+        removePending(active.key);
+        setSelectedIds([]);
+        return;
+      }
+      if (deletable.length > 0) {
+        setLayers(active.key, remainingOverlays);
+      }
+      if (bgSelected) {
+        removeBackground(active.key);
+      }
       setSelectedIds([]);
       setActiveLayerId(active.key, null);
     };
@@ -277,6 +291,8 @@ export default function LayerDock() {
     editMode,
     groups,
     layers,
+    removeBackground,
+    removePending,
     renaming,
     selected,
     selectedGroup,
@@ -304,7 +320,6 @@ export default function LayerDock() {
   }
 
   function openLayerMenu(event: ReactMouseEvent, layer: Layer) {
-    if (isBackground(layer)) return;
     event.preventDefault();
     event.stopPropagation();
     setActiveLayerId(active!.key, layer.id);
@@ -313,7 +328,7 @@ export default function LayerDock() {
   }
 
   function startLongPress(event: React.PointerEvent, layer: Layer) {
-    if (event.button !== 0 || isBackground(layer)) return;
+    if (event.button !== 0) return;
     if (pressTimer.current) window.clearTimeout(pressTimer.current);
     const { clientX, clientY } = event;
     pressTimer.current = window.setTimeout(() => {
@@ -769,7 +784,21 @@ export default function LayerDock() {
     setGroups(active!.key, groups.filter((group) => group.id !== groupId));
   }
 
-  const ordered = [...layers].reverse();
+  function deleteBackgroundLayer() {
+    if (!active) return;
+    const hasOverlays = layers.some((layer) => !isBackground(layer));
+    if (!hasOverlays) {
+      removePending(active.key);
+    } else {
+      removeBackground(active.key);
+    }
+    setSelectedIds([]);
+  }
+
+  const visibleLayers = layers.filter(
+    (layer) => !(isBackground(layer) && layer.removed),
+  );
+  const ordered = [...visibleLayers].reverse();
   const ungrouped = ordered.filter(
     (layer) => !layer.groupId || !groups.some((group) => group.id === layer.groupId),
   );
@@ -902,7 +931,7 @@ export default function LayerDock() {
     <div className="layers-panel layer-dock">
       <div className="layers-head">
         <span>Lớp</span>
-        <span>{layers.length}</span>
+        <span>{visibleLayers.length}</span>
       </div>
 
       <div className="layers-list">
@@ -1154,6 +1183,36 @@ export default function LayerDock() {
                     onSelect: () => deleteGroup(menuGroup.id),
                   },
                 ]
+              : menuLayer && isBackground(menuLayer)
+                ? [
+                    {
+                      id: "bg-hide",
+                      label: menuLayer.hidden ? "Hiện lớp" : "Ẩn lớp",
+                      icon: menuLayer.hidden ? Eye : EyeOff,
+                      onSelect: () =>
+                        setBackgroundHidden(active.key, !menuLayer.hidden),
+                    },
+                    ...(menuLayer.maskUrl
+                      ? [
+                          {
+                            id: "bg-clear-mask",
+                            label: "Xoá mask",
+                            icon: Trash2,
+                            onSelect: () => setMask(active.key, undefined, "Xoá mask"),
+                          },
+                        ]
+                      : []),
+                    { kind: "separator" as const },
+                    {
+                      id: "bg-delete",
+                      label: layers.some((layer) => !isBackground(layer))
+                        ? "Xoá lớp"
+                        : "Xoá khỏi khay ảnh",
+                      icon: Trash2,
+                      danger: true,
+                      onSelect: deleteBackgroundLayer,
+                    },
+                  ]
               : menuLayer
                 ? menuIds.length > 1
                   ? [

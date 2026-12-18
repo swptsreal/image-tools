@@ -18,6 +18,7 @@ import {
   isBackground,
   parseBackgroundHidden,
   parseBackgroundMask,
+  parseBackgroundRemoved,
   parseGroups,
   parseLayers,
   serializeLayers,
@@ -113,6 +114,7 @@ export interface FilesContextValue {
   endBatch: (key: string, label?: string) => void;
   setMask: (key: string, maskUrl: string | undefined, label?: string) => void;
   setBackgroundHidden: (key: string, hidden: boolean) => void;
+  removeBackground: (key: string) => void;
   /** Ghi ảnh kết quả vào một layer ảnh (không đụng Background). */
   replaceLayer: (
     key: string,
@@ -149,6 +151,7 @@ function backgroundLayer(
   id: string = crypto.randomUUID(),
   maskUrl?: string,
   hidden = false,
+  removed = false,
 ): BackgroundLayer {
   return {
     id,
@@ -156,11 +159,12 @@ function backgroundLayer(
     name: "Background",
     file,
     url,
-    hidden,
+    hidden: removed ? true : hidden,
     locked: true,
     groupId: null,
     isBackground: true,
     maskUrl,
+    ...(removed ? { removed: true } : {}),
   };
 }
 
@@ -481,6 +485,7 @@ async function hydrateStoredPages(
     const hydratedJson = await hydrateLayersJson(raw.layersJson);
     const maskUrl = parseBackgroundMask(hydratedJson);
     const bgHidden = parseBackgroundHidden(hydratedJson);
+    const bgRemoved = parseBackgroundRemoved(hydratedJson);
     const overlays = parseLayers(hydratedJson);
     let width = Number(raw.width ?? 0);
     let height = Number(raw.height ?? 0);
@@ -489,7 +494,7 @@ async function hydrateStoredPages(
       width = width || size.w;
       height = height || size.h;
     }
-    const bgLayer = backgroundLayer(file, url, undefined, maskUrl, bgHidden);
+    const bgLayer = backgroundLayer(file, url, undefined, maskUrl, bgHidden, bgRemoved);
     pages.push({
       id: raw.id || newPageId(),
       name: raw.name || `Trang ${index + 1}`,
@@ -639,8 +644,9 @@ export function FilesProvider({ children }: { children: ReactNode }) {
               const hydratedLayersJson = await hydrateLayersJson(record.layersJson);
               const maskUrl = parseBackgroundMask(hydratedLayersJson);
               const bgHidden = parseBackgroundHidden(hydratedLayersJson);
+              const bgRemoved = parseBackgroundRemoved(hydratedLayersJson);
               const overlays = parseLayers(hydratedLayersJson);
-              const bg = backgroundLayer(file, url, undefined, maskUrl, bgHidden);
+              const bg = backgroundLayer(file, url, undefined, maskUrl, bgHidden, bgRemoved);
               let width = 0;
               let height = 0;
               try {
@@ -707,6 +713,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
                   undefined,
                   parseBackgroundMask(snapLayersJson),
                   parseBackgroundHidden(snapLayersJson),
+                  parseBackgroundRemoved(snapLayersJson),
                 );
                 const snapOverlays = parseLayers(snapLayersJson);
                 const snapLayers = [snapBg, ...snapOverlays] as Layer[];
@@ -1428,6 +1435,51 @@ export function FilesProvider({ children }: { children: ReactNode }) {
     [commit],
   );
 
+  const removeBackground = useCallback(
+    (key: string) => {
+      setPending((prev) =>
+        prev.map((item) => {
+          if (item.key !== key) return item;
+          const activePage =
+            item.pages.find((page) => page.id === item.activePageId) ?? item.pages[0]!;
+          const bg = activePage.layers.find(isBackground);
+          const layers = activePage.layers.map((layer) =>
+            isBackground(layer)
+              ? { ...layer, hidden: true, removed: true, maskUrl: undefined }
+              : layer,
+          );
+          const firstOverlay = layers.find((layer) => !isBackground(layer)) ?? null;
+          const nextActiveId =
+            activePage.activeLayerId === bg?.id
+              ? (firstOverlay?.id ?? null)
+              : activePage.activeLayerId;
+          const nextPage = { ...activePage, layers, activeLayerId: nextActiveId };
+          const pages = item.pages.map((page) =>
+            page.id === activePage.id ? nextPage : page,
+          );
+          const pushed = commit(
+            item,
+            {
+              file: item.file,
+              layers,
+              groups: activePage.groups,
+              activeLayerId: nextActiveId,
+              pages,
+              activePageId: nextPage.id,
+            },
+            "Xoá Background",
+          );
+          return mirrorItem(
+            { ...item, history: pushed.history, cursor: pushed.cursor },
+            pages,
+            item.activePageId,
+          );
+        }),
+      );
+    },
+    [commit],
+  );
+
   const flush = useCallback(async (key: string) => {
     const item = pendingRef.current.find((entry) => entry.key === key);
     if (!item) return;
@@ -1879,6 +1931,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
         endBatch,
         setMask,
         setBackgroundHidden,
+        removeBackground,
         replaceLayer,
         flush,
         detachPending,
