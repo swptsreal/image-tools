@@ -5,7 +5,7 @@ import InspectorTabs, { type ChromeTabItem } from "./InspectorTabs";
 /**
  * Thanh Chrome tab dùng chung cho các nhóm công cụ gộp:
  * - Nén ảnh (Nén ảnh | Nén theo KB)
- * - Transform (Resize | Ảnh thẻ | Ảnh sản phẩm)
+ * - Transform (Resize | Canvas | Cắt viền | Ảnh thẻ | Ảnh sản phẩm)
  * - Chân dung (Retouch | Vá mụn | Mờ mặt)
  * - Tiện ích (Ảnh → PDF | Trích chữ | ICO / BMP | Tách lưới | Ghép ảnh | Nền & khung)
  */

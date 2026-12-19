@@ -103,6 +103,8 @@ export function overlayExtraPad(overlay: Record<string, unknown>): number {
   if (overlay.type === "text" && overlay.shadow) {
     pad = Math.max(pad, Number(overlay.fontSize ?? 32) * 0.25);
   }
+  const blur = Number(overlay.blur ?? 0);
+  if (blur > 0) pad = Math.max(pad, Math.ceil(blur * 2.5) + 2);
   const style = overlay.style as LayerStyle | undefined;
   if (style) pad = Math.max(pad, stylePad(style));
   if (hasActiveMask(overlay as { mask?: LayerMask })) pad = Math.max(pad, 2);
@@ -223,6 +225,8 @@ export function applyLayerStyleToCanvas(
   pad: number,
   fillOpacity: number,
 ): HTMLCanvasElement {
+  const blur = Number(overlay.blur ?? 0);
+  if (blur > 0) pad = Math.max(pad, Math.ceil(blur * 2.5) + 2);
   const style = overlay.style as LayerStyle | undefined;
   if (!hasActiveStyle(style) || !style) {
     if (fillOpacity >= 0.999) return content;

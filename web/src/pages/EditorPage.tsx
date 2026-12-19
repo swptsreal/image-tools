@@ -1008,7 +1008,7 @@ export default function EditorPage() {
                 onClick={() => void applyRepresentative()}
                 disabled={busy || !active || exhausted}
               >
-                {`Áp dụng cho tất cả (${pending.length})`}
+                {`Áp dụng tất cả (${pending.length})`}
               </button>
             )}
           </div>

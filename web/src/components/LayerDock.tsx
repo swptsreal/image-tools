@@ -1,7 +1,9 @@
 import {
   ChevronDown,
   ChevronUp,
+  ClipboardPaste,
   Copy,
+  CopyPlus,
   Download,
   Eye,
   EyeOff,
@@ -18,10 +20,18 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 
 import { zip } from "fflate";
 import { useFiles } from "../files";
 import { useEditor } from "../editor-context";
+import { useStatus } from "../status-context";
 import ContextMenu, { type ContextMenuItem } from "./ContextMenu";
 import { saveFile } from "../lib/download";
 import { downloadBlob } from "../lib/canvas";
 import { flattenDocument } from "../lib/render-layers";
+import {
+  copyLayersToClipboard,
+  documentDimensions,
+  getLayerClipboard,
+  instantiateClipboardEntry,
+  useLayerClipboard,
+} from "../lib/layer-clipboard";
 import { layerBounds } from "../lib/layers";
 import {
   isBackground,
@@ -175,6 +185,8 @@ export default function LayerDock() {
     replacePending,
   } = useFiles();
   const { toolId } = useEditor();
+  const { notify } = useStatus();
+  const layerClipboard = useLayerClipboard();
 
   const layers = active?.layers ?? [];
   const groups = active?.groups ?? [];
@@ -224,6 +236,145 @@ export default function LayerDock() {
 
   const selected = layers.find((layer) => layer.id === selectedId) ?? null;
   const selectedGroup = groups.find((group) => group.id === selectedId) ?? null;
+
+  async function copyLayerIds(ids: string[]) {
+    if (!active || ids.length === 0) return;
+    const idSet = new Set(ids);
+    const targets = active.layers.filter(
+      (layer) => idSet.has(layer.id) && !(isBackground(layer) && layer.removed),
+    );
+    if (targets.length === 0) return;
+    const { count } = await copyLayersToClipboard(active, targets);
+    if (count > 0) {
+      notify(
+        count > 1
+          ? `Đã sao chép ${count} lớp vào clipboard.`
+          : "Đã sao chép lớp vào clipboard.",
+        "success",
+      );
+    }
+  }
+
+  async function copyGroupLayers(group: LayerGroup) {
+    if (!active) return;
+    const children = active.layers.filter(
+      (layer): layer is OverlayLayer => !isBackground(layer) && layer.groupId === group.id,
+    );
+    if (children.length === 0) {
+      notify("Nhóm không có lớp nào để sao chép.", "info");
+      return;
+    }
+    const { count } = await copyLayersToClipboard(active, children, group);
+    if (count > 0) {
+      notify(`Đã sao chép nhóm "${group.name}" vào clipboard.`, "success");
+    }
+  }
+
+  async function copyCurrentSelection() {
+    if (!active) return;
+    if (selectedGroup) {
+      await copyGroupLayers(selectedGroup);
+      return;
+    }
+    const ids =
+      selectedIds.length > 0 ? selectedIds : selected ? [selected.id] : [];
+    if (ids.length === 0) return;
+    await copyLayerIds(ids);
+  }
+
+  async function pasteLayerFromClipboard() {
+    if (!active) return;
+    const entry = getLayerClipboard();
+    if (!entry) return;
+    const targetSize = await documentDimensions(active);
+    const targetGroupId = selectedGroup
+      ? selectedGroup.id
+      : selected && !isBackground(selected)
+        ? (selected.groupId ?? null)
+        : null;
+    const { layers: pasted, group: nextGroup } = instantiateClipboardEntry(
+      entry,
+      active.key,
+      targetSize,
+      { targetGroupId },
+    );
+    if (pasted.length === 0) return;
+    const existingOverlays = active.layers.filter(
+      (layer): layer is OverlayLayer => !isBackground(layer),
+    );
+    if (nextGroup) {
+      setGroups(active.key, [...active.groups, nextGroup]);
+    }
+    setLayers(active.key, [...existingOverlays, ...pasted]);
+    const last = pasted[pasted.length - 1];
+    if (last) {
+      setActiveLayerId(active.key, last.id);
+      setSelectedIds(pasted.map((layer) => layer.id));
+    }
+    if (entry.kind === "selection") {
+      notify("Đã dán vùng chọn.", "success");
+    } else if (nextGroup) {
+      notify(`Đã dán nhóm "${nextGroup.name}".`, "success");
+    } else if (pasted.length > 1) {
+      notify(`Đã dán ${pasted.length} lớp.`, "success");
+    } else {
+      notify("Đã dán lớp.", "success");
+    }
+  }
+
+  const copyPasteRef = useRef({
+    active,
+    editMode,
+    renaming,
+    selected,
+    selectedGroup,
+    selectedIds,
+    copyCurrentSelection,
+    pasteLayerFromClipboard,
+  });
+  copyPasteRef.current = {
+    active,
+    editMode,
+    renaming,
+    selected,
+    selectedGroup,
+    selectedIds,
+    copyCurrentSelection,
+    pasteLayerFromClipboard,
+  };
+
+  // Hỗ trợ Ctrl/Cmd+C để sao chép nhiều lớp trong LayerDock, và Ctrl/Cmd+C/V khi ở ngoài Edit.
+  useEffect(() => {
+    const onCopyPasteKey = (event: KeyboardEvent) => {
+      const state = copyPasteRef.current;
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (state.renaming !== null || isEditableTarget(event.target)) return;
+      if (!state.active) return;
+      const keyLower = event.key.toLowerCase();
+      if (keyLower !== "c" && keyLower !== "v") return;
+
+      if (keyLower === "c") {
+        // Nếu người dùng đang bôi đen chữ trên trang thì giữ copy chữ mặc định.
+        if (window.getSelection()?.toString()) return;
+        // Trong Edit, ComposePanel xử lý vùng chọn & 1 lớp đơn; LayerDock ưu tiên khi chọn nhiều lớp.
+        if (state.editMode && state.selectedIds.length <= 1) return;
+        if (!state.selectedGroup && state.selectedIds.length === 0 && !state.selected) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void state.copyCurrentSelection();
+        return;
+      }
+
+      // Ctrl/Cmd+V ngoài chế độ Edit: chỉ chặn khi clipboard nội bộ có lớp để dán.
+      if (!state.editMode && getLayerClipboard()) {
+        event.preventDefault();
+        event.stopPropagation();
+        void state.pasteLayerFromClipboard();
+      }
+    };
+    window.addEventListener("keydown", onCopyPasteKey, true);
+    return () => window.removeEventListener("keydown", onCopyPasteKey, true);
+  }, []);
 
   // Hỗ trợ nhấn Delete / Backspace để xoá lớp hoặc nhóm đang chọn trong LayerDock.
   useEffect(() => {
@@ -1108,12 +1259,36 @@ export default function LayerDock() {
         <button
           type="button"
           className="zoom-btn"
+          onClick={() => void copyCurrentSelection()}
+          title="Sao chép lớp (Ctrl/Cmd+C)"
+          aria-label="Sao chép lớp"
+          disabled={
+            !selectedGroup &&
+            selectedIds.length === 0 &&
+            (!selected || (isBackground(selected) && selected.removed))
+          }
+        >
+          <Copy size={14} />
+        </button>
+        <button
+          type="button"
+          className="zoom-btn"
+          onClick={() => void pasteLayerFromClipboard()}
+          title="Dán lớp (Ctrl/Cmd+V)"
+          aria-label="Dán lớp"
+          disabled={!layerClipboard}
+        >
+          <ClipboardPaste size={14} />
+        </button>
+        <button
+          type="button"
+          className="zoom-btn"
           onClick={() => selected && duplicate(selected.id)}
-          title="Nhân bản lớp"
+          title="Nhân bản lớp (Ctrl/Cmd+J)"
           aria-label="Nhân bản lớp"
           disabled={!selected || isBackground(selected)}
         >
-          <Copy size={14} />
+          <CopyPlus size={14} />
         </button>
         <button
           type="button"
@@ -1161,6 +1336,21 @@ export default function LayerDock() {
                     icon: Pencil,
                     onSelect: () => startRename(menuGroup.id, menuGroup.name),
                   },
+                  {
+                    id: "copy-group",
+                    label: "Sao chép nhóm",
+                    icon: Copy,
+                    shortcut: "Ctrl/Cmd+C",
+                    onSelect: () => void copyGroupLayers(menuGroup),
+                  },
+                  {
+                    id: "paste-group",
+                    label: "Dán lớp",
+                    icon: ClipboardPaste,
+                    shortcut: "Ctrl/Cmd+V",
+                    disabled: !layerClipboard,
+                    onSelect: () => void pasteLayerFromClipboard(),
+                  },
                   { kind: "separator" },
                   {
                     id: "hide",
@@ -1185,6 +1375,22 @@ export default function LayerDock() {
                 ]
               : menuLayer && isBackground(menuLayer)
                 ? [
+                    {
+                      id: "bg-copy",
+                      label: "Sao chép lớp",
+                      icon: Copy,
+                      shortcut: "Ctrl/Cmd+C",
+                      onSelect: () => void copyLayerIds([menuLayer.id]),
+                    },
+                    {
+                      id: "bg-paste",
+                      label: "Dán lớp",
+                      icon: ClipboardPaste,
+                      shortcut: "Ctrl/Cmd+V",
+                      disabled: !layerClipboard,
+                      onSelect: () => void pasteLayerFromClipboard(),
+                    },
+                    { kind: "separator" as const },
                     {
                       id: "bg-hide",
                       label: menuLayer.hidden ? "Hiện lớp" : "Ẩn lớp",
@@ -1217,9 +1423,24 @@ export default function LayerDock() {
                 ? menuIds.length > 1
                   ? [
                       {
+                        id: "bulk-copy",
+                        label: `Sao chép ${menuIds.length} lớp`,
+                        icon: Copy,
+                        shortcut: "Ctrl/Cmd+C",
+                        onSelect: () => void copyLayerIds(menuIds),
+                      },
+                      {
+                        id: "bulk-paste",
+                        label: "Dán lớp",
+                        icon: ClipboardPaste,
+                        shortcut: "Ctrl/Cmd+V",
+                        disabled: !layerClipboard,
+                        onSelect: () => void pasteLayerFromClipboard(),
+                      },
+                      {
                         id: "bulk-duplicate",
                         label: `Nhân bản ${menuIds.length} lớp`,
-                        icon: Copy,
+                        icon: CopyPlus,
                         onSelect: () => bulkDuplicate(menuIds),
                       },
                       {
@@ -1317,9 +1538,24 @@ export default function LayerDock() {
                       onSelect: () => startRename(menuLayer.id, overlayName(menuLayer)),
                     },
                     {
+                      id: "copy-layer",
+                      label: "Sao chép lớp",
+                      icon: Copy,
+                      shortcut: "Ctrl/Cmd+C",
+                      onSelect: () => void copyLayerIds([menuLayer.id]),
+                    },
+                    {
+                      id: "paste-layer",
+                      label: "Dán lớp",
+                      icon: ClipboardPaste,
+                      shortcut: "Ctrl/Cmd+V",
+                      disabled: !layerClipboard,
+                      onSelect: () => void pasteLayerFromClipboard(),
+                    },
+                    {
                       id: "duplicate",
                       label: "Nhân bản lớp",
-                      icon: Copy,
+                      icon: CopyPlus,
                       shortcut: "Ctrl/Cmd+J",
                       onSelect: () => duplicate(menuLayer.id),
                     },

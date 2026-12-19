@@ -271,7 +271,7 @@ export default function PortraitPanel() {
 
           <div className="inspector-body">
             <p className="inspector-desc">
-              Chạy 100% tại trình duyệt (0đ). Mịn da giữ nét, sáng mắt, trắng răng, xoá mắt đỏ.
+              Mịn da giữ nét, sáng mắt, trắng răng, xoá mắt đỏ.
             </p>
             <div className="notice" data-portrait-engine={engine ?? "pending"} data-faces={faces.length}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>

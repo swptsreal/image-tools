@@ -10,6 +10,7 @@ import TargetKbPanel from "./TargetKbPanel";
 import AdjustPanel from "./AdjustPanel";
 import RedactPanel from "./RedactPanel";
 import CanvasPanel from "./CanvasPanel";
+import CanvasSizePanel from "./CanvasSizePanel";
 import CropPanel from "./CropPanel";
 import ComposePanel from "./ComposePanel";
 import RetouchPanel, { ClonePanel } from "./RetouchPanel";
@@ -28,6 +29,7 @@ const PANELS: Record<ClientPageId, () => React.JSX.Element> = {
   adjust: AdjustPanel,
   redact: RedactPanel,
   canvas: CanvasPanel,
+  "canvas-size": CanvasSizePanel,
   crop: CropPanel,
   compose: ComposePanel,
   clone: ClonePanel,

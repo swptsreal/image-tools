@@ -55,6 +55,7 @@ export type ClientPageId =
   | "adjust"
   | "redact"
   | "canvas"
+  | "canvas-size"
   | "crop"
   | "compose"
   | "clone"
@@ -89,12 +90,11 @@ export const GROUP_LABELS: Record<ToolGroup, string> = {
 
 export const GROUP_ORDER: ToolGroup[] = ["basic", "ai", "special", "docs", "utils"];
 
-/** 5 tool nhanh nằm ở toolbar ngang, không lặp lại ở rail dọc. */
+/** 4 tool nhanh nằm ở toolbar ngang, không lặp lại ở rail dọc. */
 export const QUICK_TOOL_IDS = [
   "compress",
   "resize",
   "crop",
-  "trim",
   "adjust",
 ];
 
@@ -186,7 +186,7 @@ export const TOOLS: ToolDef[] = [
     path: "/resize-image",
     title: "Transform",
     short: "Transform",
-    blurb: "Đổi kích thước, tạo ảnh thẻ 3×4/4×6 và ảnh sản phẩm chuẩn sàn thương mại điện tử.",
+    blurb: "Đổi kích thước ảnh, chỉnh kích thước canvas, cắt viền trắng, tạo ảnh thẻ 3×4/4×6 và ảnh sản phẩm.",
     accept: "image/*",
     group: "basic",
     controls: [
@@ -205,6 +205,19 @@ export const TOOLS: ToolDef[] = [
         ],
       },
     ],
+  },
+  {
+    id: "canvas-size",
+    path: "/canvas-size",
+    title: "Kích thước canvas",
+    short: "Canvas",
+    blurb: "Mở rộng hoặc thu hẹp khung canvas theo pixel mà không kéo giãn ảnh gốc — giữ nguyên mọi layer.",
+    accept: "image/*",
+    group: "basic",
+    hidden: true,
+    clientPage: "canvas-size",
+    controls: [],
+    note: "Chạy trên trình duyệt — 0 lượt, tự dịch chuyển mọi layer theo điểm neo.",
   },
   {
     id: "crop",
@@ -226,6 +239,7 @@ export const TOOLS: ToolDef[] = [
     blurb: "Tự động bỏ viền trắng/đồng màu quanh ảnh — hợp ảnh scan, ảnh sản phẩm.",
     accept: "image/*",
     group: "basic",
+    hidden: true,
     controls: [
       { kind: "range", name: "tolerance", label: "Độ nhạy màu viền", min: 0, max: 60, step: 1, default: 12 },
       { kind: "range", name: "keep", label: "Giữ lại viền", min: 0, max: 20, step: 1, default: 0, suffix: "px" },
@@ -509,7 +523,7 @@ export const TOOLS: ToolDef[] = [
     group: "basic",
     clientPage: "clone",
     controls: [],
-    note: "Chạy 100% tại trình duyệt (0đ). Mọi nét vẽ lưu vào layer Retouch riêng.",
+    note: "Mọi nét vẽ lưu vào layer Retouch riêng.",
   },
   {
     id: "retouch",
@@ -522,19 +536,19 @@ export const TOOLS: ToolDef[] = [
     hidden: true,
     clientPage: "retouch",
     controls: [],
-    note: "Chạy 100% tại trình duyệt (0đ). Mọi nét vẽ lưu vào layer Retouch riêng.",
+    note: "Mọi nét vẽ lưu vào layer Retouch riêng.",
   },
   {
     id: "portrait",
     path: "/portrait-retouch",
     title: "Chân dung",
     short: "Chân dung",
-    blurb: "Retouch chân dung, Vá mụn (Spot Healing) và làm mờ khuôn mặt — chạy 100% tại trình duyệt.",
+    blurb: "Retouch chân dung, Vá mụn (Spot Healing) và làm mờ khuôn mặt.",
     accept: "image/*",
     group: "ai",
     clientPage: "portrait",
     controls: [],
-    note: "Chạy 100% tại trình duyệt (0đ) bằng MediaPipe Face Landmarker + fallback BlazeFace.",
+    note: "Sử dụng MediaPipe Face Landmarker + fallback BlazeFace.",
   },
   {
     id: "batch",
@@ -581,6 +595,8 @@ export const TOOL_TAB_GROUPS: ToolTabGroup[] = [
     ariaLabel: "Công cụ Transform",
     tabs: [
       { id: "resize", label: "Resize" },
+      { id: "canvas-size", label: "Canvas" },
+      { id: "trim", label: "Cắt viền" },
       { id: "id-photo", label: "Ảnh thẻ" },
       { id: "product-photo", label: "Ảnh sản phẩm" },
     ],

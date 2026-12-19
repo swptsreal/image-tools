@@ -12,6 +12,7 @@ import {
   CircleDashed,
   ClipboardPaste,
   Copy,
+  CopyPlus,
   Crown,
   Download,
   Eraser,
@@ -71,6 +72,15 @@ import {
   type LayerStyle,
   type OverlayLayer,
 } from '../lib/layers';
+import {
+  copyLayersToClipboard,
+  copySelectionToClipboard,
+  getLayerClipboard,
+  hasClipboardReadPermission,
+  instantiateClipboardEntry,
+  readImageFromOsClipboard,
+  useLayerClipboard,
+} from '../lib/layer-clipboard';
 import {
   applyAdjustmentToCanvas,
   type AdjustmentKind,
@@ -199,6 +209,7 @@ interface BaseOverlay {
   style?: LayerStyle;
   lockAlpha?: boolean;
   fillOpacity?: number;
+  blur?: number;
   colorTag?: LayerColorTag | null;
 }
 
@@ -818,11 +829,13 @@ function paintOverlay(
   const maskActive = hasActiveMask(overlay);
   const styleActive = hasActiveStyle(overlay.style);
   const fillOpacity = Math.max(0, Math.min(1, Number(overlay.fillOpacity ?? 1)));
+  const blur = Math.max(0, Number(overlay.blur ?? 0));
 
   if (holes.length === 0 && !maskActive && !styleActive) {
     ctx.save();
     ctx.globalAlpha = overlay.opacity * fillOpacity;
     ctx.globalCompositeOperation = blendModeOf(overlay.blendMode);
+    if (blur > 0) ctx.filter = `blur(${blur * scale}px)`;
     orient(ctx, overlay, scale);
     drawOverlayContent(ctx, overlay, bitmaps, scale);
     ctx.restore();
@@ -840,6 +853,7 @@ function paintOverlay(
   const cctx = ctx2d(content);
   cctx.save();
   cctx.translate(-(box.x - pad), -(box.y - pad));
+  if (blur > 0) cctx.filter = `blur(${blur}px)`;
   drawOverlayContent(
     cctx,
     {
@@ -1128,13 +1142,7 @@ export default function ComposePanel() {
   const [selectionTick, setSelectionTick] = useState(0);
   const [featherPx, setFeatherPx] = useState(0);
   const [wandTolerance, setWandTolerance] = useState(32);
-  const selectionClipboardRef = useRef<{
-    url: string;
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-  } | null>(null);
+  const layerClipboard = useLayerClipboard();
   const [maskEditId, setMaskEditId] = useState<string | null>(null);
   const [genFillOpen, setGenFillOpen] = useState(false);
 
@@ -1431,7 +1439,7 @@ export default function ComposePanel() {
           void copySelection(true);
           break;
         case 'paste-selection':
-          pasteSelection();
+          void pasteSmart();
           break;
         case 'mask-from-selection':
           void maskFromSelection();
@@ -2457,39 +2465,128 @@ export default function ComposePanel() {
     octx.globalCompositeOperation = 'destination-in';
     octx.drawImage(selectionToMaskCanvas(mask), -mask.x, -mask.y);
     octx.globalCompositeOperation = 'source-over';
-    selectionClipboardRef.current = {
-      url: out.toDataURL('image/png'),
+    const url = out.toDataURL('image/png');
+    const blob = await toBlob(out, 'image/png');
+    await copySelectionToClipboard({
+      sourceDocKey: key,
+      url,
+      blob,
       x: mask.x,
       y: mask.y,
       w: width,
       h: height,
-    };
-    if (cut) await deleteSelection();
+    });
+    if (cut) {
+      await deleteSelection();
+      notify('Đã cắt vùng chọn vào clipboard.', 'success');
+    } else {
+      notify('Đã sao chép vùng chọn vào clipboard.', 'success');
+    }
   }
 
-  function pasteSelection() {
-    const clip = selectionClipboardRef.current;
-    if (!clip || !natural) return;
-    const id = crypto.randomUUID();
-    const overlay: ImageOverlay = {
-      id,
-      type: 'image',
-      name: 'Vùng chọn',
-      url: clip.url,
-      x: clip.x,
-      y: clip.y,
-      width: clip.w,
-      height: clip.h,
-      opacity: 1,
-      hidden: false,
-      locked: false,
-      groupId: selectedGroup,
-    };
-    setOverlays((prev) => [...prev, overlay]);
-    setSelected(id);
+  async function copyActiveLayerOrSelection(cut = false) {
+    const mask = selectionRef.current;
+    if (mask && hasSelectionPixels(mask)) {
+      await copySelection(cut);
+      return;
+    }
+    if (!image.active) return;
+    if (selectedGroup) {
+      const grp = groups.find((g) => g.id === selectedGroup);
+      if (!grp) return;
+      const children = image.active.layers.filter(
+        (layer): layer is OverlayLayer => !isBackground(layer) && layer.groupId === grp.id
+      );
+      if (children.length === 0) {
+        notify('Nhóm không có lớp nào để sao chép.', 'info');
+        return;
+      }
+      await copyLayersToClipboard(image.active, children, grp);
+      if (cut && !grp.locked) {
+        setOverlays((prev) => prev.filter((item) => item.groupId !== grp.id));
+        setGroups((prev) => prev.filter((item) => item.id !== grp.id));
+        setSelected(null);
+        notify(`Đã cắt nhóm "${grp.name}" vào clipboard.`, 'success');
+      } else {
+        notify(`Đã sao chép nhóm "${grp.name}" vào clipboard.`, 'success');
+      }
+      return;
+    }
+    const target = selected
+      ? image.active.layers.find((layer) => layer.id === selected) ?? null
+      : null;
+    if (!target || (isBackground(target) && target.removed)) return;
+    const { count } = await copyLayersToClipboard(image.active, [target]);
+    if (count === 0) return;
+    if (cut && !isBackground(target) && !target.locked) {
+      removeOverlay(target.id);
+      notify('Đã cắt lớp vào clipboard.', 'success');
+    } else {
+      notify('Đã sao chép lớp vào clipboard.', 'success');
+    }
+  }
+
+  async function copyOverlayFromCanvas(overlay: Overlay) {
+    if (!image.active) return;
+    const target = image.active.layers.find((layer) => layer.id === overlay.id);
+    if (!target) return;
+    const { count } = await copyLayersToClipboard(image.active, [target]);
+    if (count > 0) notify('Đã sao chép lớp vào clipboard.', 'success');
+  }
+
+  function pasteFromLayerClipboard(): boolean {
+    const entry = getLayerClipboard();
+    if (!entry || !natural || !key) return false;
+    const { layers: nextLayers, group: nextGroup } = instantiateClipboardEntry(
+      entry,
+      key,
+      natural,
+      { targetGroupId: selectedGroup }
+    );
+    if (nextLayers.length === 0) return false;
+    if (nextGroup) {
+      setGroups((prev) => [...prev, nextGroup]);
+    }
+    setOverlays((prev) => [...prev, ...(nextLayers as unknown as Overlay[])]);
+    const last = nextLayers[nextLayers.length - 1];
+    if (last) setSelected(last.id);
     setMode('select');
     setEditTab('layer');
     setDone(false);
+    setTick((value) => value + 1);
+    if (entry.kind === 'selection') {
+      notify('Đã dán vùng chọn.', 'success');
+    } else if (nextGroup) {
+      notify(`Đã dán nhóm "${nextGroup.name}".`, 'success');
+    } else if (nextLayers.length > 1) {
+      notify(`Đã dán ${nextLayers.length} lớp.`, 'success');
+    } else {
+      notify('Đã dán lớp.', 'success');
+    }
+    return true;
+  }
+
+  async function pasteSmart() {
+    const entry = getLayerClipboard();
+    if (entry) {
+      // Nếu trình duyệt đã có sẵn quyền đọc clipboard hệ thống (không bật popup),
+      // kiểm tra xem người dùng có vừa copy ảnh khác từ ngoài app hay không.
+      if (entry.osBlobFingerprint && (await hasClipboardReadPermission())) {
+        const os = await readImageFromOsClipboard();
+        if (os.status === 'image' && os.fingerprint !== entry.osBlobFingerprint) {
+          const ext = os.type.split('/')[1] || 'png';
+          await addImageFile(
+            new File([os.blob], `clipboard.${ext}`, { type: os.type }),
+            `clipboard.${ext}`
+          );
+          notify('Đã dán ảnh từ clipboard.', 'success');
+          return;
+        }
+      }
+      pasteFromLayerClipboard();
+      return;
+    }
+    await pasteFromClipboard();
   }
 
   async function deleteSelection() {
@@ -2786,11 +2883,27 @@ export default function ComposePanel() {
 
   function toggleMaskEdit(overlay: Overlay) {
     if (!overlay.mask?.ref) return;
-    if (maskEditId === overlay.id) {
+    if (maskEditId === overlay.id && !eraser) {
       setMaskEditId(null);
+      setMode('select');
+      clearLive();
       return;
     }
     setMaskEditId(overlay.id);
+    setEraser(false);
+    setMode('brush');
+  }
+
+  function toggleMaskErase(overlay: Overlay) {
+    if (!overlay.mask?.ref) return;
+    if (maskEditId === overlay.id && eraser) {
+      setMaskEditId(null);
+      setMode('select');
+      clearLive();
+      return;
+    }
+    setMaskEditId(overlay.id);
+    setEraser(true);
     setMode('brush');
   }
 
@@ -3019,21 +3132,28 @@ export default function ComposePanel() {
   }
 
   async function pasteFromClipboard() {
-    try {
-      const items = await navigator.clipboard.read();
-      for (const item of items) {
-        const type = item.types.find((value) => value.startsWith('image/'));
-        if (!type) continue;
-        const blob = await item.getType(type);
-        const ext = type.split('/')[1] || 'png';
-        await addImageFile(
-          new File([blob], `clipboard.${ext}`, { type }),
-          `clipboard.${ext}`
-        );
+    setError(null);
+    const entry = getLayerClipboard();
+    const os = await readImageFromOsClipboard();
+    if (os.status === 'image') {
+      if (entry && entry.osBlobFingerprint && entry.osBlobFingerprint === os.fingerprint) {
+        pasteFromLayerClipboard();
         return;
       }
+      const ext = os.type.split('/')[1] || 'png';
+      await addImageFile(
+        new File([os.blob], `clipboard.${ext}`, { type: os.type }),
+        `clipboard.${ext}`
+      );
+      notify('Đã dán ảnh từ clipboard.', 'success');
+      return;
+    }
+    if (entry && pasteFromLayerClipboard()) {
+      return;
+    }
+    if (os.status === 'empty') {
       setError('Clipboard không có ảnh.');
-    } catch {
+    } else {
       setError('Không đọc được clipboard. Hãy cấp quyền hoặc dùng Ctrl/Cmd+V.');
     }
   }
@@ -3283,22 +3403,27 @@ export default function ComposePanel() {
     return true;
   }
 
-  function drawEraserCursor(p: { x: number; y: number }) {
+  function drawBrushCursor(p: { x: number; y: number }, dashed: boolean, width = drawWidthValue) {
     const ctx = liveContext();
     if (!ctx) return;
+    if (liveRef.current) liveRef.current.style.opacity = '1';
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-    const radius = Math.max(6, drawWidthValue / 2);
+    const radius = Math.max(2, width / 2);
+    const rect = overlayRef.current?.getBoundingClientRect();
+    const pxScale =
+      natural && rect && rect.width > 0 ? natural.w / rect.width : 1;
+    const lw = Math.max(1, 1.4 * pxScale);
     ctx.save();
     ctx.beginPath();
     ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)';
-    ctx.lineWidth = Math.max(1, radius * 0.22);
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.72)';
+    ctx.lineWidth = lw;
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(p.x, p.y, radius + Math.max(1, radius * 0.22), 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-    ctx.setLineDash([radius * 0.7, radius * 0.6]);
-    ctx.lineWidth = Math.max(1, radius * 0.16);
+    ctx.arc(p.x, p.y, radius + lw, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+    if (dashed) ctx.setLineDash([Math.max(3, 4 * pxScale), Math.max(2.5, 3 * pxScale)]);
+    ctx.lineWidth = lw;
     ctx.stroke();
     ctx.restore();
   }
@@ -3712,8 +3837,7 @@ export default function ComposePanel() {
         selectedOverlay,
         null
       );
-      if (paint.erase) drawEraserCursor(paint.last);
-      else ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      drawBrushCursor(paint.last, paint.erase, paint.width);
       return;
     }
 
@@ -3752,7 +3876,7 @@ export default function ComposePanel() {
     if (eraseRef.current) {
       paintScene(erasedList(eraseRef.current), null, null);
       const p = eraseRef.current.last;
-      if (p) drawEraserCursor(p);
+      if (p) drawBrushCursor(p, true, drawWidthValue);
       return;
     }
     if (drag.current) paintDragPreview();
@@ -4275,6 +4399,15 @@ export default function ComposePanel() {
 
     const start = drag.current;
     if (!start) {
+      if (mode === 'brush' && natural) {
+        const p = point(event);
+        const width =
+          maskEditId || eraser
+            ? drawWidthValue
+            : previewStrokeWidth(penKind, drawWidthValue);
+        drawBrushCursor(p, eraser, width);
+        return;
+      }
       if (mode === 'eyedropper' && natural) {
         const p = point(event);
         const hex = sampleCanvasColor(p);
@@ -4438,9 +4571,9 @@ export default function ComposePanel() {
         label: 'Chọn toàn bộ ảnh',
         handler: selectAll,
       },
-      { keys: 'mod+c', label: 'Sao chép vùng chọn', handler: () => void copySelection(false) },
-      { keys: 'mod+x', label: 'Cắt vùng chọn', handler: () => void copySelection(true) },
-      { keys: 'mod+v', label: 'Dán vùng chọn', handler: pasteSelection },
+      { keys: 'mod+c', label: 'Sao chép vùng chọn / lớp', handler: () => void copyActiveLayerOrSelection(false) },
+      { keys: 'mod+x', label: 'Cắt vùng chọn / lớp', handler: () => void copyActiveLayerOrSelection(true) },
+      { keys: 'mod+v', label: 'Dán vùng chọn / lớp', handler: () => void pasteSmart() },
       {
         keys: 'alt+backspace',
         label: 'Tô màu vùng chọn',
@@ -4489,7 +4622,11 @@ export default function ComposePanel() {
         allowInInput: true,
         handler: () => {
           if (selectionRef.current) applySelectionMask(null);
-          else setSelected(null);
+          else if (maskEditId) {
+            setMaskEditId(null);
+            setMode('select');
+            clearLive();
+          } else setSelected(null);
           (document.activeElement as HTMLElement | null)?.blur();
         },
       },
@@ -4542,7 +4679,7 @@ export default function ComposePanel() {
           shortcut: 'Ctrl/Cmd+X',
           onSelect: () => void copySelection(true),
         },
-        { id: 'sel-paste', label: 'Dán vùng chọn', shortcut: 'Ctrl/Cmd+V', disabled: !selectionClipboardRef.current, onSelect: pasteSelection },
+        { id: 'sel-paste', label: 'Dán vùng chọn', shortcut: 'Ctrl/Cmd+V', disabled: !layerClipboard, onSelect: () => void pasteSmart() },
         { kind: 'separator' },
       ]
     : [];
@@ -4746,7 +4883,19 @@ export default function ComposePanel() {
               onPointerMove={onMove}
               onPointerUp={onUp}
               onPointerCancel={onUp}
-              onPointerLeave={() => setEyedropHover(null)}
+              onPointerLeave={() => {
+                setEyedropHover(null);
+                if (
+                  !strokeRef.current &&
+                  !shapeDraftRef.current &&
+                  !selectDraftRef.current &&
+                  !maskPaintRef.current &&
+                  !eraseRef.current &&
+                  !drag.current
+                ) {
+                  clearLive();
+                }
+              }}
               onContextMenu={onCanvasContext}
               onDoubleClick={() => {
                 if (selectedOverlay?.type === 'text') textRef.current?.focus();
@@ -5160,13 +5309,23 @@ export default function ComposePanel() {
                         <>
                           <button
                             type="button"
-                            className={`prop-icon-btn${maskEditId === selectedOverlay.id ? ' active' : ''}`}
+                            className={`prop-icon-btn${maskEditId === selectedOverlay.id && !eraser ? ' active' : ''}`}
                             onClick={() => toggleMaskEdit(selectedOverlay)}
-                            aria-pressed={maskEditId === selectedOverlay.id}
-                            title="Sửa mask (Cọ: hiện · Tẩy: ẩn)"
+                            aria-pressed={maskEditId === selectedOverlay.id && !eraser}
+                            title="Sửa mask — Cọ vẽ hiện (trắng)"
                             aria-label="Sửa mask"
                           >
                             <Brush size={14} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className={`prop-icon-btn${maskEditId === selectedOverlay.id && eraser ? ' active' : ''}`}
+                            onClick={() => toggleMaskErase(selectedOverlay)}
+                            aria-pressed={maskEditId === selectedOverlay.id && eraser}
+                            title="Tẩy mask — Vẽ ẩn"
+                            aria-label="Tẩy mask"
+                          >
+                            <Eraser size={14} aria-hidden="true" />
                           </button>
                           <button
                             type="button"
@@ -5203,11 +5362,41 @@ export default function ComposePanel() {
                       )}
                     </div>
                   </div>
+                  {selectedOverlay.mask?.ref && maskEditId === selectedOverlay.id && (
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        marginTop: 8,
+                        paddingTop: 8,
+                        borderTop: '1px solid var(--border)',
+                        fontSize: 12,
+                        color: 'var(--muted)',
+                      }}
+                    >
+                      <span>Cỡ cọ</span>
+                      <input
+                        type="range"
+                        min={2}
+                        max={Math.max(200, Math.round((natural?.w ?? 2000) * 0.25))}
+                        value={drawWidthValue}
+                        onChange={(e) => setDrawWidth(Number(e.target.value))}
+                        aria-label="Cỡ cọ sửa mask"
+                        style={{ flex: 1 }}
+                      />
+                      <span style={{ minWidth: 38, textAlign: 'right' }}>
+                        {drawWidthValue}px
+                      </span>
+                    </label>
+                  )}
                   <div className="hint prop-info">
                     {selectedOverlay.mask?.ref
                       ? maskEditId === selectedOverlay.id
-                        ? 'Cọ = hiện (trắng), Tẩy = ẩn. Nhả chuột để lưu.'
-                        : 'Đang có layer mask. Bấm icon cọ để sửa mask.'
+                        ? eraser
+                          ? 'Đang ở chế độ Tẩy ẩn: tô lên vùng muốn giấu. Nhả chuột để lưu.'
+                          : 'Đang ở chế độ Cọ hiện: tô lên vùng bị che để hiện lại. Nhả chuột để lưu.'
+                        : 'Bấm icon Cọ (vẽ hiện) hoặc Tẩy (vẽ ẩn) để chỉnh mask.'
                       : 'Tạo vùng chọn rồi bấm icon tạo mask (hoặc Xoá vùng chọn để ẩn).'}
                   </div>
                 </div>
@@ -5652,39 +5841,74 @@ export default function ComposePanel() {
                     </div>
                   </div>
                   {selectedOverlay.type !== 'adjust' && (
-                    <div className="prop-inline-slider">
-                      <span className="prop-label">Fill</span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        step={1}
-                        value={Math.round((selectedOverlay.fillOpacity ?? 1) * 100)}
-                        aria-label="Fill opacity"
-                        onChange={(e) =>
-                          updateOverlay(selectedOverlay.id, {
-                            fillOpacity: Number(e.target.value) / 100,
-                          } as Partial<Overlay>)
-                        }
-                      />
-                      <input
-                        className="input prop-num-compact"
-                        type="number"
-                        min={0}
-                        max={100}
-                        step={1}
-                        value={Math.round((selectedOverlay.fillOpacity ?? 1) * 100)}
-                        aria-label="Fill opacity (tuỳ chỉnh)"
-                        onChange={(e) => {
-                          const next = Number(e.target.value);
-                          if (!Number.isFinite(next)) return;
-                          updateOverlay(selectedOverlay.id, {
-                            fillOpacity: Math.max(0, Math.min(100, next)) / 100,
-                          } as Partial<Overlay>);
-                        }}
-                      />
-                      <span className="prop-unit">%</span>
-                    </div>
+                    <>
+                      <div className="prop-inline-slider">
+                        <span className="prop-label">Fill</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={1}
+                          value={Math.round((selectedOverlay.fillOpacity ?? 1) * 100)}
+                          aria-label="Fill opacity"
+                          onChange={(e) =>
+                            updateOverlay(selectedOverlay.id, {
+                              fillOpacity: Number(e.target.value) / 100,
+                            } as Partial<Overlay>)
+                          }
+                        />
+                        <input
+                          className="input prop-num-compact"
+                          type="number"
+                          min={0}
+                          max={100}
+                          step={1}
+                          value={Math.round((selectedOverlay.fillOpacity ?? 1) * 100)}
+                          aria-label="Fill opacity (tuỳ chỉnh)"
+                          onChange={(e) => {
+                            const next = Number(e.target.value);
+                            if (!Number.isFinite(next)) return;
+                            updateOverlay(selectedOverlay.id, {
+                              fillOpacity: Math.max(0, Math.min(100, next)) / 100,
+                            } as Partial<Overlay>);
+                          }}
+                        />
+                        <span className="prop-unit">%</span>
+                      </div>
+                      <div className="prop-inline-slider" style={{ marginTop: 6 }}>
+                        <span className="prop-label">Blur</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={50}
+                          step={0.5}
+                          value={Math.min(50, Math.max(0, Number(selectedOverlay.blur ?? 0)))}
+                          aria-label="Blur"
+                          onChange={(e) =>
+                            updateOverlay(selectedOverlay.id, {
+                              blur: Number(e.target.value),
+                            } as Partial<Overlay>)
+                          }
+                        />
+                        <input
+                          className="input prop-num-compact"
+                          type="number"
+                          min={0}
+                          max={100}
+                          step={1}
+                          value={Math.round(Number(selectedOverlay.blur ?? 0) * 10) / 10}
+                          aria-label="Blur (tuỳ chỉnh)"
+                          onChange={(e) => {
+                            const next = Number(e.target.value);
+                            if (!Number.isFinite(next)) return;
+                            updateOverlay(selectedOverlay.id, {
+                              blur: Math.max(0, Math.min(100, next)),
+                            } as Partial<Overlay>);
+                          }}
+                        />
+                        <span className="prop-unit">px</span>
+                      </div>
+                    </>
                   )}
                 </div>
               )}
@@ -6872,9 +7096,23 @@ export default function ComposePanel() {
               ? [
                   ...selectionMenuItems,
                   {
+                    id: 'copy-layer',
+                    label: 'Sao chép lớp',
+                    icon: Copy,
+                    shortcut: 'Ctrl/Cmd+C',
+                    onSelect: () => void copyOverlayFromCanvas(menuOverlay),
+                  },
+                  {
+                    id: 'paste-layer',
+                    label: 'Dán ảnh / lớp từ clipboard',
+                    icon: ClipboardPaste,
+                    shortcut: 'Ctrl/Cmd+V',
+                    onSelect: () => void pasteFromClipboard(),
+                  },
+                  {
                     id: 'duplicate',
                     label: 'Nhân bản lớp',
-                    icon: Copy,
+                    icon: CopyPlus,
                     shortcut: 'Ctrl/Cmd+J',
                     onSelect: () => duplicateOverlay(menuOverlay.id),
                   },

@@ -39,6 +39,8 @@ export type OverlayLayer = Record<string, unknown> & {
   lockAlpha?: boolean;
   /** Độ đục của nội dung (tách khỏi opacity của cả style). */
   fillOpacity?: number;
+  /** Làm mờ không phá huỷ (Gaussian blur theo px). */
+  blur?: number;
   /** Nhãn màu layer kiểu Photoshop. */
   colorTag?: LayerColorTag | null;
 };
@@ -357,6 +359,7 @@ export function transformLayers(layers: Layer[], t: LayerTransform): Layer[] {  
       };
     }
     if (typeof layer.radius === "number") next.radius = layer.radius * Math.min(sx, sy);
+    if (typeof layer.blur === "number") next.blur = layer.blur * Math.min(sx, sy);
     if (typeof layer.strokeWidth === "number") {
       next.strokeWidth = layer.strokeWidth * Math.min(sx, sy);
     }

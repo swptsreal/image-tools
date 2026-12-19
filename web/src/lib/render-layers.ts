@@ -285,12 +285,14 @@ async function drawOverlay(
   const maskActive = hasActiveMask({ mask: overlay.mask as LayerMask | undefined });
   const styleActive = hasActiveStyle(overlay.style as never);
   const fillOpacity = Math.max(0, Math.min(1, Number(overlay.fillOpacity ?? 1)));
+  const blur = Math.max(0, Number(overlay.blur ?? 0));
   const opacity = Number(overlay.opacity ?? 1);
 
   if (!holes.length && !maskActive && !styleActive) {
     ctx.save();
     ctx.globalAlpha = opacity * fillOpacity;
     ctx.globalCompositeOperation = blendOf(overlay.blendMode);
+    if (blur > 0) ctx.filter = `blur(${blur * scale}px)`;
     orient(ctx, overlay, scale);
     await drawOverlayContent(ctx, overlay, scale);
     ctx.restore();
@@ -308,6 +310,7 @@ async function drawOverlay(
   const cctx = ctx2d(content);
   cctx.save();
   cctx.translate(-(box.x - pad), -(box.y - pad));
+  if (blur > 0) cctx.filter = `blur(${blur}px)`;
   await drawOverlayContent(
     cctx,
     {
