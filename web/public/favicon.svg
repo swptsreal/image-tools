@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="it-bg" x1="4" y1="2" x2="60" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3f7cff" />
+      <stop offset="52%" stop-color="#697bff" />
+      <stop offset="100%" stop-color="#9b72ff" />
+    </linearGradient>
+    <radialGradient id="it-glow" cx="18%" cy="14%" r="65%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="it-front" x1="15" y1="23" x2="41" y2="49" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#e5ecff" />
+    </linearGradient>
+    <linearGradient id="it-overlap" x1="25" y1="23" x2="41" y2="39" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5b8cff" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#8b6cff" stop-opacity="0.48" />
+    </linearGradient>
+  </defs>
+
+  <!-- Squircle tile -->
+  <rect width="64" height="64" rx="15" fill="url(#it-bg)" />
+  <rect width="64" height="64" rx="15" fill="url(#it-glow)" />
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="14.25" stroke="#ffffff" stroke-opacity="0.24" stroke-width="1.5" />
+
+  <!-- Top-left crop bracket -->
+  <path
+    d="M11.5 23.5V16C11.5 13.5147 13.5147 11.5 16 11.5H23.5"
+    stroke="#ffffff"
+    stroke-opacity="0.92"
+    stroke-width="3.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Bottom-right crop bracket -->
+  <path
+    d="M52.5 40.5V48C52.5 50.4853 50.4853 52.5 48 52.5H40.5"
+    stroke="#ffffff"
+    stroke-opacity="0.92"
+    stroke-width="3.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Back frosted layer -->
+  <rect
+    x="25"
+    y="14"
+    width="25"
+    height="25"
+    rx="6"
+    fill="#ffffff"
+    fill-opacity="0.24"
+    stroke="#ffffff"
+    stroke-opacity="0.52"
+    stroke-width="1.6"
+  />
+
+  <!-- Front active layer -->
+  <rect
+    x="14"
+    y="25"
+    width="25"
+    height="25"
+    rx="6"
+    fill="url(#it-front)"
+  />
+
+  <!-- Layer overlap accent (intersection of front & back planes) -->
+  <path
+    d="M25 25H33C36.3137 25 39 27.6863 39 31V39H31C27.6863 39 25 36.3137 25 33V25Z"
+    fill="url(#it-overlap)"
+  />
+</svg>

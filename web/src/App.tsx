@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { api, type AppState } from "./api";
 import { StateContext } from "./state";
 import { StatusProvider } from "./status-context";
@@ -18,6 +18,22 @@ import PrivacyPage from "./pages/PrivacyPage";
 import LicensesPage from "./pages/LicensesPage";
 import ClientPanel from "./panels/PanelSwitch";
 
+const INITIAL_APP_STATE: AppState = {
+  public: true,
+  config: {
+    fileTtlHours: 24,
+    maxUploadMb: 25,
+    avifMaxDim: 1200,
+    dailyLimit: 100,
+  },
+  usage: {
+    used: 0,
+    limit: 100,
+    remaining: null,
+    resetAt: 0,
+  },
+};
+
 /** Toàn bộ công cụ sống trong một editor duy nhất. */
 function EditorRoute() {
   const { toolId } = useEditor();
@@ -27,34 +43,28 @@ function EditorRoute() {
   return <EditorPage />;
 }
 
-/** Link cũ (/compress-image, /ocr…) → mở editor với đúng công cụ. */
-function LegacyRoute() {
-  const { openTool } = useEditor();
-  const navigate = useNavigate();
+/** URL từng công cụ (/compress-image, /remove-background, /ocr…) giữ nguyên đường dẫn và mở thẳng trong editor. */
+function ToolRoute() {
   const location = useLocation();
   const tool = toolByPath(location.pathname);
 
-  useEffect(() => {
-    if (tool) openTool(tool.id);
-    else navigate("/", { replace: true });
-  }, [tool, openTool, navigate]);
+  if (!tool) return <Navigate to="/" replace />;
+  if (location.pathname !== tool.path) return <Navigate to={tool.path} replace />;
 
-  return <div className="empty">Đang mở editor…</div>;
+  return <EditorRoute />;
 }
 
 export default function App() {
-  const [state, setState] = useState<AppState | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [state, setState] = useState<AppState>(INITIAL_APP_STATE);
 
   const load = useCallback(() => {
     api
       .state()
       .then((next) => {
         setState(next);
-        setError(null);
       })
-      .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : "Không tải được cấu hình.");
+      .catch(() => {
+        /* Giữ cấu hình mặc định để công cụ chạy trình duyệt và nội dung SEO vẫn hiển thị bình thường. */
       });
   }, []);
 
@@ -62,26 +72,8 @@ export default function App() {
     load();
   }, [load]);
 
-  if (error) {
-    return (
-      <div className="content" style={{ maxWidth: 560, margin: "60px auto" }}>
-        <div className="card">
-          <h1 style={{ fontSize: 19, marginBottom: 10 }}>Không kết nối được máy chủ</h1>
-          <div className="notice error" style={{ marginTop: 8 }}>
-            {error}
-          </div>
-          <button type="button" className="btn btn-primary" style={{ marginTop: 16 }} onClick={load}>
-            Thử lại
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (!state) return <div className="empty">Đang tải…</div>;
-
   const applyUsage = (usage: AppState["usage"]) => {
-    setState((prev) => (prev ? { ...prev, usage } : prev));
+    setState((prev) => ({ ...prev, usage }));
   };
 
   return (
@@ -100,7 +92,7 @@ export default function App() {
                         <Route path="/history" element={<History />} />
                         <Route path="/privacy" element={<PrivacyPage />} />
                         <Route path="/licenses" element={<LicensesPage />} />
-                        <Route path="*" element={<LegacyRoute />} />
+                        <Route path="*" element={<ToolRoute />} />
                       </Route>
                     </Routes>
                   </AgentProvider>

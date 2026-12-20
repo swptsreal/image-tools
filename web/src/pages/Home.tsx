@@ -1,10 +1,45 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { ChevronDown, Layers, ShieldCheck, Sparkles, Zap } from "lucide-react";
 import { api, formatBytes, type ApiJob } from "../api";
 import { useFiles } from "../files";
 import { useEditor } from "../editor-context";
 import { usePanelStatus } from "../status-context";
-import { GROUP_LABELS, GROUP_ORDER, TOOLS, toolLabel, toolsByGroup, type ToolDef } from "../tools";
+import {
+  GROUP_LABELS,
+  GROUP_ORDER,
+  TOOLS,
+  hiddenToolsByGroup,
+  toolLabel,
+  toolsByGroup,
+  type ToolDef,
+} from "../tools";
+import { GROUP_DESCRIPTIONS, HOME_FAQ } from "../seo";
 import { ToolIcon } from "../icons";
+import { BrandLockup } from "../components/BrandLogo";
+import PageFooter from "../components/PageFooter";
+
+const HIGHLIGHTS = [
+  {
+    icon: ShieldCheck,
+    title: "Riêng tư mặc định",
+    desc: "Phần lớn công cụ xử lý 100% tại trình duyệt — ảnh không rời máy bạn. Tác vụ GPU Cloudflare tự xoá sau 24 giờ.",
+  },
+  {
+    icon: Layers,
+    title: "Từ sửa nhanh đến thiết kế",
+    desc: "Đủ nén KB, ảnh thẻ 3×4, OCR, PDF đến Layer Mask, Curves/LUT, Multi-page, Brand Kit và trộn dữ liệu CSV.",
+  },
+  {
+    icon: Zap,
+    title: "Miễn phí · Không watermark",
+    desc: "Mở lên là dùng ngay, không cần tài khoản hay cài đặt. Xuất lẻ hoặc tải hàng loạt dạng ZIP và PDF 300 DPI.",
+  },
+  {
+    icon: Sparkles,
+    title: "AI cục bộ & Trợ lý Gemini",
+    desc: "Tách nền BiRefNet, tăng nét ESRGAN, retouch MediaPipe và tuỳ chọn Trợ lý AI dùng Gemini API key cá nhân.",
+  },
+];
 
 export default function Home() {
   const [jobs, setJobs] = useState<ApiJob[] | null>(null);
@@ -33,7 +68,9 @@ export default function Home() {
       });
   }, []);
 
-  function open(tool: ToolDef) {
+  function open(e: MouseEvent<HTMLAnchorElement>, tool: ToolDef) {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
     openTool(tool.id);
   }
 
@@ -47,14 +84,19 @@ export default function Home() {
     <div className="launcher">
       <div className="launcher-hero">
         <div>
+          <div className="home-brand-row">
+            <BrandLockup markSize={28} />
+            <span className="home-pill">Miễn phí · Không đăng nhập · Không watermark</span>
+          </div>
           <h1>
-            {TOOLS.length} công cụ ảnh,
+            {TOOLS.length} công cụ xử lý &amp; thiết kế ảnh,
             <br />
             chạy ngay trên trình duyệt
           </h1>
           <p>
-            Miễn phí, không cần đăng nhập. Phần lớn công cụ xử lý tại máy bạn; các công cụ cần
-            GPU mới gửi ảnh tới Cloudflare và xoá sau 24 giờ.
+            Nén ảnh theo KB, xoá nền AI, tạo ảnh thẻ 3×4, ảnh sản phẩm sàn TMĐT, trích chữ OCR
+            tiếng Việt, ghép ảnh PDF đến studio thiết kế đa lớp — ưu tiên xử lý cục bộ trên máy
+            bạn, an toàn và tức thì.
           </p>
           <div className="home-design-cta">
             <button
@@ -121,26 +163,48 @@ export default function Home() {
             }}
           />
           <div className="dropzone-title">Thả ảnh để bắt đầu</div>
-          <div className="dropzone-sub">Mở editor với ảnh của bạn</div>
+          <div className="dropzone-sub">Hỗ trợ JPG, PNG, WebP, AVIF, HEIC, SVG · Mở ngay trong editor</div>
         </div>
       </div>
 
+      <section className="home-highlights" aria-label="Điểm nổi bật của Image Tools">
+        {HIGHLIGHTS.map((item) => {
+          const Icon = item.icon;
+          return (
+            <div className="home-hl-card" key={item.title}>
+              <span className="home-hl-icon" aria-hidden="true">
+                <Icon size={16} strokeWidth={1.85} />
+              </span>
+              <div>
+                <h2>{item.title}</h2>
+                <p>{item.desc}</p>
+              </div>
+            </div>
+          );
+        })}
+      </section>
+
       {GROUP_ORDER.map((group) => {
         const tools = toolsByGroup(group);
-        if (tools.length === 0) return null;
+        const subTools = hiddenToolsByGroup(group);
+        const totalInGroup = tools.length + subTools.length;
+        if (totalInGroup === 0) return null;
         return (
           <section key={group}>
             <div className="cat-head">
-              <span className="cat-title">{GROUP_LABELS[group]}</span>
-              <span className="cat-count">{tools.length} công cụ</span>
+              <div className="cat-meta">
+                <h2 className="cat-title">{GROUP_LABELS[group]}</h2>
+                <span className="cat-count">{totalInGroup} công cụ</span>
+              </div>
+              <p className="cat-desc">{GROUP_DESCRIPTIONS[group]}</p>
             </div>
             <div className="tool-grid">
               {tools.map((tool) => (
-                <button
+                <a
                   key={tool.id}
-                  type="button"
+                  href={tool.path}
                   className="tool-card"
-                  onClick={() => open(tool)}
+                  onClick={(e) => open(e, tool)}
                 >
                   <span className="tool-card-icon">
                     <ToolIcon id={tool.id} size={16} />
@@ -152,16 +216,38 @@ export default function Home() {
                     </h3>
                     <p>{tool.blurb}</p>
                   </span>
-                </button>
+                </a>
               ))}
             </div>
+            {subTools.length > 0 && (
+              <div className="subtool-strip" aria-label={`Công cụ mở rộng trong nhóm ${GROUP_LABELS[group]}`}>
+                <span className="subtool-label">Truy cập nhanh:</span>
+                {subTools.map((sub) => (
+                  <a
+                    key={sub.id}
+                    href={sub.path}
+                    className="subtool-pill"
+                    title={sub.blurb}
+                    onClick={(e) => open(e, sub)}
+                  >
+                    <ToolIcon id={sub.id} size={13} />
+                    <span>{sub.title}</span>
+                    {sub.badge && <span className="subtool-badge">{sub.badge}</span>}
+                  </a>
+                ))}
+              </div>
+            )}
           </section>
         );
       })}
 
       <div className="card">
         <div className="card-title">Gần đây</div>
-        {jobs === null && <div className="empty" aria-hidden="true">&nbsp;</div>}
+        {jobs === null && (
+          <div className="empty" aria-hidden="true">
+            &nbsp;
+          </div>
+        )}
         {jobs !== null && jobs.length === 0 && (
           <div className="empty">Chưa có ảnh nào. Chọn một công cụ ở trên để bắt đầu.</div>
         )}
@@ -184,6 +270,25 @@ export default function Home() {
           </div>
         )}
       </div>
+
+      <section className="card home-faq" aria-labelledby="home-faq-title">
+        <div className="card-title" id="home-faq-title">
+          Câu hỏi thường gặp
+        </div>
+        <div className="faq-list">
+          {HOME_FAQ.map((item) => (
+            <details className="faq-item" key={item.question}>
+              <summary className="faq-q">
+                <span>{item.question}</span>
+                <ChevronDown size={15} className="faq-chevron" aria-hidden="true" />
+              </summary>
+              <p className="faq-a">{item.answer}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+
+      <PageFooter />
     </div>
   );
 }

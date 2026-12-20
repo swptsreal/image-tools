@@ -1,0 +1,63 @@
+{
+  "name": "Image Tools — Xử lý & thiết kế ảnh miễn phí trên trình duyệt",
+  "short_name": "Image Tools",
+  "description": "27 công cụ xử lý ảnh, AI tách nền, nén theo KB, ảnh thẻ 3×4, OCR tiếng Việt, ghép ảnh PDF và studio thiết kế đa lớp miễn phí ngay trên trình duyệt.",
+  "lang": "vi",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#0a0c11",
+  "background_color": "#0a0c11",
+  "categories": ["photo", "graphics", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Chỉnh sửa & thiết kế ảnh",
+      "short_name": "Edit",
+      "description": "Mở studio thiết kế đa lớp, thêm chữ, logo, vẽ tay và mẫu sẵn",
+      "url": "/edit",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Xoá nền ảnh AI",
+      "short_name": "Xoá nền",
+      "description": "Tách chủ thể khỏi nền bằng AI, xuất PNG trong suốt hoặc thay nền",
+      "url": "/remove-background",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Nén ảnh nhanh",
+      "short_name": "Nén ảnh",
+      "description": "Giảm dung lượng ảnh JPG, PNG, WebP, AVIF hoặc nén theo KB",
+      "url": "/compress-image",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Tạo ảnh thẻ 3×4, 4×6",
+      "short_name": "Ảnh thẻ",
+      "description": "Tách nền, thay phông và cắt đúng khổ ảnh thẻ kèm file in PDF 300 DPI",
+      "url": "/id-photo",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

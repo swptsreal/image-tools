@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Quick Image Tools — Cloudflare Worker + Images + D1 + R2",
+  "description": "Image Tools — 26 công cụ xử lý và thiết kế ảnh miễn phí ngay trên trình duyệt (Cloudflare Workers + Images + D1 + R2)",
   "scripts": {
     "postinstall": "npm --prefix web ci --include=dev --no-audit --no-fund",
     "dev:api": "wrangler dev",

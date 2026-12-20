@@ -1,4 +1,5 @@
 import { KIND_LABELS, LICENSES, type LicenseKind } from '../data/licenses';
+import PageFooter from '../components/PageFooter';
 
 const ORDER: LicenseKind[] = ['runtime', 'asset', 'build'];
 
@@ -60,6 +61,8 @@ export default function LicensesPage() {
         </a>
         .
       </div>
+
+      <PageFooter />
     </>
   );
 }

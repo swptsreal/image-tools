@@ -638,6 +638,7 @@ export function hubToolIdOf(toolId: string): string {
 }
 
 export function toolByPath(path: string): ToolDef | undefined {
+  const normalized = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
   const alias: Record<string, string> = {
     "/watermark": "edit",
     "/watermark-logo": "edit",
@@ -646,8 +647,17 @@ export function toolByPath(path: string): ToolDef | undefined {
     "/pipeline": "id-photo",
     "/transform": "resize",
   };
-  const id = alias[path] ?? path;
-  return TOOLS.find((t) => t.id === id || t.path === path);
+  const id = alias[normalized] ?? normalized;
+  return TOOLS.find((t) => t.id === id || t.path === normalized);
+}
+
+export function isEditorPath(pathname: string): boolean {
+  const normalized = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  return normalized === "/editor" || Boolean(toolByPath(normalized));
+}
+
+export function hiddenToolsByGroup(group: ToolGroup): ToolDef[] {
+  return TOOLS.filter((tool) => tool.group === group && Boolean(tool.hidden));
 }
 
 export function toolLabel(id: string): string {

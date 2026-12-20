@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { Command, History, Infinity as InfinityIcon, Keyboard, ListRestart, WandSparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useAppState } from "../state";
@@ -9,8 +9,10 @@ import { backgroundFile, flattenDocument } from "../lib/render-layers";
 import { usePreview } from "../preview-context";
 import { useShortcuts } from "../shortcuts-context";
 import { useToolMode } from "../tool-mode-context";
-import { GROUP_LABELS, GROUP_ORDER, QUICK_TOOL_IDS, TOOLS, hubToolIdOf, toolsByGroup } from "../tools";
+import { GROUP_LABELS, GROUP_ORDER, QUICK_TOOL_IDS, TOOLS, hubToolIdOf, isEditorPath, toolsByGroup } from "../tools";
+import { usePageMeta } from "../seo";
 import { ToolIcon } from "../icons";
+import { BrandMark } from "./BrandLogo";
 import DownloadButton from "./DownloadButton";
 import ShortcutHelp from "./ShortcutHelp";
 import HistoryPanel from "./HistoryPanel";
@@ -79,7 +81,7 @@ export default function Layout() {
         label: "Mở/đóng trợ lý AI",
         allowInInput: true,
         handler: () => {
-          if (location.pathname === "/editor") toggleAgent();
+          if (isEditorPath(location.pathname)) toggleAgent();
         },
       },
       {
@@ -194,8 +196,10 @@ export default function Layout() {
     50,
   );
 
-  const isEditor = location.pathname === "/editor";
+  const isEditor = isEditorPath(location.pathname);
   const activeTool = TOOLS.find((tool) => tool.id === toolId);
+
+  usePageMeta(location.pathname, toolId);
 
   function openDesignTools() {
     if (isEditor && toolId === "edit") {
@@ -319,8 +323,8 @@ export default function Layout() {
   return (
     <div className="app">
       <aside className="rail">
-        <NavLink to="/" className="rail-brand" title="Trang chủ">
-          IT
+        <NavLink to="/" className="rail-brand" title="Image Tools — Trang chủ" aria-label="Image Tools — Trang chủ">
+          <BrandMark size={34} />
         </NavLink>
 
         <button
@@ -372,7 +376,9 @@ export default function Layout() {
       <div className="app-main">
         <header className="topbar">
           <div className="crumb">
-            <span>Image Tools</span>
+            <Link to="/" className="crumb-brand">
+              Image Tools
+            </Link>
             <span>/</span>
             <b>{title}</b>
           </div>

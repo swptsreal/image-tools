@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, formatBytes, savedPercent, type ApiJob } from "../api";
 import { usePanelStatus } from "../status-context";
 import { toolLabel } from "../tools";
+import PageFooter from "../components/PageFooter";
 
 export default function History() {
   const [jobs, setJobs] = useState<ApiJob[] | null>(null);
@@ -98,14 +99,7 @@ export default function History() {
         )}
       </div>
 
-      <footer className="page-footer">
-        <span>Image Tools · miễn phí, không tài khoản</span>
-        <span className="footer-links">
-          <a href="/privacy">Chính sách dữ liệu</a>
-          <span aria-hidden="true">·</span>
-          <a href="/licenses">Giấy phép</a>
-        </span>
-      </footer>
+      <PageFooter />
     </>
   );
 }

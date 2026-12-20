@@ -1,4 +1,5 @@
 import { TOOLS } from "../tools";
+import PageFooter from "../components/PageFooter";
 
 const CONTACT = "admin@sonpt.dev";
 
@@ -125,6 +126,8 @@ export default function PrivacyPage() {
           Câu hỏi hoặc yêu cầu liên quan dữ liệu: <strong>{CONTACT}</strong>
         </p>
       </div>
+
+      <PageFooter />
     </>
   );
 }

@@ -8,8 +8,38 @@ import { applyAvifLimit, buildSpec, isToolId, ToolError } from "./tools";
 import { transformImage } from "./images";
 import { deleteJobRow, getJob, insertJob, listJobs, purgeExpired, type JobRow } from "./db";
 import { consume, dayKey, hashIp, readUsage, refund, type LimitConfig, type LimitReason } from "./limit";
+import {
+  ALIAS_REDIRECTS,
+  buildSitemapXml,
+  normalizePathname,
+  resolveSeo,
+  serializeJsonLd,
+  type PageSeo,
+} from "./seo";
 
 const app = new Hono<{ Bindings: Env }>();
+
+// Chặn lập chỉ mục cho các endpoint API & kiểm tra sức khoẻ.
+app.use("/api/*", async (c, next) => {
+  await next();
+  c.header("X-Robots-Tag", "noindex, nofollow");
+});
+
+app.use("/health", async (c, next) => {
+  await next();
+  c.header("X-Robots-Tag", "noindex, nofollow");
+});
+
+// ----------------------------------------------------------------------- seo
+
+app.get("/sitemap.xml", () => {
+  return new Response(buildSitemapXml(), {
+    headers: {
+      "content-type": "application/xml; charset=utf-8",
+      "cache-control": "public, max-age=3600",
+    },
+  });
+});
 
 // -------------------------------------------------------------------- health
 
@@ -259,24 +289,108 @@ app.post("/api/report", async (c) => {
 app.all("/api/*", (c) => c.json({ error: "NOT_FOUND" }, 404));
 
 app.get("*", async (c) => {
-  const res = await c.env.ASSETS.fetch(c.req.raw);
-  if (res.status !== 404) return res;
+  const reqUrl = new URL(c.req.url);
+  const normalizedPath = normalizePathname(reqUrl.pathname);
 
-  // Chỉ trả index.html cho điều hướng. Asset thiếu (js/wasm/css) phải 404,
-  // nếu không trình duyệt sẽ nhận HTML với MIME sai.
-  const accept = c.req.header("accept") ?? "";
-  const pathname = new URL(c.req.url).pathname;
-  const looksLikeFile = /\.[a-z0-9]{1,8}$/i.test(pathname);
-  if (!accept.includes("text/html") && looksLikeFile) {
-    return c.json({ error: "NOT_FOUND" }, 404);
+  const aliasTarget = ALIAS_REDIRECTS[normalizedPath];
+  if (aliasTarget) {
+    const target = new URL(aliasTarget, reqUrl.origin);
+    target.search = reqUrl.search;
+    return c.redirect(target.toString(), 301);
   }
 
-  const url = new URL(c.req.url);
-  url.pathname = "/";
-  return c.env.ASSETS.fetch(new Request(url.toString(), c.req.raw));
+  const isHtmlRoot = reqUrl.pathname === "/" || reqUrl.pathname === "/index.html";
+  if (!isHtmlRoot) {
+    const assetRes = await c.env.ASSETS.fetch(c.req.raw);
+    if (assetRes.status !== 404) return assetRes;
+
+    // Chỉ trả index.html cho điều hướng. Asset thiếu (js/wasm/css/img) phải 404,
+    // nếu không trình duyệt sẽ nhận HTML với MIME sai.
+    const accept = c.req.header("accept") ?? "";
+    const looksLikeFile = /\.[a-z0-9]{1,8}$/i.test(reqUrl.pathname);
+    if (!accept.includes("text/html") && looksLikeFile) {
+      return c.json({ error: "NOT_FOUND" }, 404);
+    }
+  }
+
+  const indexUrl = new URL("/", reqUrl.origin);
+  const indexRes = await c.env.ASSETS.fetch(new Request(indexUrl.toString(), { method: "GET" }));
+  if (!indexRes.ok) return indexRes;
+
+  const seo = resolveSeo(normalizedPath);
+  return rewriteSeoHtml(indexRes, seo);
 });
 
 // -------------------------------------------------------------------- helpers
+
+function rewriteSeoHtml(indexRes: Response, seo: PageSeo): Response {
+  const jsonLd = serializeJsonLd(seo.jsonLd);
+  const headers = new Headers(indexRes.headers);
+  headers.delete("content-length");
+  headers.delete("etag");
+  headers.set("content-type", "text/html; charset=utf-8");
+  headers.set("cache-control", "public, max-age=0, must-revalidate");
+
+  const baseRes = new Response(indexRes.body, { status: 200, headers });
+
+  return new HTMLRewriter()
+    .on("title", {
+      element(el) {
+        el.setInnerContent(seo.title);
+      },
+    })
+    .on('meta[name="description"]', {
+      element(el) {
+        el.setAttribute("content", seo.description);
+      },
+    })
+    .on('meta[name="robots"]', {
+      element(el) {
+        el.setAttribute("content", seo.robots);
+      },
+    })
+    .on('link[rel="canonical"]', {
+      element(el) {
+        el.setAttribute("href", seo.canonical);
+      },
+    })
+    .on('meta[property="og:type"]', {
+      element(el) {
+        el.setAttribute("content", seo.ogType);
+      },
+    })
+    .on('meta[property="og:title"]', {
+      element(el) {
+        el.setAttribute("content", seo.title);
+      },
+    })
+    .on('meta[property="og:description"]', {
+      element(el) {
+        el.setAttribute("content", seo.description);
+      },
+    })
+    .on('meta[property="og:url"]', {
+      element(el) {
+        el.setAttribute("content", seo.canonical);
+      },
+    })
+    .on('meta[name="twitter:title"]', {
+      element(el) {
+        el.setAttribute("content", seo.title);
+      },
+    })
+    .on('meta[name="twitter:description"]', {
+      element(el) {
+        el.setAttribute("content", seo.description);
+      },
+    })
+    .on('script#seo-jsonld', {
+      element(el) {
+        el.setInnerContent(jsonLd, { html: true });
+      },
+    })
+    .transform(baseRes);
+}
 
 function publicJob(row: JobRow, warnings: string[]) {
   return {

@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /history
+Disallow: /health
+
+Sitemap: https://image-tools.sonpt.dev/sitemap.xml

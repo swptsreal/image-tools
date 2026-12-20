@@ -2,6 +2,7 @@
   "name": "web",
   "private": true,
   "version": "0.1.0",
+  "description": "Giao diện web cho Image Tools — 26 công cụ xử lý & thiết kế ảnh miễn phí ngay trên trình duyệt",
   "type": "module",
   "scripts": {
     "dev": "vite",
