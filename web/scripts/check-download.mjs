@@ -1,5 +1,6 @@
 // Download ở header: tải ảnh hiện tại + tải toàn bộ ZIP.
 import { chromium } from "playwright";
+import { unzipSync } from "fflate";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,6 +61,33 @@ console.log(
     : `FAIL  trigger=${triggerCount} all=${hasAll} zip=${isZip} png=${isPng}`,
 );
 
+// Chọn định dạng WebP rồi tải tất cả → ảnh trong ZIP phải được chuyển sang WebP.
+await trigger.click();
+await page.waitForSelector(".download-pop");
+await page.locator("#dl-format").selectOption("image/webp");
+const [webpZipDownload] = await Promise.all([
+  page.waitForEvent("download", { timeout: 30000 }),
+  page.getByRole("button", { name: /Tải tất cả 2 ảnh/i }).click(),
+]);
+const webpZipBuf = new Uint8Array(readFileSync(await webpZipDownload.path()));
+const webpEntries = unzipSync(webpZipBuf);
+const webpNames = Object.keys(webpEntries);
+const isWebpBytes = (bytes) => {
+  if (!bytes || bytes.length < 12) return false;
+  const tag = (start, end) =>
+    String.fromCharCode(...bytes.slice(start, end));
+  return tag(0, 4) === "RIFF" && tag(8, 12) === "WEBP";
+};
+const webpZipOk =
+  webpNames.length === 2 &&
+  webpNames.every((name) => name.endsWith(".webp")) &&
+  Object.values(webpEntries).every(isWebpBytes);
+console.log(
+  webpZipOk
+    ? "PASS  chọn WebP + tải tất cả → file trong ZIP là .webp đúng định dạng"
+    : `FAIL  webpZip names=${webpNames.join(",")} magic=${Object.values(webpEntries).map(isWebpBytes).join(",")}`,
+);
+
 // Header phải tải preview chưa commit, không phải ảnh gốc.
 const p2 = await browser.newPage({ acceptDownloads: true, viewport: { width: 1440, height: 900 } });
 await p2.goto(`${BASE}/compress-to-size`, { waitUntil: "domcontentloaded" });
@@ -114,4 +142,4 @@ console.log(
 await p3.close();
 
 await browser.close();
-process.exit(ok && previewOk && composeOk ? 0 : 1);
+process.exit(ok && webpZipOk && previewOk && composeOk ? 0 : 1);

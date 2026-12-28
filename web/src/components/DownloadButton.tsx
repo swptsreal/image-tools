@@ -57,6 +57,38 @@ function safeBase(name: string): string {
   );
 }
 
+type RasterFormat = Exclude<Format, 'current' | 'image/avif'>;
+
+async function encodeImage(
+  blob: Blob,
+  format: RasterFormat,
+  quality: number,
+): Promise<Blob> {
+  const bitmap = await loadBitmap(blob);
+  try {
+    const canvas = makeCanvas(bitmap.width, bitmap.height);
+    const ctx = ctx2d(canvas);
+    if (format === 'image/jpeg') {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.drawImage(bitmap, 0, 0);
+    const encoded = await toBlob(
+      canvas,
+      format,
+      format === 'image/png' ? undefined : quality,
+    );
+    if (encoded.type && encoded.type !== format) {
+      const label =
+        FORMATS.find((item) => item.value === format)?.label ?? format;
+      throw new Error(`Trình duyệt không hỗ trợ xuất ${label}.`);
+    }
+    return encoded;
+  } finally {
+    bitmap.close();
+  }
+}
+
 export default function DownloadButton({
   file,
   all,
@@ -162,20 +194,7 @@ export default function DownloadButton({
         const blob = await api.fetchBlob(job.fileUrl);
         downloadBlob(blob, `${base}.avif`);
       } else {
-        const bitmap = await loadBitmap(file);
-        const canvas = makeCanvas(bitmap.width, bitmap.height);
-        const ctx = ctx2d(canvas);
-        if (format === 'image/jpeg') {
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-        }
-        ctx.drawImage(bitmap, 0, 0);
-        bitmap.close();
-        const blob = await toBlob(
-          canvas,
-          format,
-          format === 'image/png' ? undefined : quality
-        );
+        const blob = await encodeImage(file, format, quality);
         downloadBlob(blob, `${base}.${extFor(format)}`);
       }
       notify('Đã tạo file tải xuống.', 'success');
@@ -197,16 +216,39 @@ export default function DownloadButton({
     try {
       const files: Record<string, Uint8Array> = {};
       const taken = new Set<string>();
-      for (const item of all) {
-        let name = item.name;
-        const dot = name.lastIndexOf('.');
-        const base = dot > 0 ? name.slice(0, dot) : name;
-        const ext = dot > 0 ? name.slice(dot) : '';
+      const rasterFormat: RasterFormat | null =
+        format === 'image/jpeg' ||
+        format === 'image/png' ||
+        format === 'image/webp'
+          ? format
+          : null;
+      const targetLabel = rasterFormat
+        ? (FORMATS.find((item) => item.value === rasterFormat)?.label ??
+          rasterFormat)
+        : '';
+      for (let i = 0; i < all.length; i++) {
+        const item = all[i]!;
+        let blob = item.blob;
+        let outName = item.name;
+        if (rasterFormat && item.blob.type !== rasterFormat) {
+          setStatusProgress(
+            `Đang chuyển ảnh ${i + 1}/${all.length} sang ${targetLabel}…`,
+          );
+          blob = await encodeImage(item.blob, rasterFormat, quality);
+          const dot = outName.lastIndexOf('.');
+          const base = dot > 0 ? outName.slice(0, dot) : outName;
+          outName = `${base}.${extFor(rasterFormat)}`;
+        }
+        const dot = outName.lastIndexOf('.');
+        const base = dot > 0 ? outName.slice(0, dot) : outName;
+        const ext = dot > 0 ? outName.slice(dot) : '';
+        let name = outName;
         let index = 2;
         while (taken.has(name)) name = `${base}-${index++}${ext}`;
         taken.add(name);
-        files[name] = new Uint8Array(await item.blob.arrayBuffer());
+        files[name] = new Uint8Array(await blob.arrayBuffer());
       }
+      setStatusProgress('Đang tạo ZIP…');
       const zipped = await new Promise<Uint8Array>((resolve, reject) => {
         zip(files, { level: 0 }, (err, data) =>
           err ? reject(err) : resolve(data)
