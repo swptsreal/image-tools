@@ -20,6 +20,7 @@ import { strToU8, zipSync } from "fflate";
 import { useFiles } from "../files";
 import { useStatus } from "../status-context";
 import { downloadBlob } from "../lib/canvas";
+import NumberInput from "./NumberInput";
 import { isBackground, type Layer } from "../lib/layers";
 import {
   createBlankPageSeed,
@@ -1051,26 +1052,24 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
         <div className="design-inline">
           <div className="field">
             <label htmlFor="new-design-w">Rộng (px)</label>
-            <input
+            <NumberInput
               id="new-design-w"
               className="input"
-              type="number"
               min={16}
               max={8192}
               value={newW}
-              onChange={(e) => setNewW(Number(e.target.value) || 0)}
+              onChange={setNewW}
             />
           </div>
           <div className="field">
             <label htmlFor="new-design-h">Cao (px)</label>
-            <input
+            <NumberInput
               id="new-design-h"
               className="input"
-              type="number"
               min={16}
               max={8192}
               value={newH}
-              onChange={(e) => setNewH(Number(e.target.value) || 0)}
+              onChange={setNewH}
             />
           </div>
           <div className="field">
@@ -1181,30 +1180,28 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
         <div className="design-inline">
           <div className="field">
             <label htmlFor="resize-w">Rộng mới</label>
-            <input
+            <NumberInput
               id="resize-w"
               className="input"
-              type="number"
               min={16}
               max={8192}
               value={resizeW}
-              onChange={(e) => {
-                setResizeW(Number(e.target.value) || 0);
+              onChange={(next) => {
+                setResizeW(next);
                 setPreview(null);
               }}
             />
           </div>
           <div className="field">
             <label htmlFor="resize-h">Cao mới</label>
-            <input
+            <NumberInput
               id="resize-h"
               className="input"
-              type="number"
               min={16}
               max={8192}
               value={resizeH}
-              onChange={(e) => {
-                setResizeH(Number(e.target.value) || 0);
+              onChange={(next) => {
+                setResizeH(next);
                 setPreview(null);
               }}
             />

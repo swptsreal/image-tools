@@ -5,6 +5,7 @@ import EditorCanvas from "../components/EditorCanvas";
 import Filmstrip from "../components/Filmstrip";
 import ToolGroupTabs from "../components/ToolGroupTabs";
 import DocumentOverlay from "../components/DocumentOverlay";
+import NumberInput from "../components/NumberInput";
 import { ctx2d, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
 import { isBackground, transformLayers } from "../lib/layers";
 import { backgroundFile, renderLayers } from "../lib/render-layers";
@@ -419,28 +420,26 @@ export default function CanvasSizePanel() {
               <div className="canvas-size-dims">
                 <label className="canvas-size-input">
                   <span>Rộng</span>
-                  <input
-                    type="number"
+                  <NumberInput
                     className="input"
                     min={MIN_DIM}
                     max={MAX_DIM}
                     value={width}
                     disabled={!orig}
                     aria-label="Chiều rộng canvas"
-                    onChange={(e) => handleWidthChange(Number(e.target.value) || MIN_DIM)}
+                    onChange={handleWidthChange}
                   />
                 </label>
                 <label className="canvas-size-input">
                   <span>Cao</span>
-                  <input
-                    type="number"
+                  <NumberInput
                     className="input"
                     min={MIN_DIM}
                     max={MAX_DIM}
                     value={height}
                     disabled={!orig}
                     aria-label="Chiều cao canvas"
-                    onChange={(e) => handleHeightChange(Number(e.target.value) || MIN_DIM)}
+                    onChange={handleHeightChange}
                   />
                 </label>
               </div>

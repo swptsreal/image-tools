@@ -21,6 +21,7 @@ import {
   type ExportFormat,
 } from '../lib/export-presets';
 import { magicResizePages } from '../lib/magic-resize';
+import NumberInput from './NumberInput';
 
 type Format =
   | 'current'
@@ -502,26 +503,24 @@ export default function DownloadButton({
               <div className="download-size-row">
                 <div className="field">
                   <label htmlFor="dl-w">Rộng (px)</label>
-                  <input
+                  <NumberInput
                     id="dl-w"
                     className="input"
-                    type="number"
                     min={16}
                     max={8192}
                     value={customW}
-                    onChange={(e) => setCustomW(Number(e.target.value) || 0)}
+                    onChange={setCustomW}
                   />
                 </div>
                 <div className="field">
                   <label htmlFor="dl-h">Cao (px)</label>
-                  <input
+                  <NumberInput
                     id="dl-h"
                     className="input"
-                    type="number"
                     min={16}
                     max={8192}
                     value={customH}
-                    onChange={(e) => setCustomH(Number(e.target.value) || 0)}
+                    onChange={setCustomH}
                   />
                 </div>
               </div>

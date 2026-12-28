@@ -23,6 +23,7 @@ import IdPhotoQuick from '../panels/IdPhotoQuick';
 import ReplaceBgPanel from '../panels/ReplaceBgPanel';
 import ContextMenu from '../components/ContextMenu';
 import ConfirmDialog from '../components/ConfirmDialog';
+import NumberInput from '../components/NumberInput';
 
 const WORK_KEY = 'it_editor_work';
 
@@ -526,22 +527,18 @@ export default function EditorPage() {
       return (
         <div className="field" key={control.name}>
           <label htmlFor={`c-${control.name}`}>{control.label}</label>
-          <input
+          <NumberInput
             id={`c-${control.name}`}
             className="input"
-            type="number"
             inputMode="numeric"
             min={control.min}
             max={control.max}
             step={control.step ?? 1}
             placeholder={control.placeholder}
-            value={current === 0 ? '' : current}
-            onChange={(e) =>
-              setParam(
-                control.name,
-                e.target.value === '' ? 0 : Number(e.target.value)
-              )
-            }
+            value={current}
+            emptyValue={0}
+            blankValue={control.default === 0 ? 0 : undefined}
+            onChange={(next) => setParam(control.name, next)}
           />
           {control.suffix && <span className="hint">{control.suffix}</span>}
         </div>

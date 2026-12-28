@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useFiles, type PendingFile } from "../files";
 import { usePanelStatus } from "../status-context";
 import type { FilmItem } from "../components/Filmstrip";
+import NumberInput from "../components/NumberInput";
 import QuickToolbar from "../components/QuickToolbar";
 import { isBackground, isImageLayer } from "../lib/layers";
 import { backgroundFile, flattenDocument, flattenDocumentWithLayer } from "../lib/render-layers";
@@ -207,17 +208,13 @@ export function NumberField({
   return (
     <div className="field">
       <label>{label}</label>
-      <input
+      <NumberInput
         className="input"
-        type="number"
         min={min}
         max={max}
         step={step ?? 1}
         value={value}
-        onChange={(e) => {
-          const next = Number(e.target.value);
-          onChange(Number.isFinite(next) ? Math.max(min, Math.min(max, next)) : min);
-        }}
+        onChange={onChange}
       />
     </div>
   );

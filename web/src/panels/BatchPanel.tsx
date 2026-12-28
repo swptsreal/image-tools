@@ -13,6 +13,7 @@ import EditorShell from "../components/EditorShell";
 import EditorCanvas from "../components/EditorCanvas";
 import Filmstrip from "../components/Filmstrip";
 import InspectorTabs from "../components/InspectorTabs";
+import NumberInput from "../components/NumberInput";
 import { formatBytes } from "../api";
 import { useAppState } from "../state";
 import { usePreview } from "../preview-context";
@@ -445,26 +446,24 @@ export default function BatchPanel() {
 
                     {step.kind === "resize" && (
                       <div className="qr-row">
-                        <input
-                          type="number"
+                        <NumberInput
                           className="input"
                           min={64}
                           max={8000}
                           value={step.maxWidth}
                           aria-label="Rộng tối đa"
-                          onChange={(e) =>
-                            updateStep(index, { maxWidth: Number(e.target.value) || 1200 })
+                          onChange={(next) =>
+                            updateStep(index, { maxWidth: next })
                           }
                         />
-                        <input
-                          type="number"
+                        <NumberInput
                           className="input"
                           min={64}
                           max={8000}
                           value={step.maxHeight}
                           aria-label="Cao tối đa"
-                          onChange={(e) =>
-                            updateStep(index, { maxHeight: Number(e.target.value) || 1200 })
+                          onChange={(next) =>
+                            updateStep(index, { maxHeight: next })
                           }
                         />
                       </div>
@@ -523,15 +522,14 @@ export default function BatchPanel() {
                           <option value="9:16">9:16</option>
                           <option value="original">Giữ tỉ lệ</option>
                         </select>
-                        <input
-                          type="number"
+                        <NumberInput
                           className="input"
                           min={0}
                           max={400}
                           value={step.padding}
                           style={{ width: 72 }}
-                          onChange={(e) =>
-                            updateStep(index, { padding: Number(e.target.value) || 0 })
+                          onChange={(next) =>
+                            updateStep(index, { padding: next })
                           }
                         />
                         <input
@@ -563,14 +561,13 @@ export default function BatchPanel() {
 
                     {step.kind === "target-kb" && (
                       <div className="qr-row">
-                        <input
-                          type="number"
+                        <NumberInput
                           className="input"
                           min={20}
                           max={5000}
                           value={step.targetKb}
-                          onChange={(e) =>
-                            updateStep(index, { targetKb: Number(e.target.value) || 300 })
+                          onChange={(next) =>
+                            updateStep(index, { targetKb: next })
                           }
                         />
                         <select
@@ -603,30 +600,28 @@ export default function BatchPanel() {
                           <option value="webp">WebP</option>
                           <option value="png">PNG</option>
                         </select>
-                        <input
-                          type="number"
+                        <NumberInput
                           className="input"
                           min={30}
                           max={100}
                           value={step.quality}
                           style={{ width: 72 }}
-                          onChange={(e) =>
-                            updateStep(index, { quality: Number(e.target.value) || 90 })
+                          onChange={(next) =>
+                            updateStep(index, { quality: next })
                           }
                         />
                       </div>
                     )}
 
                     {step.kind === "straighten" && (
-                      <input
-                        type="number"
+                      <NumberInput
                         className="input"
                         min={-45}
                         max={45}
                         step={0.5}
                         value={step.angle}
-                        onChange={(e) =>
-                          updateStep(index, { angle: Number(e.target.value) || 0 })
+                        onChange={(next) =>
+                          updateStep(index, { angle: next })
                         }
                       />
                     )}

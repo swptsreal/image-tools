@@ -171,6 +171,7 @@ import {
   type PaletteSwatch,
 } from '../lib/color-analysis';
 import PaletteStrip from '../components/PaletteStrip';
+import NumberInput from '../components/NumberInput';
 import QrModal from '../components/QrModal';
 import GenFillModal from '../components/GenFillModal';
 import InspectorTabs from '../components/InspectorTabs';
@@ -535,18 +536,13 @@ function MeasureField({
     <div className="field">
       <label>{label}</label>
       <div className="measure-row">
-        <input
+        <NumberInput
           className="input"
-          type="number"
           min={min}
           max={max}
           step={1}
           value={rounded}
-          onChange={(e) => {
-            const next = Number(e.target.value);
-            if (!Number.isFinite(next)) return;
-            onChange(Math.max(min, Math.min(max, next)));
-          }}
+          onChange={onChange}
           aria-label={`${label} (tuỳ chỉnh)`}
         />
         <select
@@ -4828,30 +4824,22 @@ export default function ComposePanel() {
                   )}
                   <label className="selection-num">
                     Feather
-                    <input
-                      type="number"
+                    <NumberInput
                       min={0}
                       max={64}
                       value={featherPx}
-                      onChange={(e) =>
-                        setFeatherPx(Math.max(0, Math.min(64, Number(e.target.value) || 0)))
-                      }
+                      onChange={setFeatherPx}
                       aria-label="Feather vùng chọn"
                     />
                   </label>
                   {mode === 'wand' && (
                     <label className="selection-num">
                       Dung sai
-                      <input
-                        type="number"
+                      <NumberInput
                         min={0}
                         max={255}
                         value={wandTolerance}
-                        onChange={(e) =>
-                          setWandTolerance(
-                            Math.max(0, Math.min(255, Number(e.target.value) || 0))
-                          )
-                        }
+                        onChange={setWandTolerance}
                         aria-label="Dung sai magic wand"
                       />
                     </label>
@@ -5236,15 +5224,12 @@ export default function ComposePanel() {
                   >
                     <Grid3x3 size={13} aria-hidden="true" /> Lưới
                   </button>
-                  <input
+                  <NumberInput
                     className="input"
-                    type="number"
                     min={8}
                     max={256}
                     value={gridSize}
-                    onChange={(e) =>
-                      setGridSize(Math.max(8, Math.min(256, Number(e.target.value) || 24)))
-                    }
+                    onChange={setGridSize}
                     aria-label="Cỡ ô lưới"
                     title="Cỡ ô lưới (px)"
                     style={{ width: 76, flex: '0 0 76px' }}
@@ -5552,36 +5537,34 @@ export default function ComposePanel() {
                             })
                           }
                         />
-                        <input
+                        <NumberInput
                           className="input"
-                          type="number"
                           min={-60}
                           max={60}
                           value={selectedOverlay.style.dropShadow.x}
                           aria-label="Bóng đổ X"
                           style={{ width: 58, flex: '0 0 58px' }}
-                          onChange={(e) =>
+                          onChange={(next) =>
                             patchSelectedStyle({
                               dropShadow: {
                                 ...selectedOverlay.style!.dropShadow!,
-                                x: Number(e.target.value) || 0,
+                                x: next,
                               },
                             })
                           }
                         />
-                        <input
+                        <NumberInput
                           className="input"
-                          type="number"
                           min={-60}
                           max={60}
                           value={selectedOverlay.style.dropShadow.y}
                           aria-label="Bóng đổ Y"
                           style={{ width: 58, flex: '0 0 58px' }}
-                          onChange={(e) =>
+                          onChange={(next) =>
                             patchSelectedStyle({
                               dropShadow: {
                                 ...selectedOverlay.style!.dropShadow!,
-                                y: Number(e.target.value) || 0,
+                                y: next,
                               },
                             })
                           }
@@ -5857,21 +5840,18 @@ export default function ComposePanel() {
                             } as Partial<Overlay>)
                           }
                         />
-                        <input
+                        <NumberInput
                           className="input prop-num-compact"
-                          type="number"
                           min={0}
                           max={100}
                           step={1}
                           value={Math.round((selectedOverlay.fillOpacity ?? 1) * 100)}
                           aria-label="Fill opacity (tuỳ chỉnh)"
-                          onChange={(e) => {
-                            const next = Number(e.target.value);
-                            if (!Number.isFinite(next)) return;
+                          onChange={(next) =>
                             updateOverlay(selectedOverlay.id, {
-                              fillOpacity: Math.max(0, Math.min(100, next)) / 100,
-                            } as Partial<Overlay>);
-                          }}
+                              fillOpacity: next / 100,
+                            } as Partial<Overlay>)
+                          }
                         />
                         <span className="prop-unit">%</span>
                       </div>
@@ -5890,21 +5870,18 @@ export default function ComposePanel() {
                             } as Partial<Overlay>)
                           }
                         />
-                        <input
+                        <NumberInput
                           className="input prop-num-compact"
-                          type="number"
                           min={0}
                           max={100}
                           step={1}
                           value={Math.round(Number(selectedOverlay.blur ?? 0) * 10) / 10}
                           aria-label="Blur (tuỳ chỉnh)"
-                          onChange={(e) => {
-                            const next = Number(e.target.value);
-                            if (!Number.isFinite(next)) return;
+                          onChange={(next) =>
                             updateOverlay(selectedOverlay.id, {
-                              blur: Math.max(0, Math.min(100, next)),
-                            } as Partial<Overlay>);
-                          }}
+                              blur: next,
+                            } as Partial<Overlay>)
+                          }
                         />
                         <span className="prop-unit">px</span>
                       </div>
@@ -6603,30 +6580,28 @@ export default function ComposePanel() {
                   <div className="field">
                     <label>Giãn cách chữ &amp; dòng</label>
                     <div className="measure-row">
-                      <input
+                      <NumberInput
                         className="input"
-                        type="number"
                         min={-20}
                         max={100}
                         value={Math.round(Number(selectedOverlay.letterSpacing ?? 0))}
-                        onChange={(e) =>
+                        onChange={(next) =>
                           updateOverlay(selectedOverlay.id, {
-                            letterSpacing: Number(e.target.value) || 0,
+                            letterSpacing: next,
                           })
                         }
                         aria-label="Giãn cách chữ (px)"
                         title="Letter spacing (px)"
                       />
-                      <input
+                      <NumberInput
                         className="input"
-                        type="number"
                         min={0.6}
                         max={4}
                         step={0.05}
                         value={Number(selectedOverlay.lineHeight ?? 1.24)}
-                        onChange={(e) =>
+                        onChange={(next) =>
                           updateOverlay(selectedOverlay.id, {
-                            lineHeight: Number(e.target.value) || 1.24,
+                            lineHeight: next,
                           })
                         }
                         aria-label="Chiều cao dòng"
@@ -6637,15 +6612,14 @@ export default function ComposePanel() {
                   <div className="field">
                     <label>Khung chữ (wrap)</label>
                     <div className="measure-row">
-                      <input
+                      <NumberInput
                         className="input"
-                        type="number"
                         min={0}
                         max={Math.max(200, natural?.w ?? 4000)}
                         value={Math.round(Number(selectedOverlay.boxWidth ?? 0))}
-                        onChange={(e) =>
+                        onChange={(next) =>
                           updateOverlay(selectedOverlay.id, {
-                            boxWidth: Math.max(0, Number(e.target.value) || 0),
+                            boxWidth: next,
                           })
                         }
                         aria-label="Rộng khung chữ (0 = tự do)"
@@ -6664,15 +6638,14 @@ export default function ComposePanel() {
                       >
                         Auto-fit
                       </button>
-                      <input
+                      <NumberInput
                         className="input"
-                        type="number"
                         min={0}
                         max={200}
                         value={Math.round(Number(selectedOverlay.backgroundRadius ?? 0))}
-                        onChange={(e) =>
+                        onChange={(next) =>
                           updateOverlay(selectedOverlay.id, {
-                            backgroundRadius: Math.max(0, Number(e.target.value) || 0),
+                            backgroundRadius: next,
                           })
                         }
                         aria-label="Bo góc nền chữ"
