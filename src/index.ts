@@ -10,6 +10,7 @@ import { deleteJobRow, getJob, insertJob, listJobs, purgeExpired, type JobRow } 
 import { consume, dayKey, hashIp, readUsage, refund, type LimitConfig, type LimitReason } from "./limit";
 import {
   ALIAS_REDIRECTS,
+  buildPrerenderHtml,
   buildSitemapXml,
   normalizePathname,
   resolveSeo,
@@ -292,6 +293,12 @@ app.get("*", async (c) => {
   const reqUrl = new URL(c.req.url);
   const normalizedPath = normalizePathname(reqUrl.pathname);
 
+  if (reqUrl.pathname.length > 1 && reqUrl.pathname.endsWith("/")) {
+    const target = new URL(reqUrl.toString());
+    target.pathname = normalizedPath;
+    return c.redirect(target.toString(), 301);
+  }
+
   const aliasTarget = ALIAS_REDIRECTS[normalizedPath];
   if (aliasTarget) {
     const target = new URL(aliasTarget, reqUrl.origin);
@@ -325,15 +332,24 @@ app.get("*", async (c) => {
 
 function rewriteSeoHtml(indexRes: Response, seo: PageSeo): Response {
   const jsonLd = serializeJsonLd(seo.jsonLd);
+  const prerenderHtml = buildPrerenderHtml(seo);
   const headers = new Headers(indexRes.headers);
   headers.delete("content-length");
   headers.delete("etag");
   headers.set("content-type", "text/html; charset=utf-8");
   headers.set("cache-control", "public, max-age=0, must-revalidate");
+  headers.set("link", `<${seo.canonical}>; rel="canonical"`);
+  if (seo.robots.includes("noindex")) headers.set("x-robots-tag", seo.robots);
+  else headers.delete("x-robots-tag");
 
   const baseRes = new Response(indexRes.body, { status: 200, headers });
 
   return new HTMLRewriter()
+    .on("body", {
+      element(el) {
+        el.prepend(prerenderHtml, { html: true });
+      },
+    })
     .on("title", {
       element(el) {
         el.setInnerContent(seo.title);

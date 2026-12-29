@@ -7,6 +7,8 @@ import "./styles.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing #root element");
+// Nội dung SEO tĩnh do Worker chèn chỉ dùng trước khi app mount.
+document.getElementById("seo-prerender")?.remove();
 
 window.addEventListener("error", (event) => {
   reportError("window", event.error ?? event.message);

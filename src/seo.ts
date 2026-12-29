@@ -3,9 +3,11 @@ export const SITE_NAME = "Image Tools";
 export const OG_IMAGE_URL = `${SITE_ORIGIN}/og-image.png`;
 export const DEFAULT_ROBOTS = "index, follow, max-image-preview:large, max-snippet:-1";
 export const NOINDEX_ROBOTS = "noindex, follow";
+export const SEO_LAST_MODIFIED = "2026-12-29";
 
 export interface PageSeo {
   path: string;
+  heading: string;
   title: string;
   description: string;
   robots: string;
@@ -281,6 +283,7 @@ export const ALIAS_REDIRECTS: Record<string, string> = {
   "/rotate-image": "/edit",
   "/pipeline": "/id-photo",
   "/transform": "/resize-image",
+  "/utilities": "/image-to-pdf",
 };
 
 const TOOL_BY_PATH = new Map<string, ToolSeoEntry>(
@@ -334,13 +337,15 @@ function buildHomeJsonLd(): Record<string, unknown> {
         "@type": "ItemList",
         "@id": `${SITE_ORIGIN}/#tools`,
         name: "Danh sách công cụ xử lý ảnh của Image Tools",
-        numberOfItems: TOOL_SEO_ENTRIES.length,
-        itemListElement: TOOL_SEO_ENTRIES.map((tool, index) => ({
-          "@type": "ListItem",
-          position: index + 1,
-          name: tool.name,
-          url: `${SITE_ORIGIN}${tool.path}`,
-        })),
+        numberOfItems: TOOL_SEO_ENTRIES.filter((tool) => tool.path !== "/utilities").length,
+        itemListElement: TOOL_SEO_ENTRIES.filter((tool) => tool.path !== "/utilities").map(
+          (tool, index) => ({
+            "@type": "ListItem",
+            position: index + 1,
+            name: tool.name,
+            url: `${SITE_ORIGIN}${tool.path}`,
+          }),
+        ),
       },
       {
         "@type": "FAQPage",
@@ -400,6 +405,19 @@ function buildToolJsonLd(tool: ToolSeoEntry): Record<string, unknown> {
   };
 }
 
+function toolPageSeo(tool: ToolSeoEntry): PageSeo {
+  return {
+    path: tool.path,
+    heading: tool.name,
+    title: tool.title,
+    description: tool.description,
+    robots: DEFAULT_ROBOTS,
+    canonical: `${SITE_ORIGIN}${tool.path}`,
+    ogType: "website",
+    jsonLd: buildToolJsonLd(tool),
+  };
+}
+
 function buildStaticPageJsonLd(path: string, name: string, description: string): Record<string, unknown> {
   const url = `${SITE_ORIGIN}${path}`;
   return {
@@ -446,6 +464,7 @@ export function resolveSeo(rawPathname: string): PageSeo {
   if (path === "/") {
     return {
       path: "/",
+      heading: "27 công cụ xử lý & thiết kế ảnh miễn phí trên trình duyệt",
       title: "Image Tools — 27 công cụ xử lý & thiết kế ảnh miễn phí trên trình duyệt",
       description:
         "27 công cụ xử lý ảnh miễn phí, không cần đăng nhập, không watermark: xoá nền AI, nén ảnh theo KB, ảnh thẻ 3×4, OCR tiếng Việt, ghép ảnh PDF, chỉnh màu LUT và thiết kế đa lớp ngay trên trình duyệt.",
@@ -456,18 +475,16 @@ export function resolveSeo(rawPathname: string): PageSeo {
     };
   }
 
-  if (path === "/editor") {
-    const desc =
-      "Trình chỉnh sửa ảnh thống nhất trên trình duyệt: 27 công cụ nén, cắt, chỉnh màu LUT, xoá nền AI, vẽ tay, layer mask, mẫu thiết kế đa trang và xuất ZIP/PDF miễn phí.";
-    return {
-      path: "/editor",
-      title: "Trình chỉnh sửa ảnh trực tuyến miễn phí | Image Tools",
-      description: desc,
-      robots: DEFAULT_ROBOTS,
-      canonical: `${SITE_ORIGIN}/editor`,
-      ogType: "website",
-      jsonLd: buildStaticPageJsonLd("/editor", "Trình chỉnh sửa ảnh", desc),
-    };
+  // /editor và /edit cùng mở studio Edit — gom canonical về /edit để tránh trùng nội dung.
+  if (path === "/editor" || path === "/edit") {
+    const editTool = TOOL_BY_PATH.get("/edit");
+    if (editTool) return toolPageSeo(editTool);
+  }
+
+  // /utilities đang render cùng PdfPanel với /image-to-pdf — gom canonical.
+  if (path === "/utilities") {
+    const pdfTool = TOOL_BY_PATH.get("/image-to-pdf");
+    if (pdfTool) return toolPageSeo(pdfTool);
   }
 
   if (path === "/privacy") {
@@ -475,6 +492,7 @@ export function resolveSeo(rawPathname: string): PageSeo {
       "Chính sách dữ liệu và quyền riêng tư của Image Tools: xử lý cục bộ trên trình duyệt là mặc định, ảnh gửi tới Cloudflare GPU tự động xoá sau 24 giờ, không tài khoản, không theo dõi.";
     return {
       path: "/privacy",
+      heading: "Chính sách dữ liệu & quyền riêng tư",
       title: "Chính sách dữ liệu & quyền riêng tư | Image Tools",
       description: desc,
       robots: DEFAULT_ROBOTS,
@@ -489,6 +507,7 @@ export function resolveSeo(rawPathname: string): PageSeo {
       "Danh sách thư viện, font chữ và mô hình AI mã nguồn mở được sử dụng trong Image Tools cùng thông tin giấy phép đầy đủ.";
     return {
       path: "/licenses",
+      heading: "Giấy phép mã nguồn mở & bên thứ ba",
       title: "Giấy phép mã nguồn mở & bên thứ ba | Image Tools",
       description: desc,
       robots: DEFAULT_ROBOTS,
@@ -503,6 +522,7 @@ export function resolveSeo(rawPathname: string): PageSeo {
       "Xem và tải lại các kết quả xử lý ảnh gần đây trên trình duyệt của bạn. Tệp trên máy chủ được giữ tối đa 24 giờ rồi tự xoá.";
     return {
       path: "/history",
+      heading: "Lịch sử xử lý ảnh",
       title: "Lịch sử xử lý ảnh | Image Tools",
       description: desc,
       robots: NOINDEX_ROBOTS,
@@ -514,19 +534,12 @@ export function resolveSeo(rawPathname: string): PageSeo {
 
   const tool = TOOL_BY_PATH.get(path);
   if (tool) {
-    return {
-      path: tool.path,
-      title: tool.title,
-      description: tool.description,
-      robots: DEFAULT_ROBOTS,
-      canonical: `${SITE_ORIGIN}${tool.path}`,
-      ogType: "website",
-      jsonLd: buildToolJsonLd(tool),
-    };
+    return toolPageSeo(tool);
   }
 
   return {
     path: "/",
+    heading: "Image Tools",
     title: "Image Tools — 27 công cụ xử lý & thiết kế ảnh miễn phí trên trình duyệt",
     description:
       "27 công cụ xử lý ảnh và thiết kế đa lớp miễn phí ngay trên trình duyệt, không cần đăng nhập, không watermark.",
@@ -537,15 +550,61 @@ export function resolveSeo(rawPathname: string): PageSeo {
   };
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/** Nội dung tĩnh trong HTML ban đầu (trước khi React mount) cho crawler & trình duyệt tắt JS. */
+export function buildPrerenderHtml(seo: PageSeo): string {
+  const groups = new Map<string, ToolSeoEntry[]>();
+  for (const tool of TOOL_SEO_ENTRIES) {
+    if (tool.path === "/utilities") continue;
+    const list = groups.get(tool.category) ?? [];
+    list.push(tool);
+    groups.set(tool.category, list);
+  }
+  const nav = [...groups.entries()]
+    .map(
+      ([category, tools]) =>
+        `<div><h2>${escapeHtml(category)}</h2><ul>${tools
+          .map(
+            (tool) =>
+              `<li><a href="${tool.path}">${escapeHtml(tool.name)}</a></li>`,
+          )
+          .join("")}</ul></div>`,
+    )
+    .join("");
+  return `<main id="seo-prerender" class="seo-prerender">
+  <p class="seo-prerender-brand"><a href="/">Image Tools</a></p>
+  <h1>${escapeHtml(seo.heading)}</h1>
+  <p class="seo-prerender-desc">${escapeHtml(seo.description)}</p>
+  <p class="seo-prerender-meta">Miễn phí · Không cần đăng nhập · Không watermark · Ưu tiên xử lý trực tiếp trên trình duyệt</p>
+  <nav aria-label="Danh sách công cụ xử lý ảnh">${nav}</nav>
+  <nav aria-label="Liên kết khác">
+    <a href="/">Trang chủ</a> ·
+    <a href="/edit">Chỉnh sửa &amp; thiết kế ảnh</a> ·
+    <a href="/privacy">Chính sách dữ liệu</a> ·
+    <a href="/licenses">Giấy phép</a>
+  </nav>
+</main>`;
+}
+
 export function buildSitemapXml(): string {
   const staticUrls: { path: string; priority: string; changefreq: string }[] = [
     { path: "/", priority: "1.0", changefreq: "weekly" },
-    { path: "/editor", priority: "0.9", changefreq: "weekly" },
-    ...TOOL_SEO_ENTRIES.map((tool) => ({
+    ...TOOL_SEO_ENTRIES.filter((tool) => tool.path !== "/utilities").map((tool) => ({
       path: tool.path,
-      priority: tool.path === "/edit" || tool.path === "/remove-background" || tool.path === "/compress-image" || tool.path === "/id-photo"
-        ? "0.9"
-        : "0.8",
+      priority:
+        tool.path === "/edit" ||
+        tool.path === "/remove-background" ||
+        tool.path === "/compress-image" ||
+        tool.path === "/id-photo"
+          ? "0.9"
+          : "0.8",
       changefreq: "monthly",
     })),
     { path: "/privacy", priority: "0.4", changefreq: "yearly" },
@@ -555,7 +614,7 @@ export function buildSitemapXml(): string {
   const items = staticUrls
     .map(
       (entry) =>
-        `  <url>\n    <loc>${SITE_ORIGIN}${entry.path}</loc>\n    <changefreq>${entry.changefreq}</changefreq>\n    <priority>${entry.priority}</priority>\n  </url>`,
+        `  <url>\n    <loc>${SITE_ORIGIN}${entry.path}</loc>\n    <lastmod>${SEO_LAST_MODIFIED}</lastmod>\n    <changefreq>${entry.changefreq}</changefreq>\n    <priority>${entry.priority}</priority>\n  </url>`,
     )
     .join("\n");
 

@@ -14,7 +14,7 @@ export default function PageFooter() {
       <nav className="footer-links" aria-label="Liên kết chân trang">
         <Link to="/">Trang chủ</Link>
         <span aria-hidden="true">·</span>
-        <Link to="/editor">Editor</Link>
+        <Link to="/edit">Editor</Link>
         <span aria-hidden="true">·</span>
         <Link to="/history">Lịch sử</Link>
         <span aria-hidden="true">·</span>

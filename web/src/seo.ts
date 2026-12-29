@@ -232,6 +232,28 @@ export function resolveClientMeta(pathname: string, activeToolId: string): Clien
     };
   }
 
+  // /editor và /edit cùng là studio Edit — canonical về /edit.
+  if (pathname === "/editor" || pathname === "/edit") {
+    const entry = TOOL_META_BY_ID.edit!;
+    return {
+      title: entry.title,
+      description: entry.description,
+      canonical: `${SITE_ORIGIN}/edit`,
+      robots: DEFAULT_ROBOTS,
+    };
+  }
+
+  // /utilities đang dùng chung PdfPanel với /image-to-pdf — canonical về /image-to-pdf.
+  if (pathname === "/utilities") {
+    const entry = TOOL_META_BY_ID["image-to-pdf"]!;
+    return {
+      title: entry.title,
+      description: entry.description,
+      canonical: `${SITE_ORIGIN}/image-to-pdf`,
+      robots: DEFAULT_ROBOTS,
+    };
+  }
+
   if (isEditorPath(pathname)) {
     const pathTool = toolByPath(pathname);
     const tool = pathTool ?? TOOLS.find((t) => t.id === activeToolId);

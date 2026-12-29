@@ -380,7 +380,7 @@ export default function Layout() {
               Image Tools
             </Link>
             <span>/</span>
-            <b>{title}</b>
+            <h1 className="crumb-title">{title}</h1>
           </div>
           <div className="top-actions">
             <button
