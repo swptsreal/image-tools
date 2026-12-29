@@ -14,6 +14,7 @@ import ToolGroupTabs from "../components/ToolGroupTabs";
 import { ctx2d, downloadBlob, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
 import { formatBytes } from "../api";
 import { usePanelStatus } from "../status-context";
+import { useI18n } from "../i18n/I18nProvider";
 import { ClientToolbar, NumberField, toFilmItems, useActiveImage, useFilePicker } from "./common";
 
 const GRID_FORMATS = {
@@ -68,12 +69,13 @@ export default function GridPanel() {
   const gridRef = useRef<HTMLDivElement>(null);
   const dragLineRef = useRef<{ axis: "v" | "h"; index: number } | null>(null);
   const picker = useFilePicker(image.addFiles);
+  const { t } = useI18n();
 
   usePanelStatus({
     busy,
-    busyMessage: "Đang tách lưới & nén ZIP…",
+    busyMessage: t("grid.busyMessage"),
     error,
-    message: result ? `Đã tách ${result.tiles} ô và tải ZIP.` : null,
+    message: result ? t("grid.doneMessage", { count: result.tiles }) : null,
   });
 
   useEffect(() => {
@@ -190,7 +192,7 @@ export default function GridPanel() {
       const bitmap = await loadBitmap(image.active.file);
       try {
         if (bitmap.width < cols || bitmap.height < rows) {
-          throw new Error("Ảnh quá nhỏ so với lưới.");
+          throw new Error(t("grid.smallError"));
         }
         const xBounds = toPixelBounds(vLines, bitmap.width);
         const yBounds = toPixelBounds(hLines, bitmap.height);
@@ -218,7 +220,7 @@ export default function GridPanel() {
               fmt.mime === "image/png" ? undefined : QUALITY,
             );
             if (blob.type && blob.type !== fmt.mime) {
-              throw new Error(`Trình duyệt không hỗ trợ xuất ${fmt.label}.`);
+              throw new Error(t("grid.browserUnsupported", { label: fmt.label }));
             }
             files[`tile-r${row + 1}-c${col + 1}.${fmt.ext}`] = new Uint8Array(
               await blob.arrayBuffer(),
@@ -240,7 +242,7 @@ export default function GridPanel() {
         bitmap.close();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không tách được ảnh.");
+      setError(err instanceof Error ? err.message : t("grid.splitError"));
     } finally {
       setBusy(false);
     }
@@ -250,7 +252,7 @@ export default function GridPanel() {
     <div
       ref={gridRef}
       className="grid-overlay"
-      aria-label="Lưới tách ảnh"
+      aria-label={t("grid.gridAria")}
       onDoubleClick={(event) => event.stopPropagation()}
     >
       {vLines.map((x, index) => {
@@ -262,7 +264,7 @@ export default function GridPanel() {
             style={{ left: `${x}%` }}
             role="separator"
             aria-orientation="vertical"
-            aria-label={`Đường dọc ${index + 1}`}
+            aria-label={t("grid.verticalLine", { index: index + 1 })}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(x)}
@@ -287,7 +289,7 @@ export default function GridPanel() {
             style={{ top: `${y}%` }}
             role="separator"
             aria-orientation="horizontal"
-            aria-label={`Đường ngang ${index + 1}`}
+            aria-label={t("grid.horizontalLine", { index: index + 1 })}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(y)}
@@ -327,21 +329,23 @@ export default function GridPanel() {
           onSelect={image.setActiveId}
           onRemove={image.removePending}
           onAdd={picker.open}
-          left={`${image.pending.length} ảnh`}
+          left={t("grid.photosCount", { count: image.pending.length })}
           footer={
             result ? (
               <div className="film-meta">
-                <span className="delta good">Đã tách {result.tiles} ô</span>
+                <span className="delta good">
+                  {t("grid.extracted", { count: result.tiles })}
+                </span>
                 <span>{formatBytes(result.blob.size)}</span>
                 <a
                   className="btn btn-sm btn-primary"
                   href={result.url}
                   download={result.name}
-                  title="Tải lại ZIP"
+                  title={t("grid.downloadZipAgain")}
                   style={{ marginLeft: "auto" }}
                 >
                   <Download size={13} aria-hidden="true" />
-                  Tải ZIP
+                  {t("grid.downloadZip")}
                 </a>
               </div>
             ) : null
@@ -353,13 +357,11 @@ export default function GridPanel() {
           <ToolGroupTabs />
 
           <div className="inspector-body">
-            <p className="inspector-desc">
-              Cắt ảnh thành các ô theo lưới. Kéo đường kẻ trắng để chỉnh kích thước từng vùng.
-            </p>
-            <NumberField label="Số cột" value={cols} min={1} max={10} onChange={setCols} />
-            <NumberField label="Số hàng" value={rows} min={1} max={10} onChange={setRows} />
+            <p className="inspector-desc">{t("grid.description")}</p>
+            <NumberField label={t("grid.columns")} value={cols} min={1} max={10} onChange={setCols} />
+            <NumberField label={t("grid.rows")} value={rows} min={1} max={10} onChange={setRows} />
             <div className="field">
-              <label htmlFor="grid-format">Định dạng ảnh</label>
+              <label htmlFor="grid-format">{t("grid.formatLabel")}</label>
               <select
                 id="grid-format"
                 className="select"
@@ -374,8 +376,10 @@ export default function GridPanel() {
               </select>
             </div>
             <div className="notice">
-              Sẽ tạo {cols * rows} ô {GRID_FORMATS[format].label}. Kéo các đường kẻ trắng để
-              chia vùng, bấm tách để tự động nén ZIP và tải xuống.
+              {t("grid.notice", {
+                count: cols * rows,
+                format: GRID_FORMATS[format].label,
+              })}
             </div>
           </div>
 
@@ -385,9 +389,11 @@ export default function GridPanel() {
               className="btn btn-primary btn-block"
               onClick={split}
               disabled={busy || !image.active}
-              title="Tách ảnh và tải ZIP"
+              title={t("grid.splitTitle")}
             >
-              {busy ? "Đang cắt…" : `Tách ${cols}×${rows}`}
+              {busy
+                ? t("grid.splitting")
+                : t("grid.splitButton", { cols, rows })}
             </button>
             {picker.input}
           </div>

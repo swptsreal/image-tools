@@ -34,8 +34,9 @@ import {
   WandSparkles,
   type LucideIcon,
 } from "lucide-react";
-import { GROUP_LABELS, TOOLS } from "../tools";
 import { useEditor } from "../editor-context";
+import { useTools } from "../i18n/useTools";
+import { useI18n } from "../i18n/I18nProvider";
 import { useFiles } from "../files";
 import { useToolMode } from "../tool-mode-context";
 import { useAgent } from "../agent/agent-context";
@@ -80,6 +81,8 @@ export default function CommandPalette({
   const { setMode } = useToolMode();
   const { toggle: toggleAgent } = useAgent();
 
+  const { t } = useI18n();
+  const allTools = useTools();
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -104,12 +107,12 @@ export default function CommandPalette({
       });
     };
 
-    const toolCmds: PaletteCommand[] = TOOLS.filter(
+    const toolCmds: PaletteCommand[] = allTools.filter(
       (tool) => tool.id !== "convert",
     ).map((tool) => ({
       id: `tool:${tool.id}`,
       label: tool.title,
-      group: GROUP_LABELS[tool.group],
+      group: t(`groups.${tool.group}`),
       keywords: `${tool.id} ${tool.short} ${tool.blurb}`,
       run: () => openTool(tool.id),
     }));
@@ -744,6 +747,8 @@ export default function CommandPalette({
     undoPending,
     onOpenHelp,
     onOpenHistory,
+    allTools,
+    t,
   ]);
 
   const filtered = useMemo(() => {
@@ -773,7 +778,7 @@ export default function CommandPalette({
       className="shortcut-overlay cmd-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="Bảng lệnh nhanh"
+      aria-label={t("palette.aria")}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -787,8 +792,8 @@ export default function CommandPalette({
             className="cmd-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm công cụ, lệnh layer, phím tắt… (hỗ trợ không dấu)"
-            aria-label="Tìm lệnh"
+            placeholder={t("palette.placeholder")}
+            aria-label={t("palette.searchAria")}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 e.preventDefault();
@@ -810,9 +815,9 @@ export default function CommandPalette({
           <kbd className="cmd-esc">Esc</kbd>
         </div>
 
-        <div className="cmd-list" role="listbox" aria-label="Danh sách lệnh">
+        <div className="cmd-list" role="listbox" aria-label={t("palette.listAria")}>
           {filtered.length === 0 ? (
-            <div className="cmd-empty">Không tìm thấy lệnh phù hợp.</div>
+            <div className="cmd-empty">{t("palette.empty")}</div>
           ) : (
             filtered.map((cmd, idx) => (
               <button

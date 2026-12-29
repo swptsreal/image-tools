@@ -72,7 +72,7 @@ try {
 
   // NumberField (dùng chung: Grid, Collage, Canvas, Compose, Target KB…)
   {
-    const page = await open("/grid-split");
+    const page = await open("/vi/grid-split");
     await uploadFixture(page);
     const cols = page
       .locator(".inspector-body .field")
@@ -98,7 +98,7 @@ try {
 
   // Target KB: đổi 300 -> 22
   {
-    const page = await open("/compress-to-size");
+    const page = await open("/vi/compress-to-size");
     await uploadFixture(page);
     const target = page
       .locator(".inspector-body .field")
@@ -115,7 +115,7 @@ try {
 
   // CanvasSizePanel: xoá trắng rồi nhập 22
   {
-    const page = await open("/canvas-size");
+    const page = await open("/vi/canvas-size");
     await uploadFixture(page);
     const width = page.getByLabel("Chiều rộng canvas");
     const before = await width.inputValue();
@@ -130,7 +130,7 @@ try {
 
   // EditorPage control dạng số: width ban đầu 0 (Tự động) -> gõ 22, rồi xoá về rỗng
   {
-    const page = await open("/resize-image");
+    const page = await open("/vi/resize-image");
     await uploadFixture(page);
     const width = page.locator("#c-width");
     const before = await width.inputValue();
@@ -155,7 +155,7 @@ try {
 
   // DownloadButton: ô Rộng/Cao preset tự nhập
   {
-    const page = await open("/editor");
+    const page = await open("/vi/editor");
     await uploadFixture(page);
     await page.locator(".topbar").getByRole("button", { name: /Tải xuống/i }).click();
     await page.waitForSelector(".download-pop");
@@ -176,7 +176,7 @@ try {
     await routeApi(fresh);
     const page = await fresh.newPage();
     page.on("pageerror", (err) => console.log("PAGEERROR", err.message.slice(0, 120)));
-    await page.goto(`${BASE}/editor`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${BASE}/vi/editor`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(".canvas-shell");
     await uploadFixture(page);
     await page.getByRole("tab", { name: "Thêm" }).click();

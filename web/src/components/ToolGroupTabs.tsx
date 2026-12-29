@@ -1,16 +1,20 @@
 import { useEditor } from "../editor-context";
-import { TOOLS, toolTabGroupOf } from "../tools";
+import { toolTabGroupOf } from "../tools";
+import { useTools } from "../i18n/useTools";
+import { useI18n } from "../i18n/I18nProvider";
 import InspectorTabs, { type ChromeTabItem } from "./InspectorTabs";
 
 /**
- * Thanh Chrome tab dùng chung cho các nhóm công cụ gộp:
- * - Nén ảnh (Nén ảnh | Nén theo KB)
- * - Transform (Resize | Canvas | Cắt viền | Ảnh thẻ | Ảnh sản phẩm)
- * - Chân dung (Retouch | Vá mụn | Mờ mặt)
- * - Tiện ích (Ảnh → PDF | Trích chữ | ICO / BMP | Tách lưới | Ghép ảnh | Nền & khung)
+ * Shared chrome-style tabs for grouped tools:
+ * - Compress (Compress | Compress to KB)
+ * - Transform (Resize | Canvas | Trim borders | ID Photo | Product Photo)
+ * - Portrait (Retouch | Spot Healing | Face Blur)
+ * - Utilities (Images → PDF | OCR | ICO / BMP | Grid Split | Collage | Background & Frame)
  */
 export default function ToolGroupTabs() {
   const { toolId, openTool } = useEditor();
+  const { t } = useI18n();
+  const tools = useTools();
   const group = toolTabGroupOf(toolId);
   if (!group) return null;
 
@@ -19,10 +23,10 @@ export default function ToolGroupTabs() {
     : group.tabs[0]!.id;
 
   const items: ChromeTabItem[] = group.tabs.map((tab) => {
-    const def = TOOLS.find((t) => t.id === tab.id);
+    const def = tools.find((item) => item.id === tab.id);
     return {
       id: tab.id,
-      label: tab.label,
+      label: t(`tabLabels.${tab.id}`) ?? tab.label,
       srSuffix: tab.id === "ocr" ? " (OCR)" : undefined,
       title: def?.title ?? tab.label,
     };
@@ -33,7 +37,7 @@ export default function ToolGroupTabs() {
       tabs={items}
       activeId={activeId}
       onSelect={openTool}
-      ariaLabel={group.ariaLabel}
+      ariaLabel={t(`tabGroups.${group.hubId}`)}
     />
   );
 }

@@ -4,11 +4,12 @@ import { ApiError, api, formatBytes, savedPercent, type ApiJob } from '../api';
 import {
   DEFAULT_TOOL_ID,
   PRESETS,
-  TOOLS,
   defaultParams,
   toolTabGroupOf,
   type Control,
 } from '../tools';
+import { useTools } from '../i18n/useTools';
+import { useI18n } from '../i18n/I18nProvider';
 import { useAppState } from '../state';
 import { useStatus } from '../status-context';
 import { useEditor } from '../editor-context';
@@ -29,10 +30,12 @@ const WORK_KEY = 'it_editor_work';
 
 export default function EditorPage() {
   const { toolId } = useEditor();
+  const { t } = useI18n();
+  const tools = useTools();
   const tool =
-    TOOLS.find((item) => item.id === toolId) ??
-    TOOLS.find((item) => item.id === DEFAULT_TOOL_ID) ??
-    TOOLS[0]!;
+    tools.find((item) => item.id === toolId) ??
+    tools.find((item) => item.id === DEFAULT_TOOL_ID) ??
+    tools[0]!;
 
   const { state, applyUsage } = useAppState();
   const { setProgress: setGlobalProgress, notify, clearProgress } = useStatus();

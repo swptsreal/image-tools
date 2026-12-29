@@ -1,17 +1,16 @@
-import { KIND_LABELS, LICENSES, type LicenseKind } from '../data/licenses';
-import PageFooter from '../components/PageFooter';
+import { LICENSES, type LicenseKind } from "../data/licenses";
+import PageFooter from "../components/PageFooter";
+import { useI18n } from "../i18n/I18nProvider";
 
-const ORDER: LicenseKind[] = ['runtime', 'asset', 'build'];
+const ORDER: LicenseKind[] = ["runtime", "asset", "build"];
 
 export default function LicensesPage() {
+  const { t } = useI18n();
   return (
     <>
       <div className="page-head">
-        <h1>Giấy phép bên thứ ba</h1>
-        <p>
-          Dự án dùng các thư viện và model mã nguồn mở dưới đây. Cảm ơn các tác
-          giả đã phát hành chúng.
-        </p>
+        <h1>{t("legal.licenses.title")}</h1>
+        <p>{t("legal.licenses.intro")}</p>
       </div>
 
       {ORDER.map((kind) => {
@@ -20,7 +19,7 @@ export default function LicensesPage() {
 
         return (
           <div className="card" key={kind}>
-            <div className="card-title">{KIND_LABELS[kind]}</div>
+            <div className="card-title">{t(`legal.licenses.kinds.${kind}`)}</div>
             <div className="list">
               {items.map((entry) => (
                 <div className="list-row" key={entry.name}>
@@ -39,7 +38,7 @@ export default function LicensesPage() {
                     target="_blank"
                     rel="noreferrer noopener"
                   >
-                    Nguồn
+                    {t("legal.licenses.sourceLink")}
                   </a>
                 </div>
               ))}
@@ -49,13 +48,12 @@ export default function LicensesPage() {
       })}
 
       <div className="notice" style={{ marginTop: 16 }}>
-        Font Be Vietnam Pro được phát hành theo SIL Open Font License 1.1. Bản
-        giấy phép đầy đủ:{' '}
+        {t("legal.licenses.fontNoticePrefix")}{" "}
         <a
           href="/fonts/OFL.txt"
           target="_blank"
           rel="noreferrer noopener"
-          style={{ textDecoration: 'underline' }}
+          style={{ textDecoration: "underline" }}
         >
           /fonts/OFL.txt
         </a>

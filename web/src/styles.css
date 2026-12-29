@@ -6277,6 +6277,50 @@ body {
   border-color: var(--accent);
 }
 
+/* ============================================== Language switch */
+.lang-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  flex: 0 0 auto;
+}
+
+.lang-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  line-height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.lang-btn:hover {
+  color: var(--text);
+}
+
+.lang-btn.active {
+  color: #fff;
+  background: var(--accent);
+}
+
+@media (max-width: 640px) {
+  .lang-btn {
+    min-height: 30px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+}
+
 /* ============================================== SEO prerender (trước khi React mount) */
 .seo-prerender {
   max-width: 1040px;

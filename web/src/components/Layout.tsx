@@ -9,7 +9,10 @@ import { backgroundFile, flattenDocument } from "../lib/render-layers";
 import { usePreview } from "../preview-context";
 import { useShortcuts } from "../shortcuts-context";
 import { useToolMode } from "../tool-mode-context";
-import { GROUP_LABELS, GROUP_ORDER, QUICK_TOOL_IDS, TOOLS, hubToolIdOf, isEditorPath, toolsByGroup } from "../tools";
+import { GROUP_ORDER, QUICK_TOOL_IDS, hubToolIdOf, isEditorPath } from "../tools";
+import { useTools } from "../i18n/useTools";
+import { useI18n } from "../i18n/I18nProvider";
+import LanguageSwitch from "./LanguageSwitch";
 import { usePageMeta } from "../seo";
 import { ToolIcon } from "../icons";
 import { BrandMark } from "./BrandLogo";
@@ -22,14 +25,10 @@ import { useAgent } from "../agent/agent-context";
 import StatusFooter from "./StatusFooter";
 import { saveAll, saveFile } from "../lib/download";
 
-const PAGE_TITLES: Record<string, string> = {
-  "/history": "Lịch sử",
-  "/privacy": "Dữ liệu",
-  "/licenses": "Giấy phép",
-};
-
 export default function Layout() {
   const { state } = useAppState();
+  const { t, path: localize, basePath } = useI18n();
+  const tools = useTools();
   const { toolId, openTool } = useEditor();
   const activeHubId = hubToolIdOf(toolId);
   const { pending, active, undoPending, redoPending, setActiveKey } = useFiles();
@@ -174,7 +173,7 @@ export default function Layout() {
       { keys: "h", label: "Chế độ di chuyển", handler: () => setMode("pan") },
       ...QUICK_TOOL_IDS.map((id, index) => ({
         keys: `alt+${index + 1}`,
-        label: `Mở ${TOOLS.find((tool) => tool.id === id)?.title ?? id}`,
+        label: `${t("shell.open")} ${tools.find((tool) => tool.id === id)?.title ?? id}`,
         handler: () => openTool(id),
       })),
     ],
@@ -197,7 +196,7 @@ export default function Layout() {
   );
 
   const isEditor = isEditorPath(location.pathname);
-  const activeTool = TOOLS.find((tool) => tool.id === toolId);
+  const activeTool = tools.find((tool) => tool.id === toolId);
 
   usePageMeta(location.pathname, toolId);
 
@@ -215,11 +214,19 @@ export default function Layout() {
   }
 
   const title = isEditor
-    ? (activeTool?.title ?? "Editor")
-    : (PAGE_TITLES[location.pathname] ?? "Trang chủ");
+    ? (activeTool?.title ?? t("shell.pageEditor"))
+    : basePath === "/history"
+      ? t("shell.pageHistory")
+      : basePath === "/privacy"
+        ? t("shell.pagePrivacy")
+        : basePath === "/licenses"
+          ? t("shell.pageLicenses")
+          : t("shell.pageHome");
 
   const remainingLabel =
-    usage.remaining === null ? "Không giới hạn" : `${usage.remaining}/${usage.limit} lượt`;
+    usage.remaining === null
+      ? t("shell.quotaUnlimited")
+      : t("shell.quotaRemaining", { remaining: usage.remaining, limit: usage.limit });
 
   // Header tải đúng ảnh đã áp mask / layer (kể cả kết quả AI), không chỉ file gốc.
   // Gộp debounce + bỏ qua thay đổi chỉ chọn layer để không flatten lại toàn ảnh liên tục.
@@ -323,7 +330,7 @@ export default function Layout() {
   return (
     <div className="app">
       <aside className="rail">
-        <NavLink to="/" className="rail-brand" title="Image Tools — Trang chủ" aria-label="Image Tools — Trang chủ">
+        <NavLink to={localize("/")} className="rail-brand" title={`Image Tools — ${t("shell.home")}`} aria-label={`Image Tools — ${t("shell.home")}`}>
           <BrandMark size={34} />
         </NavLink>
 
@@ -331,25 +338,25 @@ export default function Layout() {
           type="button"
           className="rail-btn rail-design-btn"
           onClick={openDesignTools}
-          title="Thiết kế — mẫu, trang, brand, dữ liệu"
-          aria-label="Thiết kế"
+          title={t("shell.design")}
+          aria-label={t("shell.design")}
         >
           <WandSparkles size={18} strokeWidth={1.75} aria-hidden="true" />
         </button>
 
         {GROUP_ORDER.map((group) => {
-          const tools = toolsByGroup(group).filter(
-            (tool) => !QUICK_TOOL_IDS.includes(tool.id),
+          const groupTools = tools.filter(
+            (tool) => tool.group === group && !QUICK_TOOL_IDS.includes(tool.id),
           );
-          if (tools.length === 0) return null;
+          if (groupTools.length === 0) return null;
           return (
             <div className="rail-group" key={group}>
-              {tools.map((tool) => (
+              {groupTools.map((tool) => (
                 <button
                   key={tool.id}
                   type="button"
                   onClick={() => openTool(tool.id)}
-                  title={`${GROUP_LABELS[group]} · ${tool.title}`}
+                  title={`${t(`groups.${group}`)} · ${tool.title}`}
                   aria-label={tool.title}
                   aria-pressed={isEditor && activeHubId === tool.id}
                   className={`rail-btn${isEditor && activeHubId === tool.id ? " active" : ""}`}
@@ -363,9 +370,9 @@ export default function Layout() {
 
         <div className="rail-group rail-foot">
           <NavLink
-            to="/history"
-            title="Lịch sử"
-            aria-label="Lịch sử"
+            to={localize("/history")}
+            title={t("shell.history")}
+            aria-label={t("shell.history")}
             className={({ isActive }) => `rail-btn${isActive ? " active" : ""}`}
           >
             <History size={18} strokeWidth={1.75} />
@@ -376,19 +383,23 @@ export default function Layout() {
       <div className="app-main">
         <header className="topbar">
           <div className="crumb">
-            <Link to="/" className="crumb-brand">
+            <Link to={localize("/")} className="crumb-brand">
               Image Tools
             </Link>
             <span>/</span>
-            <h1 className="crumb-title">{title}</h1>
+            {isEditor ? (
+              <h1 className="crumb-title">{title}</h1>
+            ) : (
+              <span className="crumb-title">{title}</span>
+            )}
           </div>
           <div className="top-actions">
             <button
               type="button"
               className="zoom-btn"
               onClick={() => setPaletteOpen(true)}
-              title="Bảng lệnh nhanh (Ctrl/Cmd+Shift+P)"
-              aria-label="Bảng lệnh nhanh"
+              title={t("shell.commandPalette")}
+              aria-label={t("shell.commandPalette")}
             >
               <Command size={15} />
             </button>
@@ -396,8 +407,8 @@ export default function Layout() {
               type="button"
               className="zoom-btn"
               onClick={() => setHistoryOpen(true)}
-              title="Lịch sử chỉnh sửa"
-              aria-label="Lịch sử chỉnh sửa"
+              title={t("shell.historyPanel")}
+              aria-label={t("shell.historyPanel")}
             >
               <ListRestart size={15} />
             </button>
@@ -405,11 +416,12 @@ export default function Layout() {
               type="button"
               className="zoom-btn"
               onClick={() => setHelpOpen(true)}
-              title="Phím tắt (?)"
-              aria-label="Phím tắt"
+              title={t("shell.shortcuts")}
+              aria-label={t("shell.shortcuts")}
             >
               <Keyboard size={15} />
             </button>
+            <LanguageSwitch />
             {isEditor && active && (
               <DownloadButton
                 file={previewFile ?? exportActive ?? active.file}
@@ -419,7 +431,7 @@ export default function Layout() {
                 placement="down"
               />
             )}
-            <div className="quota-chip" title="Lượt xử lý còn lại hôm nay">
+            <div className="quota-chip" title={t("shell.quotaTitle")}>
               <InfinityIcon size={13} strokeWidth={2} aria-hidden="true" />
               {remainingLabel}
             </div>

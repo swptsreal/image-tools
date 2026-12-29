@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="vi">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
-    <title>Image Tools — 27 công cụ xử lý &amp; thiết kế ảnh miễn phí trên trình duyệt</title>
+    <title>Image Tools — 27 free image tools &amp; design studio in your browser</title>
     <meta
       name="description"
-      content="27 công cụ xử lý ảnh miễn phí, không cần đăng nhập, không watermark: xoá nền AI, nén ảnh theo KB, ảnh thẻ 3×4, OCR tiếng Việt, ghép ảnh PDF, chỉnh màu LUT và thiết kế đa lớp ngay trên trình duyệt."
+      content="27 free image tools with no sign-up and no watermark: AI background removal, target-KB compression, ID photos 3×4, Vietnamese OCR, images to PDF, LUT color grading and multi-layer design right in your browser."
     />
     <meta name="theme-color" content="#0a0c11" />
     <meta name="color-scheme" content="dark" />
@@ -17,6 +17,9 @@
     <meta name="apple-mobile-web-app-title" content="Image Tools" />
 
     <link rel="canonical" href="https://image-tools.sonpt.dev/" />
+    <link rel="alternate" hreflang="en" href="https://image-tools.sonpt.dev/" />
+    <link rel="alternate" hreflang="vi" href="https://image-tools.sonpt.dev/vi" />
+    <link rel="alternate" hreflang="x-default" href="https://image-tools.sonpt.dev/" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
@@ -24,14 +27,15 @@
 
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Image Tools" />
-    <meta property="og:locale" content="vi_VN" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="vi_VN" />
     <meta
       property="og:title"
-      content="Image Tools — 27 công cụ xử lý &amp; thiết kế ảnh miễn phí trên trình duyệt"
+      content="Image Tools — 27 free image tools &amp; design studio in your browser"
     />
     <meta
       property="og:description"
-      content="Miễn phí, không cần đăng nhập, không watermark. Xoá nền AI, nén ảnh theo KB, tạo ảnh thẻ 3×4/4×6, OCR tiếng Việt, ghép ảnh PDF và studio thiết kế đa lớp ngay trên máy bạn."
+      content="Free, no sign-up, no watermark. AI background removal, target-KB compression, ID photos, OCR, images to PDF and a multi-layer design studio right in your browser."
     />
     <meta property="og:url" content="https://image-tools.sonpt.dev/" />
     <meta property="og:image" content="https://image-tools.sonpt.dev/og-image.png" />
@@ -40,17 +44,17 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Image Tools — 27 công cụ xử lý và thiết kế ảnh miễn phí ngay trên trình duyệt"
+      content="Image Tools — 27 free image editing and design tools in your browser"
     />
 
     <meta name="twitter:card" content="summary_large_image" />
     <meta
       name="twitter:title"
-      content="Image Tools — 27 công cụ xử lý &amp; thiết kế ảnh miễn phí trên trình duyệt"
+      content="Image Tools — 27 free image tools &amp; design studio in your browser"
     />
     <meta
       name="twitter:description"
-      content="Miễn phí, không cần đăng nhập, không watermark. 27 công cụ xử lý ảnh cục bộ, AI tách nền, tăng độ nét, ảnh thẻ, OCR và thiết kế đa lớp."
+      content="Free, no sign-up, no watermark. 27 browser-based image tools, AI background removal, upscaling, ID photos, OCR and multi-layer design."
     />
     <meta name="twitter:image" content="https://image-tools.sonpt.dev/og-image.png" />
 
@@ -60,18 +64,18 @@
     <div id="root"></div>
     <noscript>
       <main style="max-width:760px;margin:40px auto;padding:24px;font-family:system-ui,sans-serif;color:#e9ecf4;background:#101319;border:1px solid #222836;border-radius:14px;">
-        <h1>Image Tools — 27 công cụ xử lý &amp; thiết kế ảnh miễn phí trên trình duyệt</h1>
+        <h1>Image Tools — 27 free image tools &amp; design studio in your browser</h1>
         <p>
-          Miễn phí, không cần đăng nhập, không watermark. Phần lớn công cụ chạy hoàn toàn trên trình duyệt; các tác vụ AI cần GPU chạy trên Cloudflare và tự xoá sau 24 giờ.
+          Free, no sign-up, no watermark. Most tools run entirely in your browser; AI tasks run on Cloudflare GPUs and are deleted within 24 hours.
         </p>
-        <p>Vui lòng bật JavaScript để sử dụng đầy đủ trình chỉnh sửa ảnh trực tuyến.</p>
+        <p>Please enable JavaScript to use the full image editor.</p>
         <ul>
-          <li><a href="/compress-image">Nén ảnh &amp; nén theo dung lượng KB</a></li>
-          <li><a href="/remove-background">Xoá nền &amp; thay nền bằng AI</a></li>
-          <li><a href="/id-photo">Tạo ảnh thẻ 3×4, 4×6 &amp; hộ chiếu</a></li>
-          <li><a href="/edit">Studio chỉnh sửa &amp; thiết kế đa lớp</a></li>
-          <li><a href="/ocr">Trích chữ từ ảnh (OCR tiếng Việt)</a></li>
-          <li><a href="/image-to-pdf">Ghép nhiều ảnh thành PDF</a></li>
+          <li><a href="/compress-image">Compress images &amp; hit target KB</a></li>
+          <li><a href="/remove-background">Remove &amp; replace backgrounds with AI</a></li>
+          <li><a href="/id-photo">Create ID photos 3×4, 4×6 &amp; passport</a></li>
+          <li><a href="/edit">Multi-layer editing &amp; design studio</a></li>
+          <li><a href="/ocr">Extract text from images (OCR)</a></li>
+          <li><a href="/image-to-pdf">Combine images into a PDF</a></li>
         </ul>
       </main>
     </noscript>

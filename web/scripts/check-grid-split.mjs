@@ -43,7 +43,7 @@ try {
   );
   const page = await context.newPage();
   page.on("pageerror", (err) => console.log("PAGEERROR", err.message.slice(0, 160)));
-  await page.goto(`${BASE}/grid-split`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${BASE}/vi/grid-split`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector(".canvas-shell");
   await page.locator('input[type="file"]').last().setInputFiles({
     name: "fixture.png",

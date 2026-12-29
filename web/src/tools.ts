@@ -1,3 +1,5 @@
+import { stripLocalePrefix } from "../../shared/i18n/config";
+
 export type Control =
   | {
       kind: "select";
@@ -638,7 +640,8 @@ export function hubToolIdOf(toolId: string): string {
 }
 
 export function toolByPath(path: string): ToolDef | undefined {
-  const normalized = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+  const raw = stripLocalePrefix(path);
+  const normalized = raw.length > 1 && raw.endsWith("/") ? raw.slice(0, -1) : raw;
   const alias: Record<string, string> = {
     "/watermark": "edit",
     "/watermark-logo": "edit",
@@ -652,7 +655,8 @@ export function toolByPath(path: string): ToolDef | undefined {
 }
 
 export function isEditorPath(pathname: string): boolean {
-  const normalized = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  const raw = stripLocalePrefix(pathname);
+  const normalized = raw.length > 1 && raw.endsWith("/") ? raw.slice(0, -1) : raw;
   return normalized === "/editor" || Boolean(toolByPath(normalized));
 }
 

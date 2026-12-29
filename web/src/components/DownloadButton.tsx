@@ -22,6 +22,15 @@ import {
 } from '../lib/export-presets';
 import { magicResizePages } from '../lib/magic-resize';
 import NumberInput from './NumberInput';
+import { useI18n } from '../i18n/I18nProvider';
+
+const FORMAT_MESSAGE_KEY: Record<Format, string> = {
+  current: 'download.formats.current',
+  'image/jpeg': 'download.formats.jpeg',
+  'image/png': 'download.formats.png',
+  'image/webp': 'download.formats.webp',
+  'image/avif': 'download.formats.avif',
+};
 
 type Format =
   | 'current'
@@ -113,6 +122,7 @@ export default function DownloadButton({
   const { applyUsage } = useAppState();
   const { setProgress: setStatusProgress, notify, clearProgress } = useStatus();
   const filesApi = useFiles();
+  const { t } = useI18n();
   // Preset export state
   const [presetId, setPresetId] = useState<string>('');
   const [scope, setScope] = useState<'page' | 'all'>('page');
@@ -180,14 +190,14 @@ export default function DownloadButton({
 
   const down = async () => {
     setBusy(true);
-    setStatusProgress('Đang tạo file tải xuống…');
+    setStatusProgress(t('download.creatingFile'));
     try {
       const base = file.name.replace(/\.[^.]+$/, '');
       if (format === 'current' || format === file.type) {
         downloadBlob(file, file.name);
       } else if (format === 'image/avif') {
         // Canvas không encode AVIF → dùng Cloudflare Images (tốn 1 lượt).
-        setStatusProgress('Đang chuyển sang AVIF…');
+        setStatusProgress(t('download.convertingAvif'));
         const { job, usage } = await api.createJob(file, 'convert', {
           format: 'avif',
         });
@@ -198,11 +208,11 @@ export default function DownloadButton({
         const blob = await encodeImage(file, format, quality);
         downloadBlob(blob, `${base}.${extFor(format)}`);
       }
-      notify('Đã tạo file tải xuống.', 'success');
+      notify(t('download.converted'), 'success');
       setOpen(false);
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : 'Không tải được ảnh.';
+        err instanceof Error ? err.message : t('download.downloadError');
       notify(message, 'error');
     } finally {
       clearProgress();
@@ -213,7 +223,7 @@ export default function DownloadButton({
   const downAll = async () => {
     if (!all || all.length === 0) return;
     setBusy(true);
-    setStatusProgress('Đang tạo ZIP…');
+    setStatusProgress(t('download.creatingZip'));
     try {
       const files: Record<string, Uint8Array> = {};
       const taken = new Set<string>();
@@ -224,8 +234,7 @@ export default function DownloadButton({
           ? format
           : null;
       const targetLabel = rasterFormat
-        ? (FORMATS.find((item) => item.value === rasterFormat)?.label ??
-          rasterFormat)
+        ? t(FORMAT_MESSAGE_KEY[rasterFormat])
         : '';
       for (let i = 0; i < all.length; i++) {
         const item = all[i]!;
@@ -233,7 +242,11 @@ export default function DownloadButton({
         let outName = item.name;
         if (rasterFormat && item.blob.type !== rasterFormat) {
           setStatusProgress(
-            `Đang chuyển ảnh ${i + 1}/${all.length} sang ${targetLabel}…`,
+            t('download.converting', {
+              index: i + 1,
+              total: all.length,
+              label: targetLabel,
+            }),
           );
           blob = await encodeImage(item.blob, rasterFormat, quality);
           const dot = outName.lastIndexOf('.');
@@ -249,7 +262,7 @@ export default function DownloadButton({
         taken.add(name);
         files[name] = new Uint8Array(await blob.arrayBuffer());
       }
-      setStatusProgress('Đang tạo ZIP…');
+      setStatusProgress(t('download.creatingZip'));
       const zipped = await new Promise<Uint8Array>((resolve, reject) => {
         zip(files, { level: 0 }, (err, data) =>
           err ? reject(err) : resolve(data)
@@ -261,11 +274,11 @@ export default function DownloadButton({
         }),
         `image-tools-${Date.now()}.zip`
       );
-      notify(`Đã tạo ZIP ${all.length} ảnh.`, 'success');
+      notify(t('download.zipReady', { count: all.length }), 'success');
       setOpen(false);
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : 'Không tạo được ZIP.';
+        err instanceof Error ? err.message : t('download.exportError');
       notify(message, 'error');
     } finally {
       clearProgress();
@@ -281,7 +294,7 @@ export default function DownloadButton({
 
   const exportPreset = async () => {
     if (!targetDoc || !activeDocPage) {
-      notify('Chưa có thiết kế để xuất.', 'info');
+      notify(t('download.noDesignError'), 'info');
       return;
     }
     const preset = getExportPreset(presetId);
@@ -291,7 +304,7 @@ export default function DownloadButton({
     const name = safeBase(targetDoc.title ?? targetDoc.file.name);
     const fillColor = preset?.id === 'shopee' ? '#ffffff' : undefined;
     setBusy(true);
-    setStatusProgress('Đang xuất theo preset…');
+    setStatusProgress(t('download.exportingPreset'));
     try {
       let pagesToUse = targetDoc.pages;
       if (applySize) {
@@ -320,7 +333,7 @@ export default function DownloadButton({
           new Blob([bytes.slice().buffer as ArrayBuffer], { type: 'application/pdf' }),
           `${name}.pdf`,
         );
-        notify(`Đã xuất PDF (${selectedPages.length} trang).`, 'success');
+        notify(t('download.pdfReady', { count: selectedPages.length }), 'success');
       } else if (selectedPages.length > 1) {
         const result = await exportPagesZip(selectedPages, {
           name,
@@ -338,7 +351,7 @@ export default function DownloadButton({
           new Blob([result.bytes.slice().buffer as ArrayBuffer], { type: 'application/zip' }),
           `${name}.zip`,
         );
-        notify(`Đã xuất ZIP ${result.count} trang.`, 'success');
+        notify(t('download.zipPagesReady', { count: result.count }), 'success');
       } else {
         const page = selectedPages[0]!;
         const output = await exportPageBlob(page, {
@@ -355,11 +368,18 @@ export default function DownloadButton({
           pageLabel: page.name,
         });
         downloadBlob(output.file, output.file.name);
-        notify(`Đã xuất ${output.file.name} (${output.width}×${output.height}).`, 'success');
+        notify(
+          t('download.singleReady', {
+            name: output.file.name,
+            width: output.width,
+            height: output.height,
+          }),
+          'success',
+        );
       }
       setOpen(false);
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Không xuất được preset.', 'error');
+      notify(err instanceof Error ? err.message : t('download.presetError'), 'error');
     } finally {
       clearProgress();
       setBusy(false);
@@ -373,14 +393,14 @@ export default function DownloadButton({
         className={`btn btn-primary${compact ? ' btn-sm' : ''}${block ? ' btn-block' : ''}`}
         onClick={() => setOpen((value) => !value)}
         disabled={busy}
-        title="Tải ảnh xuống"
+        title={t('shell.downloadButton')}
       >
         {busy ? (
           <span className="spin" aria-hidden="true" />
         ) : (
           <Download size={14} aria-hidden="true" />
         )}
-        {busy ? 'Đang tạo…' : 'Tải xuống'}
+        {busy ? t('download.creating') : t('common.download')}
         {!compact && <ChevronDown size={13} aria-hidden="true" />}
       </button>
 
@@ -388,15 +408,15 @@ export default function DownloadButton({
         <div
           className={`download-pop${placement === 'down' ? ' down' : ''}`}
           role="dialog"
-          aria-label="Tuỳ chọn tải xuống"
+          aria-label={t('download.dialogAria')}
         >
-          <div className="download-title">Tải ảnh xuống</div>
+          <div className="download-title">{t('download.title')}</div>
           <div className="hint download-file-hint" style={{ marginBottom: 8 }}>
             {file.name} · {formatBytes(file.size)}
           </div>
 
           <label className="download-label" htmlFor="dl-format">
-            Định dạng
+            {t('download.formatLabel')}
           </label>
           <select
             id="dl-format"
@@ -406,7 +426,7 @@ export default function DownloadButton({
           >
             {FORMATS.map((item) => (
               <option key={item.value} value={item.value}>
-                {item.label}
+                {t(FORMAT_MESSAGE_KEY[item.value])}
                 {item.value === 'current'
                   ? ` (${extFor(file.type).toUpperCase()})`
                   : ''}
@@ -416,15 +436,14 @@ export default function DownloadButton({
 
           {format === 'image/avif' && (
             <div className="hint" style={{ color: 'var(--warn)' }}>
-              AVIF dùng Cloudflare Images, tốn 1 lượt xử lý. ZIP vẫn giữ định
-              dạng hiện tại.
+              {t('download.avifHint')}
             </div>
           )}
 
           {(format === 'image/jpeg' || format === 'image/webp') && (
             <div className="field" style={{ marginTop: 10 }}>
               <label htmlFor="dl-quality">
-                Chất lượng — {Math.round(quality * 100)}%
+                {t('download.qualityLabel', { percent: Math.round(quality * 100) })}
               </label>
               <input
                 id="dl-quality"
@@ -445,7 +464,7 @@ export default function DownloadButton({
             onClick={() => void down()}
             disabled={busy}
           >
-            {busy ? 'Đang tạo…' : 'Tải ảnh này'}
+            {busy ? t('download.creating') : t('download.currentButton')}
           </button>
 
           {all && all.length > 1 && (
@@ -457,28 +476,34 @@ export default function DownloadButton({
                 onClick={() => void downAll()}
                 disabled={busy}
               >
-                Tải tất cả {all.length} ảnh (.zip)
+                {t('download.allButton', { count: all.length })}
               </button>
             </>
           )}
 
           <div className="download-divider" />
           <div className="download-preset-section">
-            <div className="download-title">Xuất theo kênh / preset</div>
+            <div className="download-title">{t('download.presetTitle')}</div>
             <div className="hint" style={{ marginBottom: 6 }}>
               {docPages.length > 1
-                ? `Thiết kế có ${docPages.length} trang · ${activeDocPage?.name ?? ''}`
+                ? t('download.pagesInfo', {
+                    count: docPages.length,
+                    page: activeDocPage?.name ?? '',
+                  })
                 : activeDocPage
-                  ? `${activeDocPage.width || '?'}×${activeDocPage.height || '?'}px`
-                  : 'Chưa có thiết kế'}
+                  ? t('download.sizeInfo', {
+                      width: activeDocPage.width || '?',
+                      height: activeDocPage.height || '?',
+                    })
+                  : t('download.noDesign')}
             </div>
             <label className="download-label" htmlFor="dl-preset">
-              Preset kênh
+              {t('download.presetLabel')}
             </label>
             <select
               id="dl-preset"
               className="select"
-              aria-label="Preset kênh"
+              aria-label={t('download.presetLabel')}
               value={presetId}
               onChange={(e) => {
                 const id = e.target.value;
@@ -492,7 +517,7 @@ export default function DownloadButton({
                 }
               }}
             >
-              <option value="">Tuỳ chỉnh (tự nhập kích thước)</option>
+              <option value="">{t('download.customPreset')}</option>
               {EXPORT_PRESETS.map((preset) => (
                 <option key={preset.id} value={preset.id}>
                   {preset.platform} · {preset.label} ({preset.width}×{preset.height})
@@ -502,7 +527,7 @@ export default function DownloadButton({
             {!selectedPreset && (
               <div className="download-size-row">
                 <div className="field">
-                  <label htmlFor="dl-w">Rộng (px)</label>
+                  <label htmlFor="dl-w">{t('download.width')}</label>
                   <NumberInput
                     id="dl-w"
                     className="input"
@@ -513,7 +538,7 @@ export default function DownloadButton({
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="dl-h">Cao (px)</label>
+                  <label htmlFor="dl-h">{t('download.height')}</label>
                   <NumberInput
                     id="dl-h"
                     className="input"
@@ -527,24 +552,26 @@ export default function DownloadButton({
             )}
             <div className="download-size-row">
               <div className="field">
-                <label htmlFor="dl-scope">Nguồn</label>
+                <label htmlFor="dl-scope">{t('download.source')}</label>
                 <select
                   id="dl-scope"
                   className="select"
-                  aria-label="Phạm vi xuất"
+                  aria-label={t('download.source')}
                   value={scope}
                   onChange={(e) => setScope(e.target.value as 'page' | 'all')}
                 >
-                  <option value="page">Trang hiện tại</option>
-                  <option value="all">Tất cả trang ({docPages.length || 1})</option>
+                  <option value="page">{t('download.currentPage')}</option>
+                  <option value="all">
+                    {t('download.allPages', { count: docPages.length || 1 })}
+                  </option>
                 </select>
               </div>
               <div className="field">
-                <label htmlFor="dl-preset-format">Định dạng</label>
+                <label htmlFor="dl-preset-format">{t('download.format')}</label>
                 <select
                   id="dl-preset-format"
                   className="select"
-                  aria-label="Định dạng xuất preset"
+                  aria-label={t('download.format')}
                   value={presetFormat}
                   onChange={(e) =>
                     setPresetFormat(e.target.value as 'png' | 'jpeg' | 'webp' | 'pdf')
@@ -559,11 +586,11 @@ export default function DownloadButton({
             </div>
             {selectedPreset?.print && (
               <div className="field">
-                <label htmlFor="dl-bleed">Lề xén (bleed)</label>
+                <label htmlFor="dl-bleed">{t('download.bleed')}</label>
                 <select
                   id="dl-bleed"
                   className="select"
-                  aria-label="Bleed (mm)"
+                  aria-label={t('download.bleed')}
                   value={bleedMm}
                   onChange={(e) => setBleedMm(Number(e.target.value))}
                 >
@@ -575,7 +602,9 @@ export default function DownloadButton({
             {(presetFormat === 'jpeg' || presetFormat === 'webp') && (
               <div className="field">
                 <label htmlFor="dl-preset-quality">
-                  Chất lượng xuất — {Math.round(presetQuality * 100)}%
+                  {t('download.presetQuality', {
+                    percent: Math.round(presetQuality * 100),
+                  })}
                 </label>
                 <input
                   id="dl-preset-quality"
@@ -592,26 +621,26 @@ export default function DownloadButton({
               <input
                 type="checkbox"
                 checked={applySize}
-                aria-label="Áp dụng kích thước vào thiết kế"
+                aria-label={t('download.applySize')}
                 onChange={(e) => setApplySize(e.target.checked)}
               />
-              <span>Áp dụng kích thước vào thiết kế</span>
+              <span>{t('download.applySize')}</span>
             </label>
             <button
               type="button"
               className="btn btn-primary btn-block"
               style={{ marginTop: 8 }}
-              aria-label="Xuất theo preset"
+              aria-label={t('download.exportByPreset')}
               disabled={busy || !activeDocPage}
               onClick={() => void exportPreset()}
             >
               {busy
-                ? 'Đang xuất…'
+                ? t('download.exportingPreset')
                 : presetFormat === 'pdf'
-                  ? 'Xuất PDF nhiều trang'
+                  ? t('download.exportPdf')
                   : scope === 'all' && docPages.length > 1
-                    ? 'Xuất ZIP tất cả trang'
-                    : 'Xuất theo preset'}
+                    ? t('download.exportZipAll')
+                    : t('download.exportByPreset')}
             </button>
           </div>
         </div>

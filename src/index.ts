@@ -17,6 +17,7 @@ import {
   serializeJsonLd,
   type PageSeo,
 } from "./seo";
+import { localizePath, parseLocalePath, translate, type Locale } from "../shared/i18n";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -79,47 +80,57 @@ app.get("/api/state", async (c) => {
 
 app.post("/api/jobs", async (c) => {
   const cf = cfg(c.env);
+  const locale = requestLocale(c.req.raw);
 
   const declared = Number(c.req.header("content-length") ?? "0");
   if (declared > cf.maxUploadMb * 1024 * 1024 + 1024 * 1024) {
-    return c.json({ error: "FILE_TOO_LARGE", message: `Tối đa ${cf.maxUploadMb}MB.` }, 413);
+    return c.json(
+      { error: "FILE_TOO_LARGE", message: apiMessage(locale, "FILE_TOO_LARGE", { maxMb: cf.maxUploadMb }) },
+      413,
+    );
   }
 
   const form = await c.req.formData().catch(() => null);
   if (!form) {
-    return c.json({ error: "INVALID_BODY", message: "Cần multipart/form-data." }, 400);
+    return c.json({ error: "INVALID_BODY", message: apiMessage(locale, "INVALID_BODY") }, 400);
   }
 
   const toolRaw = form.get("tool");
   if (!isToolId(toolRaw)) {
-    return c.json({ error: "INVALID_TOOL", message: "Tool không hợp lệ." }, 400);
+    return c.json({ error: "INVALID_TOOL", message: apiMessage(locale, "INVALID_TOOL") }, 400);
   }
 
   const fileEntry = form.get("file");
   if (!fileEntry || typeof fileEntry === "string") {
-    return c.json({ error: "NO_FILE", message: "Thiếu file." }, 400);
+    return c.json({ error: "NO_FILE", message: apiMessage(locale, "NO_FILE") }, 400);
   }
   const file = fileEntry as File;
 
   if (file.size === 0) {
-    return c.json({ error: "EMPTY_FILE", message: "File rỗng." }, 422);
+    return c.json({ error: "EMPTY_FILE", message: apiMessage(locale, "EMPTY_FILE") }, 422);
   }
   if (file.size > cf.maxUploadMb * 1024 * 1024) {
-    return c.json({ error: "FILE_TOO_LARGE", message: `Tối đa ${cf.maxUploadMb}MB.` }, 413);
+    return c.json(
+      { error: "FILE_TOO_LARGE", message: apiMessage(locale, "FILE_TOO_LARGE", { maxMb: cf.maxUploadMb }) },
+      413,
+    );
   }
 
   const buffer = await file.arrayBuffer();
   const format = detectFormat(buffer);
   if (format === "unknown") {
     return c.json(
-      { error: "UNSUPPORTED_FORMAT", message: "Không nhận dạng được định dạng ảnh." },
+      { error: "UNSUPPORTED_FORMAT", message: apiMessage(locale, "UNSUPPORTED_FORMAT") },
       415,
     );
   }
 
   const dims = readDimensions(buffer, format);
   if (dims && dims.width * dims.height > cf.maxPixels) {
-    return c.json({ error: "TOO_MANY_PIXELS", message: "Ảnh vượt giới hạn số điểm ảnh." }, 422);
+    return c.json(
+      { error: "TOO_MANY_PIXELS", message: apiMessage(locale, "TOO_MANY_PIXELS") },
+      422,
+    );
   }
 
   let params: Record<string, unknown> = {};
@@ -132,7 +143,7 @@ app.post("/api/jobs", async (c) => {
       }
       params = parsed as Record<string, unknown>;
     } catch {
-      return c.json({ error: "INVALID_PARAMS", message: "params phải là JSON object." }, 400);
+      return c.json({ error: "INVALID_PARAMS", message: apiMessage(locale, "INVALID_PARAMS") }, 400);
     }
   }
 
@@ -150,7 +161,7 @@ app.post("/api/jobs", async (c) => {
         {
           error: "LIMIT_REACHED",
           reason: gate.reason,
-          message: limitMessage(gate.reason, cf),
+          message: limitMessage(gate.reason, cf, locale),
           usage: gate.usage,
         },
         429,
@@ -210,9 +221,20 @@ app.post("/api/jobs", async (c) => {
     if (!bypass) await refund(c.env.DB, ipHash, limits);
 
     if (err instanceof ToolError) {
-      return c.json({ error: err.code, message: err.message }, err.status as 400);
+      return c.json(
+        {
+          error: err.code,
+          message: locale === "vi" ? err.message : apiMessage(locale, "PROCESSING_FAILED"),
+        },
+        err.status as 400,
+      );
     }
-    const message = err instanceof Error ? err.message : "Lỗi không xác định";
+    const message =
+      locale === "vi"
+        ? err instanceof Error
+          ? err.message
+          : "Lỗi không xác định"
+        : apiMessage(locale, "PROCESSING_FAILED");
     return c.json({ error: "PROCESSING_FAILED", message }, 500);
   }
 });
@@ -231,13 +253,23 @@ app.get("/api/jobs", async (c) => {
 
 app.get("/api/jobs/:id", async (c) => {
   const row = await getJob(c.env.DB, c.req.param("id"));
-  if (!row) return c.json({ error: "NOT_FOUND" }, 404);
+  if (!row) {
+    return c.json(
+      { error: "NOT_FOUND", message: apiMessage(requestLocale(c.req.raw), "NOT_FOUND") },
+      404,
+    );
+  }
   return c.json({ job: publicJob(row, []) });
 });
 
 app.delete("/api/jobs/:id", async (c) => {
   const row = await getJob(c.env.DB, c.req.param("id"));
-  if (!row) return c.json({ error: "NOT_FOUND" }, 404);
+  if (!row) {
+    return c.json(
+      { error: "NOT_FOUND", message: apiMessage(requestLocale(c.req.raw), "NOT_FOUND") },
+      404,
+    );
+  }
 
   const keys = [row.input_key, row.output_key].filter((key): key is string => Boolean(key));
   if (keys.length > 0) await c.env.BUCKET.delete(keys);
@@ -248,16 +280,21 @@ app.delete("/api/jobs/:id", async (c) => {
 // --------------------------------------------------------------------- files
 
 app.get("/api/files/:id", async (c) => {
+  const locale = requestLocale(c.req.raw);
   const row = await getJob(c.env.DB, c.req.param("id"));
-  if (!row) return c.json({ error: "NOT_FOUND" }, 404);
+  if (!row) {
+    return c.json({ error: "NOT_FOUND", message: apiMessage(locale, "NOT_FOUND") }, 404);
+  }
 
   const variant = c.req.query("variant") === "in" ? "in" : "out";
   const key = variant === "in" ? row.input_key : row.output_key;
-  if (!key) return c.json({ error: "NOT_FOUND" }, 404);
+  if (!key) {
+    return c.json({ error: "NOT_FOUND", message: apiMessage(locale, "NOT_FOUND") }, 404);
+  }
 
   const object = await c.env.BUCKET.get(key);
   if (!object) {
-    return c.json({ error: "EXPIRED", message: "File đã hết hạn lưu trữ." }, 410);
+    return c.json({ error: "EXPIRED", message: apiMessage(locale, "EXPIRED") }, 410);
   }
 
   const download = c.req.query("download") === "1";
@@ -291,22 +328,30 @@ app.all("/api/*", (c) => c.json({ error: "NOT_FOUND" }, 404));
 
 app.get("*", async (c) => {
   const reqUrl = new URL(c.req.url);
-  const normalizedPath = normalizePathname(reqUrl.pathname);
+  const localeInfo = parseLocalePath(reqUrl.pathname);
 
-  if (reqUrl.pathname.length > 1 && reqUrl.pathname.endsWith("/")) {
+  // Legacy /en prefix → unprefixed English default URLs.
+  if (localeInfo.isLegacyEnglish) {
     const target = new URL(reqUrl.toString());
-    target.pathname = normalizedPath;
+    target.pathname = localizePath(localeInfo.basePath, "en");
     return c.redirect(target.toString(), 301);
   }
 
+  if (localeInfo.hadTrailingSlash) {
+    const target = new URL(reqUrl.toString());
+    target.pathname = localizePath(localeInfo.basePath, localeInfo.locale);
+    return c.redirect(target.toString(), 301);
+  }
+
+  const normalizedPath = normalizePathname(localeInfo.basePath);
   const aliasTarget = ALIAS_REDIRECTS[normalizedPath];
   if (aliasTarget) {
-    const target = new URL(aliasTarget, reqUrl.origin);
+    const target = new URL(localizePath(aliasTarget, localeInfo.locale), reqUrl.origin);
     target.search = reqUrl.search;
     return c.redirect(target.toString(), 301);
   }
 
-  const isHtmlRoot = reqUrl.pathname === "/" || reqUrl.pathname === "/index.html";
+  const isHtmlRoot = normalizedPath === "/" || normalizedPath === "/index.html";
   if (!isHtmlRoot) {
     const assetRes = await c.env.ASSETS.fetch(c.req.raw);
     if (assetRes.status !== 404) return assetRes;
@@ -324,7 +369,7 @@ app.get("*", async (c) => {
   const indexRes = await c.env.ASSETS.fetch(new Request(indexUrl.toString(), { method: "GET" }));
   if (!indexRes.ok) return indexRes;
 
-  const seo = resolveSeo(normalizedPath);
+  const seo = resolveSeo(reqUrl.pathname);
   return rewriteSeoHtml(indexRes, seo);
 });
 
@@ -344,7 +389,15 @@ function rewriteSeoHtml(indexRes: Response, seo: PageSeo): Response {
 
   const baseRes = new Response(indexRes.body, { status: 200, headers });
 
+  const localeAlternate = seo.locale === "en" ? "vi_VN" : "en_US";
+  const ogLocale = seo.locale === "en" ? "en_US" : "vi_VN";
+
   return new HTMLRewriter()
+    .on("html", {
+      element(el) {
+        el.setAttribute("lang", seo.locale);
+      },
+    })
     .on("body", {
       element(el) {
         el.prepend(prerenderHtml, { html: true });
@@ -368,6 +421,31 @@ function rewriteSeoHtml(indexRes: Response, seo: PageSeo): Response {
     .on('link[rel="canonical"]', {
       element(el) {
         el.setAttribute("href", seo.canonical);
+      },
+    })
+    .on('link[rel="alternate"][hreflang="en"]', {
+      element(el) {
+        el.setAttribute("href", seo.alternates.en);
+      },
+    })
+    .on('link[rel="alternate"][hreflang="vi"]', {
+      element(el) {
+        el.setAttribute("href", seo.alternates.vi);
+      },
+    })
+    .on('link[rel="alternate"][hreflang="x-default"]', {
+      element(el) {
+        el.setAttribute("href", seo.alternates.xDefault);
+      },
+    })
+    .on('meta[property="og:locale"]', {
+      element(el) {
+        el.setAttribute("content", ogLocale);
+      },
+    })
+    .on('meta[property="og:locale:alternate"]', {
+      element(el) {
+        el.setAttribute("content", localeAlternate);
       },
     })
     .on('meta[property="og:type"]', {
@@ -447,18 +525,33 @@ function fileName(row: JobRow): string {
   return `${row.tool}-${row.id.slice(0, 8)}.${ext}`;
 }
 
+function requestLocale(req: Request): Locale {
+  const explicit = req.headers.get("x-it-locale")?.trim().toLowerCase();
+  if (explicit === "vi" || explicit === "en") return explicit;
+  const accept = req.headers.get("accept-language")?.toLowerCase() ?? "";
+  if (/^\s*vi\b/.test(accept)) return "vi";
+  return "en";
+}
+
+function apiMessage(
+  locale: Locale,
+  code: string,
+  params?: Record<string, string | number>,
+): string {
+  const key = `api.errors.${code}`;
+  const message = translate(locale, key, params);
+  if (message !== key) return message;
+  return translate(locale, "api.errors.GENERIC");
+}
+
 function limitsOf(cf: Cfg): LimitConfig {
   return { daily: cf.dailyLimit, monthly: cf.monthlyLimit, perIp: cf.perIpLimit };
 }
 
-function limitMessage(reason: LimitReason | undefined, cf: Cfg): string {
-  if (reason === "monthly") {
-    return "Dịch vụ đã dùng hết hạn mức miễn phí của tháng này. Vui lòng quay lại vào tháng sau.";
-  }
-  if (reason === "ip") {
-    return `Bạn đã dùng hết ${cf.perIpLimit} lượt hôm nay từ địa chỉ này. Lượt được đặt lại lúc 00:00 UTC.`;
-  }
-  return `Dịch vụ đã dùng hết ${cf.dailyLimit} lượt hôm nay. Lượt được đặt lại lúc 00:00 UTC.`;
+function limitMessage(reason: LimitReason | undefined, cf: Cfg, locale: Locale): string {
+  if (reason === "monthly") return translate(locale, "api.limitMonthly");
+  if (reason === "ip") return translate(locale, "api.limitIp", { limit: cf.perIpLimit });
+  return translate(locale, "api.limitDaily", { limit: cf.dailyLimit });
 }
 
 export default {

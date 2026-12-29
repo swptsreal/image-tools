@@ -10,6 +10,7 @@ import { ToolModeProvider } from "./tool-mode-context";
 import { EditorProvider, useEditor } from "./editor-context";
 import { AgentProvider } from "./agent/agent-context";
 import { DEFAULT_TOOL_ID, TOOLS, toolByPath } from "./tools";
+import { localizePath, parseLocalePath } from "../../shared/i18n";
 import Layout from "./components/Layout";
 import Home from "./pages/Home";
 import EditorPage from "./pages/EditorPage";
@@ -43,13 +44,20 @@ function EditorRoute() {
   return <EditorPage />;
 }
 
-/** URL từng công cụ (/compress-image, /remove-background, /ocr…) giữ nguyên đường dẫn và mở thẳng trong editor. */
+/** URL từng công cụ (/compress-image, /vi/remove-background…) mở thẳng trong editor. */
 function ToolRoute() {
   const location = useLocation();
-  const tool = toolByPath(location.pathname);
+  const info = parseLocalePath(location.pathname);
+  if (info.isLegacyEnglish) {
+    return <Navigate to={`${localizePath(info.basePath, "en")}${location.search}${location.hash}`} replace />;
+  }
+  const tool = toolByPath(info.basePath);
 
-  if (!tool) return <Navigate to="/" replace />;
-  if (location.pathname !== tool.path) return <Navigate to={tool.path} replace />;
+  if (!tool) return <Navigate to={localizePath("/", info.locale)} replace />;
+  const canonicalPath = localizePath(tool.path, info.locale);
+  if (info.basePath !== tool.path) {
+    return <Navigate to={`${canonicalPath}${location.search}${location.hash}`} replace />;
+  }
 
   return <EditorRoute />;
 }
@@ -88,10 +96,15 @@ export default function App() {
                     <Routes>
                       <Route element={<Layout />}>
                         <Route index element={<Home />} />
+                        <Route path="/vi" element={<Home />} />
                         <Route path="/editor" element={<EditorRoute />} />
+                        <Route path="/vi/editor" element={<EditorRoute />} />
                         <Route path="/history" element={<History />} />
+                        <Route path="/vi/history" element={<History />} />
                         <Route path="/privacy" element={<PrivacyPage />} />
+                        <Route path="/vi/privacy" element={<PrivacyPage />} />
                         <Route path="/licenses" element={<LicensesPage />} />
+                        <Route path="/vi/licenses" element={<LicensesPage />} />
                         <Route path="*" element={<ToolRoute />} />
                       </Route>
                     </Routes>

@@ -1,6 +1,6 @@
 # PRD v2.7 — Đa ngôn ngữ en/vi (i18n)
 
-**Trạng thái:** Thiết kế / Kế hoạch (chưa triển khai) — **Đã chốt quyết định 29/12/2026**  
+**Trạng thái:** Đang triển khai — **Phase 0 + Phase 1 đã xong** (29/12/2026): nền tảng i18n, URL EN mặc định + `/vi`, language switch, SEO/hreflang/sitemap song ngữ, API messages, tool metadata, Home/Footer/Privacy/Licenses/Download/Grid/Command Palette/Status. Phase 2–3 (dịch toàn bộ panel chuyên sâu + template/resource/recipe/Agent) là bước tiếp theo.  
 **Ngày:** 29/12/2026  
 **Liên quan:** [`V2-STATUS.md`](V2-STATUS.md) · [`PRD-v2.6.md`](PRD-v2.6.md) · [`PRD-v2.5.md`](PRD-v2.5.md)
 

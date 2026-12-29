@@ -14,7 +14,8 @@ import {
   SquareDashedMousePointer,
   WandSparkles,
 } from 'lucide-react';
-import { QUICK_TOOL_IDS, TOOLS, hubToolIdOf } from '../tools';
+import { QUICK_TOOL_IDS, hubToolIdOf } from '../tools';
+import { useTools } from '../i18n/useTools';
 import { useEditor } from '../editor-context';
 import { useToolMode } from '../tool-mode-context';
 import { useAgent } from '../agent/agent-context';
@@ -39,8 +40,9 @@ export default function QuickToolbar({
   const activeHubId = hubToolIdOf(toolId);
   const { mode, setMode } = useToolMode();
   const { toggle: toggleAgent } = useAgent();
+  const allTools = useTools();
   const quick = QUICK_IDS.map((id) =>
-    TOOLS.find((tool) => tool.id === id)
+    allTools.find((tool) => tool.id === id)
   ).filter((tool): tool is NonNullable<typeof tool> => Boolean(tool));
 
   return (

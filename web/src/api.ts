@@ -55,6 +55,8 @@ export interface ApiJob {
   fileName: string;
 }
 
+import { localeFromPath } from "../../shared/i18n/config";
+
 export class ApiError extends Error {
   constructor(
     public code: string,
@@ -67,9 +69,17 @@ export class ApiError extends Error {
   }
 }
 
+function currentLocaleHeader(): string {
+  if (typeof window === "undefined") return "en";
+  return localeFromPath(window.location.pathname);
+}
+
 async function request<T>(input: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("x-client-id", clientId());
+  const locale = currentLocaleHeader();
+  headers.set("x-it-locale", locale);
+  headers.set("accept-language", locale);
 
   const bypass = bypassKey();
   if (bypass) headers.set("x-bypass-key", bypass);

@@ -5,41 +5,24 @@ import { useFiles } from "../files";
 import { useEditor } from "../editor-context";
 import { usePanelStatus } from "../status-context";
 import {
-  GROUP_LABELS,
   GROUP_ORDER,
-  TOOLS,
-  hiddenToolsByGroup,
-  toolLabel,
-  toolsByGroup,
   type ToolDef,
+  type ToolGroup,
 } from "../tools";
-import { GROUP_DESCRIPTIONS, HOME_FAQ } from "../seo";
+import { useTools } from "../i18n/useTools";
+import { useI18n } from "../i18n/I18nProvider";
+import { EN_FAQ } from "../../../shared/i18n/data-en";
+import { VI_FAQ } from "../../../shared/i18n/data-vi";
 import { ToolIcon } from "../icons";
 import { BrandLockup } from "../components/BrandLogo";
 import PageFooter from "../components/PageFooter";
 
 const HIGHLIGHTS = [
-  {
-    icon: ShieldCheck,
-    title: "Riêng tư mặc định",
-    desc: "Phần lớn công cụ xử lý 100% tại trình duyệt — ảnh không rời máy bạn. Tác vụ GPU Cloudflare tự xoá sau 24 giờ.",
-  },
-  {
-    icon: Layers,
-    title: "Từ sửa nhanh đến thiết kế",
-    desc: "Đủ nén KB, ảnh thẻ 3×4, OCR, PDF đến Layer Mask, Curves/LUT, Multi-page, Brand Kit và trộn dữ liệu CSV.",
-  },
-  {
-    icon: Zap,
-    title: "Miễn phí · Không watermark",
-    desc: "Mở lên là dùng ngay, không cần tài khoản hay cài đặt. Xuất lẻ hoặc tải hàng loạt dạng ZIP và PDF 300 DPI.",
-  },
-  {
-    icon: Sparkles,
-    title: "AI cục bộ & Trợ lý Gemini",
-    desc: "Tách nền BiRefNet, tăng nét ESRGAN, retouch MediaPipe và tuỳ chọn Trợ lý AI dùng Gemini API key cá nhân.",
-  },
-];
+  { key: "privacy", icon: ShieldCheck },
+  { key: "layers", icon: Layers },
+  { key: "free", icon: Zap },
+  { key: "ai", icon: Sparkles },
+] as const;
 
 export default function Home() {
   const [jobs, setJobs] = useState<ApiJob[] | null>(null);
@@ -48,10 +31,13 @@ export default function Home() {
   const { openTool } = useEditor();
   const { addFiles } = useFiles();
   const inputRef = useRef<HTMLInputElement>(null);
+  const { t, locale, formatDate, path: localize } = useI18n();
+  const allTools = useTools();
+  const faq = locale === "en" ? EN_FAQ : VI_FAQ;
 
   usePanelStatus({
     busy: jobs === null,
-    busyMessage: "Đang tải ảnh gần đây…",
+    busyMessage: t("home.loadingRecent"),
     error,
   });
 
@@ -64,9 +50,9 @@ export default function Home() {
       })
       .catch((err: unknown) => {
         setJobs([]);
-        setError(err instanceof Error ? err.message : "Không tải được ảnh gần đây.");
+        setError(err instanceof Error ? err.message : t("home.errorRecent"));
       });
-  }, []);
+  }, [t]);
 
   function open(e: MouseEvent<HTMLAnchorElement>, tool: ToolDef) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -86,48 +72,44 @@ export default function Home() {
         <div>
           <div className="home-brand-row">
             <BrandLockup markSize={28} />
-            <span className="home-pill">Miễn phí · Không đăng nhập · Không watermark</span>
+            <span className="home-pill">{t("common.freeNoLogin")}</span>
           </div>
           <h1>
-            {TOOLS.length} công cụ xử lý &amp; thiết kế ảnh,
+            {t("home.heroTitleLine1", { count: allTools.length })}
             <br />
-            chạy ngay trên trình duyệt
+            {t("home.heroTitleLine2")}
           </h1>
-          <p>
-            Nén ảnh theo KB, xoá nền AI, tạo ảnh thẻ 3×4, ảnh sản phẩm sàn TMĐT, trích chữ OCR
-            tiếng Việt, ghép ảnh PDF đến studio thiết kế đa lớp — ưu tiên xử lý cục bộ trên máy
-            bạn, an toàn và tức thì.
-          </p>
+          <p>{t("home.heroDesc")}</p>
           <div className="home-design-cta">
             <button
               type="button"
               className="btn btn-primary"
-              aria-label="Bắt đầu thiết kế mới"
+              aria-label={t("home.ctaDesign")}
               onClick={() => {
                 try {
                   localStorage.setItem("it_design_open", "pages");
                 } catch {
-                  /* bỏ qua */
+                  /* ignore */
                 }
                 openTool("edit");
               }}
             >
-              Tạo thiết kế mới
+              {t("home.ctaDesign")}
             </button>
             <button
               type="button"
               className="btn"
-              aria-label="Mở thư viện mẫu từ trang chủ"
+              aria-label={t("home.ctaTemplates")}
               onClick={() => {
                 try {
                   localStorage.setItem("it_design_open", "templates");
                 } catch {
-                  /* bỏ qua */
+                  /* ignore */
                 }
                 openTool("edit");
               }}
             >
-              Thư viện mẫu
+              {t("home.ctaTemplates")}
             </button>
           </div>
         </div>
@@ -162,47 +144,44 @@ export default function Home() {
               e.target.value = "";
             }}
           />
-          <div className="dropzone-title">Thả ảnh để bắt đầu</div>
-          <div className="dropzone-sub">Hỗ trợ JPG, PNG, WebP, AVIF, HEIC, SVG · Mở ngay trong editor</div>
+          <div className="dropzone-title">{t("home.dropTitle")}</div>
+          <div className="dropzone-sub">{t("home.dropSub")}</div>
         </div>
       </div>
 
-      <section className="home-highlights" aria-label="Điểm nổi bật của Image Tools">
-        {HIGHLIGHTS.map((item) => {
-          const Icon = item.icon;
-          return (
-            <div className="home-hl-card" key={item.title}>
-              <span className="home-hl-icon" aria-hidden="true">
-                <Icon size={16} strokeWidth={1.85} />
-              </span>
-              <div>
-                <h2>{item.title}</h2>
-                <p>{item.desc}</p>
-              </div>
+      <section className="home-highlights" aria-label={t("home.highlightsAria")}>
+        {HIGHLIGHTS.map(({ key, icon: Icon }) => (
+          <div className="home-hl-card" key={key}>
+            <span className="home-hl-icon" aria-hidden="true">
+              <Icon size={16} strokeWidth={1.85} />
+            </span>
+            <div>
+              <h2>{t(`home.highlights.${key}.title`)}</h2>
+              <p>{t(`home.highlights.${key}.desc`)}</p>
             </div>
-          );
-        })}
+          </div>
+        ))}
       </section>
 
-      {GROUP_ORDER.map((group) => {
-        const tools = toolsByGroup(group);
-        const subTools = hiddenToolsByGroup(group);
+      {GROUP_ORDER.map((group: ToolGroup) => {
+        const tools = allTools.filter((tool) => tool.group === group && !tool.hidden);
+        const subTools = allTools.filter((tool) => tool.group === group && Boolean(tool.hidden));
         const totalInGroup = tools.length + subTools.length;
         if (totalInGroup === 0) return null;
         return (
           <section key={group}>
             <div className="cat-head">
               <div className="cat-meta">
-                <h2 className="cat-title">{GROUP_LABELS[group]}</h2>
-                <span className="cat-count">{totalInGroup} công cụ</span>
+                <h2 className="cat-title">{t(`groups.${group}`)}</h2>
+                <span className="cat-count">{t("home.toolsCount", { count: totalInGroup })}</span>
               </div>
-              <p className="cat-desc">{GROUP_DESCRIPTIONS[group]}</p>
+              <p className="cat-desc">{t(`groups.descriptions.${group}`)}</p>
             </div>
             <div className="tool-grid">
               {tools.map((tool) => (
                 <a
                   key={tool.id}
-                  href={tool.path}
+                  href={localize(tool.path)}
                   className="tool-card"
                   onClick={(e) => open(e, tool)}
                 >
@@ -220,12 +199,15 @@ export default function Home() {
               ))}
             </div>
             {subTools.length > 0 && (
-              <div className="subtool-strip" aria-label={`Công cụ mở rộng trong nhóm ${GROUP_LABELS[group]}`}>
-                <span className="subtool-label">Truy cập nhanh:</span>
+              <div
+                className="subtool-strip"
+                aria-label={t("home.groupAria", { group: t(`groups.${group}`) })}
+              >
+                <span className="subtool-label">{t("home.quickAccess")}</span>
                 {subTools.map((sub) => (
                   <a
                     key={sub.id}
-                    href={sub.path}
+                    href={localize(sub.path)}
                     className="subtool-pill"
                     title={sub.blurb}
                     onClick={(e) => open(e, sub)}
@@ -242,28 +224,28 @@ export default function Home() {
       })}
 
       <div className="card">
-        <div className="card-title">Gần đây</div>
+        <div className="card-title">{t("home.recentTitle")}</div>
         {jobs === null && (
           <div className="empty" aria-hidden="true">
             &nbsp;
           </div>
         )}
         {jobs !== null && jobs.length === 0 && (
-          <div className="empty">Chưa có ảnh nào. Chọn một công cụ ở trên để bắt đầu.</div>
+          <div className="empty">{t("home.recentEmpty")}</div>
         )}
         {jobs !== null && jobs.length > 0 && (
           <div className="list">
             {jobs.map((job) => (
               <div className="list-row" key={job.id}>
-                <span className="badge">{toolLabel(job.tool)}</span>
+                <span className="badge">{allTools.find((tool) => tool.id === job.tool)?.short ?? job.tool}</span>
                 <span className="grow mono muted">
-                  {new Date(job.createdAt).toLocaleString("vi-VN")}
+                  {formatDate(job.createdAt, { dateStyle: "short", timeStyle: "short" })}
                 </span>
                 <span className="mono muted">
                   {formatBytes(job.inBytes)} → {formatBytes(job.outBytes)}
                 </span>
                 <a className="btn btn-sm" href={job.downloadUrl}>
-                  Tải
+                  {t("home.recentDownload")}
                 </a>
               </div>
             ))}
@@ -273,10 +255,10 @@ export default function Home() {
 
       <section className="card home-faq" aria-labelledby="home-faq-title">
         <div className="card-title" id="home-faq-title">
-          Câu hỏi thường gặp
+          {t("home.faqTitle")}
         </div>
         <div className="faq-list">
-          {HOME_FAQ.map((item) => (
+          {faq.map((item) => (
             <details className="faq-item" key={item.question}>
               <summary className="faq-q">
                 <span>{item.question}</span>

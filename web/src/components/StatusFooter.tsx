@@ -1,11 +1,14 @@
 import { AlertTriangle, CheckCircle2, Info, Loader2, X } from "lucide-react";
 import { useStatus } from "../status-context";
+import { useI18n } from "../i18n/I18nProvider";
 
 /** Thanh trạng thái nhỏ ở đáy app: thông báo, loading, tiến trình. */
 export default function StatusFooter() {
   const { status, clear } = useStatus();
   const { kind, message, progress } = status;
+  const { t } = useI18n();
   const busy = kind === "progress";
+  const shownMessage = kind === "idle" ? t("common.ready") : message;
 
   return (
     <footer className={`status-footer ${kind}`} role="status" aria-live="polite">
@@ -25,8 +28,8 @@ export default function StatusFooter() {
         )}
       </span>
 
-      <span className="status-message" title={message}>
-        {message}
+      <span className="status-message" title={shownMessage}>
+        {shownMessage}
       </span>
 
       {typeof progress === "number" && (
@@ -36,7 +39,13 @@ export default function StatusFooter() {
       )}
 
       {kind !== "idle" && (
-        <button type="button" className="status-close" onClick={clear} aria-label="Đóng thông báo" title="Đóng">
+        <button
+          type="button"
+          className="status-close"
+          onClick={clear}
+          aria-label={t("common.closeNotification")}
+          title={t("common.close")}
+        >
           <X size={11} />
         </button>
       )}
