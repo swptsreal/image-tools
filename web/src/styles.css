@@ -6272,3 +6272,79 @@ body {
   background: var(--accent);
   border-color: var(--accent);
 }
+
+/* ============================================== Tách lưới (Grid split) */
+.grid-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.grid-line {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  outline: none;
+}
+
+.grid-line-v {
+  top: 0;
+  bottom: 0;
+  width: 18px;
+  margin-left: -9px;
+  cursor: col-resize;
+}
+
+.grid-line-h {
+  left: 0;
+  right: 0;
+  height: 18px;
+  margin-top: -9px;
+  cursor: row-resize;
+}
+
+.grid-line-bar {
+  position: absolute;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.grid-line-v .grid-line-bar {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+}
+
+.grid-line-h .grid-line-bar {
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 2px;
+  transform: translateY(-50%);
+}
+
+.grid-line:hover .grid-line-bar,
+.grid-line.dragging .grid-line-bar,
+.grid-line:focus-visible .grid-line-bar {
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.55),
+    0 0 0 4px rgba(255, 255, 255, 0.25);
+}
+
+@media (max-width: 1024px) {
+  .grid-line-v {
+    width: 26px;
+    margin-left: -13px;
+  }
+
+  .grid-line-h {
+    height: 26px;
+    margin-top: -13px;
+  }
+}
