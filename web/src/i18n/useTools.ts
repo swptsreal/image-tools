@@ -6,6 +6,16 @@ import { useI18n } from "./I18nProvider";
 
 type EnToolId = keyof typeof EN_TOOL_UI;
 
+/** Map TOOLS ids whose EN_TOOL_UI keys use the route slug instead of tool.id. */
+const TOOL_ID_TO_EN_KEY: Record<string, EnToolId> = {
+  portrait: "portrait-retouch",
+  batch: "batch-recipe",
+};
+
+const BADGE_TEXT_EN: Record<string, string> = {
+  inpaint: "Beta",
+};
+
 const CONTROL_TEXT_EN: Record<string, Record<string, string>> = {
   compress: {
     quality: "Compression level",
@@ -104,8 +114,11 @@ const OPTION_TEXT_EN: Record<string, Record<string, Record<string, string>>> = {
   },
 };
 
-const PLACEHOLDER_TEXT_EN: Record<string, string> = {
-  "Tự động": "Auto",
+const PLACEHOLDER_BY_CONTROL_EN: Record<string, Record<string, string>> = {
+  resize: {
+    width: "Auto",
+    height: "Auto",
+  },
 };
 
 function localizeControl(toolId: string, control: ToolDef["controls"][number], locale: Locale) {
@@ -131,11 +144,9 @@ function localizeControl(toolId: string, control: ToolDef["controls"][number], l
           : hint;
     }
   }
-  if (next.kind === "text" && next.placeholder && PLACEHOLDER_TEXT_EN[next.placeholder]) {
-    next.placeholder = PLACEHOLDER_TEXT_EN[next.placeholder];
-  }
-  if (next.kind === "number" && next.placeholder && PLACEHOLDER_TEXT_EN[next.placeholder]) {
-    next.placeholder = PLACEHOLDER_TEXT_EN[next.placeholder];
+  const placeholder = PLACEHOLDER_BY_CONTROL_EN[toolId]?.[control.name];
+  if ((next.kind === "text" || next.kind === "number") && placeholder) {
+    next.placeholder = placeholder;
   }
   return next;
 }
@@ -143,7 +154,8 @@ function localizeControl(toolId: string, control: ToolDef["controls"][number], l
 export function localizeTools(locale: Locale): ToolDef[] {
   if (locale === "vi") return TOOLS;
   return TOOLS.map((tool) => {
-    const en = EN_TOOL_UI[tool.id as EnToolId];
+    const enKey = TOOL_ID_TO_EN_KEY[tool.id] ?? (tool.id as EnToolId);
+    const en = EN_TOOL_UI[enKey];
     if (!en) return tool;
     return {
       ...tool,
@@ -151,6 +163,7 @@ export function localizeTools(locale: Locale): ToolDef[] {
       short: en.short,
       blurb: en.blurb,
       note: en.note,
+      badge: BADGE_TEXT_EN[tool.id] ?? tool.badge,
       controls: tool.controls.map((control) => localizeControl(tool.id, control, locale)),
     };
   });
@@ -158,6 +171,10 @@ export function localizeTools(locale: Locale): ToolDef[] {
 
 export function localizeTool(locale: Locale, toolId: string): ToolDef | undefined {
   return localizeTools(locale).find((tool) => tool.id === toolId);
+}
+
+export function localizeToolLabel(locale: Locale, toolId: string): string {
+  return localizeTool(locale, toolId)?.short ?? toolId;
 }
 
 export function useTools(): ToolDef[] {

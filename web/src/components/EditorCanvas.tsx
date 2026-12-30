@@ -5,6 +5,7 @@ import { getCachedImage, loadImage } from "../lib/image-cache";
 import { useShortcuts } from "../shortcuts-context";
 import { useFiles } from "../files";
 import { isBackground, type GuideLine } from "../lib/layers";
+import { useI18n } from "../i18n/I18nProvider";
 import DocumentOverlay from "./DocumentOverlay";
 
 const RULER = 18;
@@ -62,6 +63,7 @@ export default function EditorCanvas({
   onAddGuide,
   bottomFloating,
 }: Props) {
+  const { t } = useI18n();
   const shellRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -343,10 +345,10 @@ export default function EditorCanvas({
   useShortcuts(
     "canvas",
     [
-      { keys: "plus", label: "Phóng to", handler: () => zoomBy(1.25) },
-      { keys: "equal", label: "Phóng to", handler: () => zoomBy(1.25) },
-      { keys: "minus", label: "Thu nhỏ", handler: () => zoomBy(1 / 1.25) },
-      { keys: "0", label: "Vừa khung", handler: () => fit() },
+      { keys: "plus", label: t("editor.canvas.zoomIn"), handler: () => zoomBy(1.25) },
+      { keys: "equal", label: t("editor.canvas.zoomIn"), handler: () => zoomBy(1.25) },
+      { keys: "minus", label: t("editor.canvas.zoomOut"), handler: () => zoomBy(1 / 1.25) },
+      { keys: "0", label: t("editor.canvas.fitToView"), handler: () => fit() },
     ],
     1,
   );
@@ -522,7 +524,7 @@ export default function EditorCanvas({
           style={{ transform: `translate(${pos.x}px, ${pos.y}px) scale(${scale})` }}
         >
           {overlaySrc && <canvas className="canvas-overlay" ref={overlayRef} />}
-          <canvas ref={canvasRef} aria-label={alt ?? "Ảnh đang chỉnh sửa"} />
+          <canvas ref={canvasRef} aria-label={alt ?? t("editor.canvas.defaultAlt")} />
           {showDocumentOverlay && (
             <DocumentOverlay includeBackground={Boolean(active && src === active.url)} />
           )}
@@ -532,8 +534,8 @@ export default function EditorCanvas({
 
       {!hasImage && (
         <div className="canvas-empty">
-          <div className="canvas-empty-title">Chưa có ảnh</div>
-          <div className="canvas-empty-sub">Kéo ảnh vào đây, dán bằng Ctrl/Cmd + V</div>
+          <div className="canvas-empty-title">{t("editor.canvas.emptyTitle")}</div>
+          <div className="canvas-empty-sub">{t("editor.canvas.emptySub")}</div>
           {onPick && (
             <button
               type="button"
@@ -541,7 +543,7 @@ export default function EditorCanvas({
               onClick={onPick}
               style={{ marginTop: 14 }}
             >
-              Chọn ảnh
+              {t("editor.canvas.chooseImage")}
             </button>
           )}
         </div>
@@ -556,8 +558,8 @@ export default function EditorCanvas({
           type="button"
           className="zoom-btn"
           onClick={() => zoomBy(1 / 1.25)}
-          aria-label="Thu nhỏ"
-          title="Thu nhỏ"
+          aria-label={t("editor.canvas.zoomOut")}
+          title={t("editor.canvas.zoomOut")}
         >
           <Minus size={14} />
         </button>
@@ -566,8 +568,8 @@ export default function EditorCanvas({
           type="button"
           className="zoom-btn"
           onClick={() => zoomBy(1.25)}
-          aria-label="Phóng to"
-          title="Phóng to"
+          aria-label={t("editor.canvas.zoomIn")}
+          title={t("editor.canvas.zoomIn")}
         >
           <Plus size={14} />
         </button>
@@ -575,8 +577,8 @@ export default function EditorCanvas({
           type="button"
           className="zoom-btn"
           onClick={() => fit()}
-          aria-label="Vừa khung"
-          title="Vừa khung"
+          aria-label={t("editor.canvas.fitToView")}
+          title={t("editor.canvas.fitToView")}
         >
           <Maximize2 size={13} />
         </button>
@@ -588,14 +590,14 @@ export default function EditorCanvas({
             ref={rulerTopRef}
             className="ruler ruler-top"
             style={{ height: RULER }}
-            aria-label="Thước ngang — kéo xuống để tạo guide"
+            aria-label={t("editor.canvas.rulerTopAria")}
             onPointerDown={(e) => startGuideDrag("y", e)}
           />
           <canvas
             ref={rulerLeftRef}
             className="ruler ruler-left"
             style={{ width: RULER }}
-            aria-label="Thước dọc — kéo sang phải để tạo guide"
+            aria-label={t("editor.canvas.rulerLeftAria")}
             onPointerDown={(e) => startGuideDrag("x", e)}
           />
         </>

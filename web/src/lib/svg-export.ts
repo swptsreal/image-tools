@@ -6,6 +6,7 @@ import { measureTextOverlay, layoutTextOverlay } from "./typography";
 import { resolveBlobUrl } from "./blob-store";
 import { ctx2d, makeCanvas } from "./canvas";
 import { strokesBounds } from "./strokes";
+import { wt } from "../i18n/locale";
 
 function escapeXml(value: unknown): string {
   return String(value ?? "")
@@ -20,7 +21,7 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(new Error("Không đọc được ảnh."));
+    reader.onerror = () => reject(new Error(wt("builtin.svgExport.readImageFailed")));
     reader.readAsDataURL(blob);
   });
 }

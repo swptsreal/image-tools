@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { wt } from "./i18n/locale";
 
 export interface Shortcut {
   keys: string;
@@ -141,6 +142,6 @@ export function useShortcuts(
 
 export function useShortcutsContext(): ShortcutsContextValue {
   const ctx = useContext(Ctx);
-  if (!ctx) throw new Error("ShortcutsProvider chưa được bọc ngoài ứng dụng");
+  if (!ctx) throw new Error(wt("builtin.context.shortcutsProvider"));
   return ctx;
 }

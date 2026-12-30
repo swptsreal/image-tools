@@ -1,7 +1,7 @@
-# V2.6 — Trạng thái triển khai
+# V2.7 — Trạng thái triển khai
 
-Cập nhật v2.6: triển khai đầy đủ 5 trụ cột **AI & Retouch** theo [`PRD-v2.6.md`](PRD-v2.6.md) (client-first, 0 lượt Cloudflare mặc định, tương thích document v2.3/v2.4/v2.5).
-Bản deploy prod hiện tại: `e6e4a5ec-09e4-4866-b5c5-e8daa088cf06` (2026-12-18).
+Cập nhật v2.7: triển khai đầy đủ **Đa ngôn ngữ en/vi (i18n)** theo [`PRD-v2.7.md`](PRD-v2.7.md) — tiếng Anh mặc định tại URL gốc (`/`), tiếng Việt tại `/vi/...`, lazy-load catalog `vi`, giữ nguyên toàn bộ document/IndexedDB v2.3–v2.6.
+Bản deploy prod hiện tại (v2.7): `71528fde-a443-4bdf-bd2c-e07c63935a9f` (2026-12-30).
 
 ## Đã xong
 
@@ -147,6 +147,16 @@ PRD chi tiết: [`PRD-v2.6.md`](PRD-v2.6.md) — client-first (0đ / 0 lượt C
   - **Tiện ích** (trên rail): 6 tab lưới 3×2 `Ảnh → PDF` | `Trích chữ` | `ICO / BMP` | `Tách lưới` | `Ghép ảnh` | `Nền & khung`.
   - Giữ nguyên toàn bộ route cũ (`/id-photo`, `/product-photo`, `/retouch`, `/face-blur`, `/ocr`, `/image-to-pdf`, `/icon-export`, `/grid-split`, `/collage`, `/canvas`), phím tắt `C`/`J`, Command Palette và active highlight trên rail/toolbar.
 - [x] **Test Playwright v2.6** — `check-v26-retouch-brush` 4/4, `check-v26-genfill` 2/2, `check-v26-replace-bg` 2/2, `check-v26-portrait` 2/2, `check-v26-batch` 3/3, `check-v26-integration` 4/4; hồi quy `check-draw` 10/10, `check-selection` 6/6, `check-shortcuts` 9/9, `check-agent` 13/13, `check-unified` PASS (14 công cụ hiển thị + `/ocr`), `check-layout` PASS; `npm run typecheck` + `npm run build` pass.
+
+## Đã xong v2.7 — Đa ngôn ngữ en/vi (i18n)
+
+PRD chi tiết: [`PRD-v2.7.md`](PRD-v2.7.md) — English mặc định ở URL gốc (`/`), Tiếng Việt tại `/vi/...`, không auto-redirect, tương thích hoàn toàn IndexedDB/Blob Store/document v2.3–v2.6.
+
+- [x] **Kiến trúc i18n modular & lazy-load `vi`** — `shared/i18n/messages/{en,vi}/{core,editor,panels,compose,builtin,agent}.ts` (**2.344 key** EN/VI parity bằng `satisfies`); bản `en` nạp tĩnh, bản `vi` code-split thành chunk lười riêng (`dist/assets/vi-*.js`, 99.54 kB / 33.80 kB gzip) chỉ tải khi vào `/vi` hoặc chuyển ngôn ngữ.
+- [x] **URL, Routing & Language Switch** — `/` (EN) ↔ `/vi` (VI) chuyển mượt không reload, giữ nguyên tài liệu/layer/undo/filmstrip; 301 `/en` → `/`, `/en/*` → `/*`, `/utilities` → `/image-to-pdf`, `/vi/utilities` → `/vi/image-to-pdf`, trailing slash theo từng locale.
+- [x] **SEO & API song ngữ** — `src/seo.ts` & `web/src/seo.ts` (title, description, canonical, `hreflang` en/vi/x-default, OG `en_US`/`vi_VN`, JSON-LD, `#seo-prerender`, sitemap 58 URL = 29 EN + 29 VI); Worker `src/index.ts`/`tools.ts`/`images.ts` trả lỗi và cảnh báo theo `x-it-locale` (mặc định EN).
+- [x] **Dịch toàn bộ UI, Compose/Edit, Panels, Built-in Data & Gemini Agent** — 0 chuỗi tiếng Việt hardcode ngoài `shared/i18n`; toàn bộ 20 panel, `ComposePanel`, `LayerDock`, `DesignDrawer`, `CommandPalette`, `ShortcutHelp`, modal, `Privacy`/`Licenses`, 24 mẫu built-in / 50 tài nguyên SVG / 5 Batch Recipe / CSV mẫu và toàn bộ Gemini Agent (system prompt + 51 tool labels/errors) chạy song ngữ EN/VI.
+- [x] **Kiểm thử v2.7** — `scripts/check-i18n-parity.mjs` PASS (2.344 key, 0 VI leak), `web/scripts/check-seo-i18n.mjs` 11/11 PASS, `web/scripts/check-i18n.mjs` 13/13 PASS (gồm thứ tự 11 nút rail, 0 text VI trên `/edit`, `DesignDrawer` EN, đổi `EN → VI` giữ nguyên tài liệu, mobile `390×844` 0px tràn ngang), hồi quy `check-grid-split` 5/5 & `check-number-inputs` PASS; `npm run typecheck` + `npm run build` pass.
 
 Đề xuất chi tiết v2.2, gồm layer nâng cao và right-click context menu:
 [`docs/V2.2-PROPOSALS.md`](V2.2-PROPOSALS.md).

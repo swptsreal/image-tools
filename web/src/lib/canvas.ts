@@ -1,3 +1,5 @@
+import { wt } from "../i18n/locale";
+
 export async function loadBitmap(file: Blob): Promise<ImageBitmap> {
   return createImageBitmap(file);
 }
@@ -16,7 +18,7 @@ export function ctx2d(
   const ctx = willReadFrequently
     ? canvas.getContext("2d", { willReadFrequently: true })
     : canvas.getContext("2d");
-  if (!ctx) throw new Error("Trình duyệt không hỗ trợ canvas.");
+  if (!ctx) throw new Error(wt("builtin.canvas.unsupported"));
   return ctx;
 }
 
@@ -28,7 +30,7 @@ export async function toBlob(
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob((result) => resolve(result), type, quality),
   );
-  if (!blob) throw new Error("Không tạo được file.");
+  if (!blob) throw new Error(wt("builtin.canvas.blobFailed"));
   return blob;
 }
 

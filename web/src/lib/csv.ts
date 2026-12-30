@@ -1,5 +1,8 @@
 /** Parser CSV thuần client (RFC4180-like): BOM, delimiter tự nhận, quotes, newline. */
 
+import { formatNumber } from "../../../shared/i18n";
+import { getCurrentLocale, wt } from "../i18n/locale";
+
 export interface ParsedCsv {
   headers: string[];
   rows: string[][];
@@ -42,7 +45,7 @@ export function parseCsv(input: string, limits: CsvLimits = {}): ParsedCsv {
   const maxCols = limits.maxCols ?? 100;
   const maxCellLength = limits.maxCellLength ?? 10_000;
   const text = normalizeCsvText(input);
-  if (!text.trim()) throw new Error("CSV rỗng. Hãy dán hoặc chọn file có dữ liệu.");
+  if (!text.trim()) throw new Error(wt("builtin.csv.empty"));
   const delimiter = detectDelimiter(text);
 
   const records: string[][] = [];
@@ -56,7 +59,12 @@ export function parseCsv(input: string, limits: CsvLimits = {}): ParsedCsv {
 
   const finishField = () => {
     if (field.length > maxCellLength) {
-      throw new Error(`Ô dữ liệu vượt quá ${maxCellLength.toLocaleString("vi-VN")} ký tự (dòng ${line}).`);
+      throw new Error(
+        wt("builtin.csv.cellTooLong", {
+          max: formatNumber(getCurrentLocale(), maxCellLength),
+          line,
+        }),
+      );
     }
     row.push(field);
     field = "";
@@ -67,7 +75,7 @@ export function parseCsv(input: string, limits: CsvLimits = {}): ParsedCsv {
     if (row.some((cell) => cell.trim() !== "")) {
       records.push(row);
       if (records.length > maxRows + 1) {
-        throw new Error(`CSV vượt quá ${maxRows} dòng dữ liệu.`);
+        throw new Error(wt("builtin.csv.tooManyRows", { max: maxRows }));
       }
     }
     row = [];
@@ -108,17 +116,17 @@ export function parseCsv(input: string, limits: CsvLimits = {}): ParsedCsv {
     fieldStarted = true;
   }
   if (inQuotes) {
-    throw new Error(`Dữ liệu CSV lỗi: thiếu dấu nháy kết thúc (bắt đầu dòng ${quoteStartLine}).`);
+    throw new Error(wt("builtin.csv.unclosedQuote", { line: quoteStartLine }));
   }
   if (field.length > 0 || row.length > 0) finishRow();
-  if (records.length === 0) throw new Error("CSV không có dữ liệu.");
-  if (records.length === 1) throw new Error("CSV chỉ có dòng tiêu đề, cần ít nhất 1 dòng dữ liệu.");
+  if (records.length === 0) throw new Error(wt("builtin.csv.noData"));
+  if (records.length === 1) throw new Error(wt("builtin.csv.headerOnly"));
 
   const rawHeaders = records[0]!;
-  if (rawHeaders.length > maxCols) throw new Error(`CSV vượt quá ${maxCols} cột.`);
+  if (rawHeaders.length > maxCols) throw new Error(wt("builtin.csv.tooManyCols", { max: maxCols }));
   const seen = new Map<string, number>();
   const headers = rawHeaders.map((raw, index) => {
-    let name = raw.trim() || `Cột ${index + 1}`;
+    let name = raw.trim() || wt("builtin.csv.columnFallback", { n: index + 1 });
     const count = seen.get(name) ?? 0;
     if (count > 0) {
       const suffix = count + 1;
@@ -136,7 +144,7 @@ export function parseCsv(input: string, limits: CsvLimits = {}): ParsedCsv {
 
   const rows = records.slice(1).map((cells, rowIndex) => {
     if (cells.length > maxCols) {
-      throw new Error(`Dòng ${rowIndex + 2} có quá ${maxCols} cột.`);
+      throw new Error(wt("builtin.csv.rowTooManyCols", { row: rowIndex + 2, max: maxCols }));
     }
     if (cells.length > headers.length) {
       // Giữ dữ liệu thừa bằng cột ẩn để không mất dữ liệu; cảnh báo nhẹ.
@@ -148,7 +156,7 @@ export function parseCsv(input: string, limits: CsvLimits = {}): ParsedCsv {
     headers,
     rows,
     delimiter,
-    warnings: warnings > 0 ? ["Một số dòng có nhiều ô hơn tiêu đề hoặc tiêu đề trùng."] : [],
+    warnings: warnings > 0 ? [wt("builtin.csv.extraCellsWarning")] : [],
   };
 }
 

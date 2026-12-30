@@ -11,6 +11,7 @@ import {
 } from "./library";
 import { sanitizeSvgText } from "./svg-sanitize";
 import { loadImage } from "./image-cache";
+import { wt } from "../i18n/locale";
 
 export const MAX_BRAND_COLORS = 30;
 export const MAX_BRAND_FONTS = 10;
@@ -19,9 +20,9 @@ export const MAX_BRAND_LOGO_BYTES = 2 * 1024 * 1024;
 
 export function addBrandColor(kit: BrandKit, name: string, hexInput: string): BrandKit {
   const hex = normalizeHex(hexInput);
-  if (!hex) throw new Error("Mã màu không hợp lệ (dùng #RRGGBB).");
+  if (!hex) throw new Error(wt("builtin.brandKit.errors.invalidHex"));
   if (kit.colors.length >= MAX_BRAND_COLORS) {
-    throw new Error(`Chỉ lưu tối đa ${MAX_BRAND_COLORS} màu thương hiệu.`);
+    throw new Error(wt("builtin.brandKit.errors.maxColors", { max: MAX_BRAND_COLORS }));
   }
   const color: BrandColor = {
     id: newLibId("color"),
@@ -41,9 +42,9 @@ export function addBrandFont(
   fontId: string,
   role?: "heading" | "body",
 ): BrandKit {
-  if (!fontId) throw new Error("Chưa chọn font.");
+  if (!fontId) throw new Error(wt("builtin.brandKit.errors.noFontSelected"));
   if (kit.fonts.length >= MAX_BRAND_FONTS) {
-    throw new Error(`Chỉ lưu tối đa ${MAX_BRAND_FONTS} font thương hiệu.`);
+    throw new Error(wt("builtin.brandKit.errors.maxFonts", { max: MAX_BRAND_FONTS }));
   }
   const font: BrandFont = {
     id: newLibId("font"),
@@ -68,10 +69,10 @@ export async function addBrandLogo(
   name?: string,
 ): Promise<BrandKit> {
   if (kit.logos.length >= MAX_BRAND_LOGOS) {
-    throw new Error(`Chỉ lưu tối đa ${MAX_BRAND_LOGOS} logo thương hiệu.`);
+    throw new Error(wt("builtin.brandKit.errors.maxLogos", { max: MAX_BRAND_LOGOS }));
   }
   if (file.size > MAX_BRAND_LOGO_BYTES) {
-    throw new Error("Logo vượt quá 2MB.");
+    throw new Error(wt("builtin.brandKit.errors.logoTooLarge"));
   }
   let blob: Blob;
   let mime = file.type || "image/png";
@@ -83,7 +84,7 @@ export async function addBrandLogo(
   } else if (/^image\/(png|jpeg|webp)$/.test(mime)) {
     blob = file;
   } else {
-    throw new Error("Logo chỉ hỗ trợ PNG, JPG, WebP hoặc SVG.");
+    throw new Error(wt("builtin.brandKit.errors.logoUnsupported"));
   }
   const stored = await storeBlob(blob);
   const url = URL.createObjectURL(new Blob([blob], { type: mime }));

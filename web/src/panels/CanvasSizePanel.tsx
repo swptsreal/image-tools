@@ -12,6 +12,7 @@ import { backgroundFile, renderLayers } from "../lib/render-layers";
 import { usePreview } from "../preview-context";
 import { usePanelStatus, useStatus } from "../status-context";
 import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
+import { useI18n } from "../i18n/I18nProvider";
 
 const PREVIEW_MAX = 1600;
 const MIN_DIM = 1;
@@ -30,16 +31,16 @@ type AnchorKey =
   | "bottom-center"
   | "bottom-right";
 
-const ANCHORS: { key: AnchorKey; ax: AnchorX; ay: AnchorY; glyph: string; label: string }[] = [
-  { key: "top-left", ax: "left", ay: "top", glyph: "↖", label: "Góc trên trái" },
-  { key: "top-center", ax: "center", ay: "top", glyph: "↑", label: "Giữa trên" },
-  { key: "top-right", ax: "right", ay: "top", glyph: "↗", label: "Góc trên phải" },
-  { key: "center-left", ax: "left", ay: "center", glyph: "←", label: "Giữa trái" },
-  { key: "center-center", ax: "center", ay: "center", glyph: "•", label: "Chính giữa" },
-  { key: "center-right", ax: "right", ay: "center", glyph: "→", label: "Giữa phải" },
-  { key: "bottom-left", ax: "left", ay: "bottom", glyph: "↙", label: "Góc dưới trái" },
-  { key: "bottom-center", ax: "center", ay: "bottom", glyph: "↓", label: "Giữa dưới" },
-  { key: "bottom-right", ax: "right", ay: "bottom", glyph: "↘", label: "Góc dưới phải" },
+const ANCHORS: { key: AnchorKey; ax: AnchorX; ay: AnchorY; glyph: string }[] = [
+  { key: "top-left", ax: "left", ay: "top", glyph: "↖" },
+  { key: "top-center", ax: "center", ay: "top", glyph: "↑" },
+  { key: "top-right", ax: "right", ay: "top", glyph: "↗" },
+  { key: "center-left", ax: "left", ay: "center", glyph: "←" },
+  { key: "center-center", ax: "center", ay: "center", glyph: "•" },
+  { key: "center-right", ax: "right", ay: "center", glyph: "→" },
+  { key: "bottom-left", ax: "left", ay: "bottom", glyph: "↙" },
+  { key: "bottom-center", ax: "center", ay: "bottom", glyph: "↓" },
+  { key: "bottom-right", ax: "right", ay: "bottom", glyph: "↘" },
 ];
 
 type FillKind = "transparent" | "white" | "black" | "custom";
@@ -89,6 +90,7 @@ function resolveFillColor(kind: FillKind, custom: string): string | null {
 }
 
 export default function CanvasSizePanel() {
+  const { t } = useI18n();
   const image = useActiveImage();
   const { setPreviewFile } = usePreview();
   const { notify } = useStatus();
@@ -225,7 +227,7 @@ export default function CanvasSizePanel() {
           setError(null);
         } catch (err) {
           if (tokenRef.current === current) {
-            setError(err instanceof Error ? err.message : "Không tạo được preview.");
+            setError(err instanceof Error ? err.message : t("panels.common.previewError"));
           }
         }
       })();
@@ -314,16 +316,16 @@ export default function CanvasSizePanel() {
         lastModified: Date.now(),
       });
 
-      image.replacePending(activeDoc.key, file, false, "Kích thước canvas", {
+      image.replacePending(activeDoc.key, file, false, t("panels.canvasSize.historyLabel"), {
         dx,
         dy,
         width: targetW,
         height: targetH,
       });
       clearPreview();
-      notify(`Đã đổi kích thước canvas thành ${targetW}×${targetH} px.`, "success");
+      notify(t("panels.canvasSize.appliedToast", { w: targetW, h: targetH }), "success");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không đổi được kích thước canvas.");
+      setError(err instanceof Error ? err.message : t("panels.canvasSize.applyError"));
     } finally {
       setBusy(false);
     }
@@ -331,12 +333,9 @@ export default function CanvasSizePanel() {
 
   usePanelStatus({
     busy,
-    busyMessage: "Đang cập nhật kích thước canvas…",
+    busyMessage: t("panels.canvasSize.busyMessage"),
     error,
-    warning:
-      willCrop && changed
-        ? "Kích thước mới nhỏ hơn ảnh gốc — phần nằm ngoài khung sẽ bị cắt bớt."
-        : null,
+    warning: willCrop && changed ? t("panels.canvasSize.cropWarning") : null,
   });
 
   const deltaW = orig ? targetW - orig.w : 0;
@@ -366,7 +365,11 @@ export default function CanvasSizePanel() {
           onSelect={(key) => image.setActiveId(key)}
           onRemove={image.removePending}
           onAdd={picker.open}
-          left={image.pending.length > 0 ? `${image.pending.length} ảnh` : "Chưa có ảnh"}
+          left={
+            image.pending.length > 0
+              ? t("panels.common.imagesCount", { count: image.pending.length })
+              : t("panels.common.noImages")
+          }
         />
       }
       inspector={
@@ -374,14 +377,12 @@ export default function CanvasSizePanel() {
           <ToolGroupTabs />
 
           <div className="inspector-body">
-            <p className="inspector-desc">
-              Mở rộng hoặc thu hẹp khung canvas theo pixel mà không kéo giãn ảnh gốc — giữ nguyên mọi layer.
-            </p>
+            <p className="inspector-desc">{t("panels.canvasSize.desc")}</p>
 
             {orig && (
               <div className="canvas-size-meta">
                 <span>
-                  Hiện tại: <strong>{orig.w}×{orig.h}</strong> px
+                  {t("panels.canvasSize.currentSize")} <strong>{orig.w}×{orig.h}</strong> px
                 </span>
                 {changed && (
                   <span className={willCrop ? "canvas-size-delta warn" : "canvas-size-delta"}>
@@ -393,15 +394,19 @@ export default function CanvasSizePanel() {
 
             <div className="field">
               <div className="field-head">
-                <label>Kích thước mới (px)</label>
+                <label>{t("panels.canvasSize.newSizeLabel")}</label>
                 <span style={{ display: "flex", gap: 4 }}>
                   <button
                     type="button"
                     className={`prop-icon-btn${lockRatio ? " active" : ""}`}
                     onClick={() => setLockRatio((value) => !value)}
                     aria-pressed={lockRatio}
-                    title={lockRatio ? "Đang khoá tỉ lệ" : "Khoá tỉ lệ W/H"}
-                    aria-label="Khoá tỉ lệ"
+                    title={
+                      lockRatio
+                        ? t("panels.canvasSize.ratioLockedTitle")
+                        : t("panels.canvasSize.ratioLockTitle")
+                    }
+                    aria-label={t("panels.canvasSize.ratioLockAria")}
                   >
                     {lockRatio ? <Link2 size={13} /> : <Unlink2 size={13} />}
                   </button>
@@ -410,8 +415,8 @@ export default function CanvasSizePanel() {
                     className="prop-icon-btn"
                     onClick={swapDimensions}
                     disabled={!orig}
-                    title="Đảo chiều rộng và cao"
-                    aria-label="Đảo chiều rộng và cao"
+                    title={t("panels.canvasSize.swapTitle")}
+                    aria-label={t("panels.canvasSize.swapAria")}
                   >
                     <ArrowLeftRight size={13} />
                   </button>
@@ -419,26 +424,26 @@ export default function CanvasSizePanel() {
               </div>
               <div className="canvas-size-dims">
                 <label className="canvas-size-input">
-                  <span>Rộng</span>
+                  <span>{t("panels.canvasSize.widthShort")}</span>
                   <NumberInput
                     className="input"
                     min={MIN_DIM}
                     max={MAX_DIM}
                     value={width}
                     disabled={!orig}
-                    aria-label="Chiều rộng canvas"
+                    aria-label={t("panels.canvasSize.widthAria")}
                     onChange={handleWidthChange}
                   />
                 </label>
                 <label className="canvas-size-input">
-                  <span>Cao</span>
+                  <span>{t("panels.canvasSize.heightShort")}</span>
                   <NumberInput
                     className="input"
                     min={MIN_DIM}
                     max={MAX_DIM}
                     value={height}
                     disabled={!orig}
-                    aria-label="Chiều cao canvas"
+                    aria-label={t("panels.canvasSize.heightAria")}
                     onChange={handleHeightChange}
                   />
                 </label>
@@ -446,7 +451,7 @@ export default function CanvasSizePanel() {
             </div>
 
             <div className="field">
-              <label>Kích thước nhanh</label>
+              <label>{t("panels.canvasSize.quickSizes")}</label>
               <div className="canvas-size-presets">
                 {PRESETS.map((preset) => {
                   const active = targetW === preset.w && targetH === preset.h;
@@ -469,18 +474,19 @@ export default function CanvasSizePanel() {
             </div>
 
             <div className="field">
-              <label>Điểm neo (vị trí ảnh hiện tại)</label>
-              <div className="anchor-grid" role="radiogroup" aria-label="Điểm neo canvas">
+              <label>{t("panels.canvasSize.anchorLabel")}</label>
+              <div className="anchor-grid" role="radiogroup" aria-label={t("panels.canvasSize.anchorAria")}>
                 {ANCHORS.map((item) => {
                   const selected = anchor === item.key;
+                  const anchorLabel = t(`panels.canvasSize.anchors.${item.key}`);
                   return (
                     <button
                       key={item.key}
                       type="button"
                       role="radio"
                       aria-checked={selected}
-                      aria-label={item.label}
-                      title={item.label}
+                      aria-label={anchorLabel}
+                      title={anchorLabel}
                       className={`anchor-cell${selected ? " active" : ""}`}
                       onClick={() => setAnchor(item.key)}
                     >
@@ -492,14 +498,14 @@ export default function CanvasSizePanel() {
             </div>
 
             <div className="field">
-              <label>Nền phần mở rộng</label>
+              <label>{t("panels.canvasSize.extensionFill")}</label>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                 {(
                   [
-                    { value: "transparent", label: "Trong suốt" },
-                    { value: "white", label: "Trắng" },
-                    { value: "black", label: "Đen" },
-                    { value: "custom", label: "Màu tuỳ chọn" },
+                    { value: "transparent", label: t("panels.canvasSize.fillTransparent") },
+                    { value: "white", label: t("panels.canvasSize.fillWhite") },
+                    { value: "black", label: t("panels.canvasSize.fillBlack") },
+                    { value: "custom", label: t("panels.canvasSize.fillCustom") },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -518,7 +524,7 @@ export default function CanvasSizePanel() {
                     type="color"
                     value={customColor}
                     onChange={(e) => setCustomColor(e.target.value)}
-                    aria-label="Chọn màu nền mở rộng"
+                    aria-label={t("panels.canvasSize.customColorAria")}
                     style={{
                       width: 38,
                       height: 30,
@@ -533,7 +539,7 @@ export default function CanvasSizePanel() {
                     className="input"
                     value={customColor}
                     onChange={(e) => setCustomColor(e.target.value)}
-                    aria-label="Mã màu nền mở rộng"
+                    aria-label={t("panels.canvasSize.customColorHexAria")}
                   />
                 </div>
               )}
@@ -547,7 +553,7 @@ export default function CanvasSizePanel() {
               onClick={() => void apply()}
               disabled={busy || !image.active || !orig || !changed}
             >
-              {busy ? "Đang áp dụng…" : "Áp dụng"}
+              {busy ? t("panels.common.applying") : t("panels.common.apply")}
             </button>
             <button
               type="button"
@@ -555,7 +561,7 @@ export default function CanvasSizePanel() {
               onClick={resetAll}
               disabled={busy || !orig || !changed}
             >
-              Đặt lại
+              {t("panels.common.reset")}
             </button>
             {picker.input}
           </div>

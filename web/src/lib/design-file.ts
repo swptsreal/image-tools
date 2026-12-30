@@ -16,6 +16,7 @@ import {
 } from "./layers";
 import type { DocPage, DesignPageSeed, PageBackground } from "./pages";
 import type { TemplateDef, TemplatePage } from "./templates";
+import { wt } from "../i18n/locale";
 
 export const DESIGN_FORMAT = "image-tools-design";
 export const DESIGN_VERSION = 1;
@@ -123,7 +124,7 @@ async function buildDesignZip(options: {
   const addAsset = async (hash: string): Promise<void> => {
     if (assets[hash]) return;
     const blob = await loadBlob(hash);
-    if (!blob) throw new Error(`Thiếu dữ liệu ảnh (${hash.slice(0, 8)}…). Không thể xuất file.`);
+    if (!blob) throw new Error(wt("builtin.designFile.missingAsset", { hash: hash.slice(0, 8) }));
     const mime = blob.type || "application/octet-stream";
     const path = `assets/${hash}.${extForMime(mime)}`;
     const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -143,8 +144,8 @@ async function buildDesignZip(options: {
 
   if (options.kind === "design") {
     const pages = options.pages ?? [];
-    if (pages.length === 0) throw new Error("Không có trang để xuất.");
-    if (pages.length > MAX_PAGES) throw new Error("Thiết kế vượt quá 100 trang.");
+    if (pages.length === 0) throw new Error(wt("builtin.designFile.noPagesToExport"));
+    if (pages.length > MAX_PAGES) throw new Error(wt("builtin.designFile.tooManyPagesExport"));
     const exportedPages: StoredPageExport[] = [];
     for (const page of pages) {
       const bgLayer = page.layers.find(isBackground);
@@ -185,7 +186,7 @@ async function buildDesignZip(options: {
     };
   } else if (options.kind === "template") {
     const template = options.template;
-    if (!template) throw new Error("Thiếu mẫu để xuất.");
+    if (!template) throw new Error(wt("builtin.designFile.missingTemplate"));
     for (const hash of await collectTemplateRefs(template)) await addAsset(hash);
     payload.template = {
       ...template,
@@ -210,7 +211,7 @@ export async function buildDesignFile(options: {
 }): Promise<Uint8Array> {
   const bytes = await buildDesignZip(options);
   if (bytes.byteLength > MAX_ZIP_BYTES) {
-    throw new Error("File vượt quá 100MB. Hãy giảm số trang/ảnh trước khi xuất.");
+    throw new Error(wt("builtin.designFile.fileTooLargeExport"));
   }
   return bytes;
 }
@@ -233,47 +234,47 @@ function validateZipPaths(files: Record<string, Uint8Array>): void {
   let total = 0;
   for (const [path, bytes] of Object.entries(files)) {
     if (path.startsWith("/") || path.startsWith("\\") || path.includes("..") || /^[a-zA-Z]:/.test(path)) {
-      throw new Error("File chứa đường dẫn không hợp lệ.");
+      throw new Error(wt("builtin.designFile.invalidPath"));
     }
     total += bytes.byteLength;
     if (total > MAX_UNZIPPED_BYTES) {
-      throw new Error("File giải nén vượt quá 200MB.");
+      throw new Error(wt("builtin.designFile.unzipTooLarge"));
     }
   }
 }
 
 export async function parseDesignFile(bytes: Uint8Array): Promise<ImportedDesignFile> {
-  if (bytes.byteLength > MAX_ZIP_BYTES) throw new Error("File vượt quá 100MB.");
+  if (bytes.byteLength > MAX_ZIP_BYTES) throw new Error(wt("builtin.designFile.fileTooLarge"));
   let files: Record<string, Uint8Array>;
   try {
     files = unzipSync(bytes);
   } catch {
-    throw new Error("File .itdesign không hợp lệ hoặc bị hỏng.");
+    throw new Error(wt("builtin.designFile.corruptFile"));
   }
   validateZipPaths(files);
   const manifestBytes = files["design.json"];
-  if (!manifestBytes) throw new Error("Thiếu design.json trong file .itdesign.");
+  if (!manifestBytes) throw new Error(wt("builtin.designFile.missingManifest"));
   let manifest: DesignFileJson;
   try {
     manifest = JSON.parse(strFromU8(manifestBytes)) as DesignFileJson;
   } catch {
-    throw new Error("design.json không hợp lệ.");
+    throw new Error(wt("builtin.designFile.invalidManifest"));
   }
   if (manifest?.format !== DESIGN_FORMAT) {
-    throw new Error("Không phải file thiết kế của Image Tools.");
+    throw new Error(wt("builtin.designFile.notImageTools"));
   }
   if (manifest.version !== DESIGN_VERSION) {
-    throw new Error(`Phiên bản file không được hỗ trợ (version=${String(manifest.version)}).`);
+    throw new Error(wt("builtin.designFile.unsupportedVersion", { version: String(manifest.version) }));
   }
   const assets = manifest.assets && typeof manifest.assets === "object" ? manifest.assets : {};
   const assetKeys = Object.keys(assets);
-  if (assetKeys.length > MAX_ASSETS) throw new Error("File có quá nhiều tài nguyên (>1000).");
+  if (assetKeys.length > MAX_ASSETS) throw new Error(wt("builtin.designFile.tooManyAssets"));
 
   let missingAssets = 0;
   for (const [declaredHash, meta] of Object.entries(assets)) {
     const path = meta?.path;
     if (!path || typeof path !== "string" || !path.startsWith("assets/")) {
-      throw new Error("Khai báo tài nguyên không hợp lệ.");
+      throw new Error(wt("builtin.designFile.invalidAssetDecl"));
     }
     const data = files[path];
     if (!data) {
@@ -284,16 +285,16 @@ export async function parseDesignFile(bytes: Uint8Array): Promise<ImportedDesign
     const blob = new Blob([data.slice().buffer], { type: mime });
     const stored = await storeBlob(blob);
     if (stored.hash !== declaredHash) {
-      throw new Error("Tài nguyên trong file không khớp mã băm.");
+      throw new Error(wt("builtin.designFile.hashMismatch"));
     }
   }
 
   if (manifest.kind === "design") {
     const doc = manifest.document;
     if (!doc || !Array.isArray(doc.pages) || doc.pages.length === 0) {
-      throw new Error("Thiết kế không có trang.");
+      throw new Error(wt("builtin.designFile.noPagesInDesign"));
     }
-    if (doc.pages.length > MAX_PAGES) throw new Error("File có quá nhiều trang (>100).");
+    if (doc.pages.length > MAX_PAGES) throw new Error(wt("builtin.designFile.tooManyPages"));
     const pages: DesignPageSeed[] = [];
     for (let index = 0; index < doc.pages.length; index++) {
       const raw = doc.pages[index]!;
@@ -315,7 +316,7 @@ export async function parseDesignFile(bytes: Uint8Array): Promise<ImportedDesign
       }
       pages.push({
         id: raw.id || undefined,
-        name: raw.name || `Trang ${index + 1}`,
+        name: raw.name || wt("builtin.files.pageName", { n: index + 1 }),
         width: Math.round(Number(raw.width) || 1080),
         height: Math.round(Number(raw.height) || 1080),
         file,
@@ -333,10 +334,10 @@ export async function parseDesignFile(bytes: Uint8Array): Promise<ImportedDesign
             : { visible: false, size: 24 },
       });
     }
-    if (pages.length === 0) throw new Error("Không đọc được trang nào từ file.");
+    if (pages.length === 0) throw new Error(wt("builtin.designFile.noReadablePages"));
     return {
       kind: "design",
-      name: manifest.name || "Thiết kế nhập",
+      name: manifest.name || wt("builtin.designFile.importedDesignName"),
       pages,
       activePageId: doc.activePageId ?? undefined,
       missingAssets,
@@ -346,9 +347,9 @@ export async function parseDesignFile(bytes: Uint8Array): Promise<ImportedDesign
   if (manifest.kind === "template") {
     const template = manifest.template;
     if (!template || !Array.isArray(template.pages) || template.pages.length === 0) {
-      throw new Error("Mẫu không hợp lệ.");
+      throw new Error(wt("builtin.designFile.invalidTemplate"));
     }
-    if (template.pages.length > MAX_PAGES) throw new Error("Mẫu có quá nhiều trang.");
+    if (template.pages.length > MAX_PAGES) throw new Error(wt("builtin.designFile.templateTooManyPages"));
     const safeTemplate: TemplateDef = {
       ...template,
       format: "image-tools-template",
@@ -364,11 +365,11 @@ export async function parseDesignFile(bytes: Uint8Array): Promise<ImportedDesign
     };
     return {
       kind: "template",
-      name: manifest.name || template.name || "Mẫu nhập",
+      name: manifest.name || template.name || wt("builtin.designFile.importedTemplateName"),
       template: safeTemplate,
       missingAssets,
     };
   }
 
-  throw new Error("Loại file không được hỗ trợ.");
+  throw new Error(wt("builtin.designFile.unsupportedKind"));
 }

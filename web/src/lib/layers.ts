@@ -3,6 +3,7 @@
 import { SHAPE_LABELS, type ShapeKind } from "./shapes";
 import { strokesBounds, type DrawStroke } from "./strokes";
 import { measureTextOverlay } from "./typography";
+import { wt } from "../i18n/locale";
 
 export interface BackgroundLayer {
   id: string;
@@ -142,32 +143,32 @@ export function overlayName(layer: Layer): string {
   if (isBackground(layer)) return "Background";
   const value = layer as Record<string, unknown>;
   if (value.name) return String(value.name);
-  if (layer.type === "image") return String(value.name ?? "Ảnh");
+  if (layer.type === "image") return String(value.name ?? wt("builtin.layers.names.image"));
   if (layer.type === "text") {
     const text = String(value.text ?? "").split("\n")[0];
-    return text || "Chữ";
+    return text || wt("builtin.layers.names.text");
   }
-  if (layer.type === "logo") return String(value.name ?? "Logo");
+  if (layer.type === "logo") return String(value.name ?? wt("builtin.layers.names.logo"));
   if (layer.type === "shape") {
     const kind = String(value.shape ?? "rect") as ShapeKind;
-    return SHAPE_LABELS[kind] ?? "Hình";
+    return SHAPE_LABELS[kind] ?? wt("builtin.layers.names.shape");
   }
-  if (layer.type === "sticker") return String(value.icon ?? "Sticker");
-  if (layer.type === "draw") return String(value.name ?? "Vẽ tay");
-  if (layer.type === "adjust") return String(value.name ?? "Điều chỉnh");
-  return "Nét vẽ";
+  if (layer.type === "sticker") return String(value.icon ?? wt("builtin.layers.names.sticker"));
+  if (layer.type === "draw") return String(value.name ?? wt("builtin.layers.names.draw"));
+  if (layer.type === "adjust") return String(value.name ?? wt("builtin.layers.names.adjust"));
+  return wt("builtin.layers.names.brush");
 }
 
 export function layerTypeLabel(layer: Layer): string {
-  if (isBackground(layer)) return "Ảnh gốc";
-  if (layer.type === "image") return "Ảnh";
-  if (layer.type === "text") return "Chữ";
-  if (layer.type === "logo") return "Logo";
-  if (layer.type === "shape") return "Hình";
-  if (layer.type === "sticker") return "Sticker";
-  if (layer.type === "draw") return "Vẽ";
-  if (layer.type === "adjust") return "Màu";
-  return "Nét";
+  if (isBackground(layer)) return wt("builtin.layers.types.background");
+  if (layer.type === "image") return wt("builtin.layers.types.image");
+  if (layer.type === "text") return wt("builtin.layers.types.text");
+  if (layer.type === "logo") return wt("builtin.layers.types.logo");
+  if (layer.type === "shape") return wt("builtin.layers.types.shape");
+  if (layer.type === "sticker") return wt("builtin.layers.types.sticker");
+  if (layer.type === "draw") return wt("builtin.layers.types.draw");
+  if (layer.type === "adjust") return wt("builtin.layers.types.adjust");
+  return wt("builtin.layers.types.brush");
 }
 
 /** Bỏ file/url khỏi background trước khi lưu JSON. */

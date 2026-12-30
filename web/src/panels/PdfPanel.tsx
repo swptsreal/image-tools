@@ -7,6 +7,7 @@ import ToolGroupTabs from "../components/ToolGroupTabs";
 import { formatBytes } from "../api";
 import { usePanelStatus } from "../status-context";
 import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
+import { useI18n } from "../i18n/I18nProvider";
 
 interface Result {
   url: string;
@@ -16,6 +17,7 @@ interface Result {
 }
 
 export default function PdfPanel() {
+  const { t } = useI18n();
   const image = useActiveImage();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,9 +26,9 @@ export default function PdfPanel() {
   const picker = useFilePicker(image.addFiles);
   usePanelStatus({
     busy,
-    busyMessage: "Đang tạo PDF…",
+    busyMessage: t("panels.pdf.busyMessage"),
     error,
-    message: result ? `Đã tạo PDF ${result.pages} trang.` : null,
+    message: result ? t("panels.pdf.doneStatus", { pages: result.pages }) : null,
   });
 
   useEffect(
@@ -58,7 +60,7 @@ export default function PdfPanel() {
       resultRef.current = next;
       setResult(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không tạo được PDF.");
+      setError(err instanceof Error ? err.message : t("panels.pdf.buildError"));
     } finally {
       setBusy(false);
     }
@@ -82,11 +84,13 @@ export default function PdfPanel() {
           onSelect={image.setActiveId}
           onRemove={image.removePending}
           onAdd={picker.open}
-          left={`${image.pending.length} ảnh · mỗi ảnh một trang`}
+          left={t("panels.pdf.filmstripLeft", { count: image.pending.length })}
           footer={
             result ? (
               <div className="film-meta">
-                <span className="delta good">Đã tạo PDF · {result.pages} trang</span>
+                <span className="delta good">
+                  {t("panels.pdf.doneBadge", { pages: result.pages })}
+                </span>
                 <span>{formatBytes(result.blob.size)}</span>
                 <a
                   className="btn btn-sm btn-primary"
@@ -95,7 +99,7 @@ export default function PdfPanel() {
                   style={{ marginLeft: "auto" }}
                 >
                   <Download size={13} aria-hidden="true" />
-                  Tải PDF
+                  {t("panels.pdf.downloadPdf")}
                 </a>
               </div>
             ) : null
@@ -107,13 +111,8 @@ export default function PdfPanel() {
           <ToolGroupTabs />
 
           <div className="inspector-body">
-            <p className="inspector-desc">
-              Mỗi ảnh là một trang A4, theo đúng thứ tự trong filmstrip.
-            </p>
-            <div className="notice">
-              Chạy hoàn toàn trong trình duyệt — không gửi ảnh lên máy chủ, không tốn lượt.
-              PDF chỉ được tải khi bạn bấm nút.
-            </div>
+            <p className="inspector-desc">{t("panels.pdf.desc")}</p>
+            <div className="notice">{t("panels.pdf.privacyNotice")}</div>
           </div>
 
           <div className="inspector-actions">
@@ -123,7 +122,9 @@ export default function PdfPanel() {
               onClick={build}
               disabled={busy || image.pending.length === 0}
             >
-              {busy ? "Đang tạo…" : `Tạo PDF (${image.pending.length} ảnh)`}
+              {busy
+                ? t("panels.pdf.creatingBtn")
+                : t("panels.pdf.createBtn", { count: image.pending.length })}
             </button>
             {picker.input}
           </div>

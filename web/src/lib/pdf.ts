@@ -1,4 +1,5 @@
 import { PDFDocument, rgb } from "pdf-lib";
+import { wt } from "../i18n/locale";
 
 const CM = 72 / 2.54; // points per cm
 const A4 = { width: 21 * CM, height: 29.7 * CM };
@@ -14,7 +15,7 @@ async function toJpeg(file: File, maxSide = 2200): Promise<{ bytes: Uint8Array; 
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Trình duyệt không hỗ trợ canvas.");
+  if (!ctx) throw new Error(wt("builtin.canvas.unsupported"));
 
   ctx.fillStyle = "#FFFFFF";
   ctx.fillRect(0, 0, width, height);
@@ -24,14 +25,14 @@ async function toJpeg(file: File, maxSide = 2200): Promise<{ bytes: Uint8Array; 
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob((result) => resolve(result), "image/jpeg", 0.92),
   );
-  if (!blob) throw new Error("Không nén được ảnh.");
+  if (!blob) throw new Error(wt("builtin.pdf.compressFailed"));
 
   return { bytes: new Uint8Array(await blob.arrayBuffer()), width, height };
 }
 
 /** Ghép nhiều ảnh thành PDF A4, mỗi ảnh một trang. */
 export async function imagesToPdf(files: File[]): Promise<Uint8Array> {
-  if (files.length === 0) throw new Error("Chưa chọn ảnh nào.");
+  if (files.length === 0) throw new Error(wt("builtin.pdf.noImages"));
 
   const doc = await PDFDocument.create();
   const margin = 1.2 * CM;

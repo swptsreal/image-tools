@@ -17,6 +17,7 @@ import {
 } from "./layers";
 import { backgroundFile, renderLayers } from "./render-layers";
 import { translateStrokes, type DrawStroke } from "./strokes";
+import { wt } from "../i18n/locale";
 
 export interface CopiedGroupMeta {
   name: string;
@@ -295,7 +296,7 @@ export async function copySelectionToClipboard(params: {
   const overlay: ImageLayer = {
     id: crypto.randomUUID(),
     type: "image",
-    name: "Vùng chọn",
+    name: wt("builtin.layerClipboard.selectionName"),
     url: params.url,
     x: params.x,
     y: params.y,

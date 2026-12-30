@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { wt } from "../i18n/locale";
 
 interface AgentContextValue {
   open: boolean;
@@ -18,6 +19,6 @@ export function AgentProvider({ children }: { children: ReactNode }) {
 
 export function useAgent(): AgentContextValue {
   const ctx = useContext(Ctx);
-  if (!ctx) throw new Error("AgentProvider chưa được bọc ngoài ứng dụng");
+  if (!ctx) throw new Error(wt("agent.errors.missingProvider"));
   return ctx;
 }

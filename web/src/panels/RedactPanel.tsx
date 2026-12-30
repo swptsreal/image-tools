@@ -13,6 +13,7 @@ import {
   useActiveImage,
   useFilePicker,
 } from './common';
+import { useI18n } from '../i18n/I18nProvider';
 
 const PREVIEW_MAX = 1600;
 
@@ -27,11 +28,7 @@ interface Region {
   mode: Mode;
 }
 
-const MODE_LABELS: Record<Mode, string> = {
-  box: 'Hộp đen',
-  mosaic: 'Mosaic',
-  blur: 'Làm mờ',
-};
+const MODES: Mode[] = ['box', 'mosaic', 'blur'];
 
 function applyRegions(
   target: CanvasRenderingContext2D,
@@ -78,6 +75,7 @@ function applyRegions(
 }
 
 export default function RedactPanel() {
+  const { t } = useI18n();
   const image = useActiveImage({ layerTarget: true });
   const { setPreviewFile } = usePreview();
   const [mode, setMode] = useState<Mode>('box');
@@ -89,9 +87,9 @@ export default function RedactPanel() {
   const [applied, setApplied] = useState(false);
   usePanelStatus({
     busy,
-    busyMessage: 'Đang che thông tin…',
+    busyMessage: t('panels.redact.busyMessage'),
     error,
-    message: applied ? 'Đã áp dụng lên ảnh đang chọn.' : null,
+    message: applied ? t('panels.redact.appliedStatus') : null,
   });
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewBlob, setPreviewBlob] = useState<Blob | null>(null);
@@ -150,9 +148,9 @@ export default function RedactPanel() {
       ctx.setLineDash([]);
       ctx.fillStyle = '#f8fafc';
       ctx.font = '600 12px sans-serif';
-      ctx.fillText(MODE_LABELS[region.mode], x + 6, y + 16);
+      ctx.fillText(t(`panels.redact.modes.${region.mode}`), x + 6, y + 16);
     }
-  }, [regions, selected, previewUrl]);
+  }, [regions, selected, previewUrl, t]);
 
   // Preview thật: hộp đen / mosaic / blur.
   useEffect(() => {
@@ -195,7 +193,7 @@ export default function RedactPanel() {
         } catch (err) {
           if (token.current === current) {
             setError(
-              err instanceof Error ? err.message : 'Không tạo được preview.'
+              err instanceof Error ? err.message : t('panels.common.previewError')
             );
           }
         } finally {
@@ -278,13 +276,13 @@ export default function RedactPanel() {
         type: 'image/png',
         lastModified: Date.now(),
       });
-      image.commitTarget(file, undefined, 'Che thông tin');
+      image.commitTarget(file, undefined, t('panels.redact.historyLabel'));
       setRegions([]);
       setSelected(null);
       setApplied(true);
       clearPreview();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không che được ảnh.');
+      setError(err instanceof Error ? err.message : t('panels.redact.applyError'));
     } finally {
       setBusy(false);
     }
@@ -355,11 +353,11 @@ export default function RedactPanel() {
           onSelect={image.setActiveId}
           onRemove={image.removePending}
           onAdd={picker.open}
-          left={`${image.pending.length} ảnh`}
+          left={t('panels.common.imagesCount', { count: image.pending.length })}
           footer={
             applied ? (
               <div className="film-meta">
-                <span className="delta good">Đã che thông tin</span>
+                <span className="delta good">{t('panels.redact.appliedBadge')}</span>
               </div>
             ) : null
           }
@@ -368,26 +366,24 @@ export default function RedactPanel() {
       inspector={
         <>
           <InspectorTabs
-            tabs={[{ id: 'redact', label: 'Che thông tin' }]}
+            tabs={[{ id: 'redact', label: t('panels.redact.tabLabel') }]}
             activeId="redact"
-            ariaLabel="Che thông tin"
+            ariaLabel={t('panels.redact.tabLabel')}
           />
 
           <div className="inspector-body">
-            <p className="inspector-desc">
-              Kéo để che mặt, biển số, số điện thoại… bằng hộp đen, mosaic hoặc làm mờ.
-            </p>
+            <p className="inspector-desc">{t('panels.redact.desc')}</p>
             <div className="field">
-              <label>Kiểu che</label>
+              <label>{t('panels.redact.styleLabel')}</label>
               <div style={{ display: 'flex', gap: 6 }}>
-                {(Object.keys(MODE_LABELS) as Mode[]).map((item) => (
+                {MODES.map((item) => (
                   <button
                     key={item}
                     type="button"
                     className={`btn btn-sm${mode === item ? ' btn-primary' : ' btn-ghost'}`}
                     onClick={() => setMode(item)}
                   >
-                    {MODE_LABELS[item]}
+                    {t(`panels.redact.modes.${item}`)}
                   </button>
                 ))}
               </div>
@@ -400,16 +396,16 @@ export default function RedactPanel() {
                 onChange={(e) => setDrawMode(e.target.checked)}
               />
               <span>
-                Chế độ vẽ
+                {t('panels.redact.drawMode')}
                 <span className="hint" style={{ display: 'block' }}>
-                  Tắt để kéo/pan ảnh. Bật để tạo vùng che.
+                  {t('panels.redact.drawModeHint')}
                 </span>
               </span>
             </label>
 
             {regions.length > 0 && (
               <div className="field">
-                <label>Vùng đã chọn ({regions.length})</label>
+                <label>{t('panels.redact.regionsLabel', { count: regions.length })}</label>
                 <div
                   style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
                 >
@@ -420,13 +416,13 @@ export default function RedactPanel() {
                       style={{ padding: '6px 8px' }}
                     >
                       <span className="grow">
-                        #{index + 1} · {MODE_LABELS[region.mode]}
+                        #{index + 1} · {t(`panels.redact.modes.${region.mode}`)}
                       </span>
                       <button
                         type="button"
                         className="zoom-btn"
                         onClick={() => removeRegion(region.id)}
-                        aria-label={`Xoá vùng ${index + 1}`}
+                        aria-label={t('panels.redact.removeRegionAria', { n: index + 1 })}
                       >
                         <Trash2 size={13} />
                       </button>
@@ -445,7 +441,7 @@ export default function RedactPanel() {
                   setSelected(null);
                 }}
               >
-                Xoá tất cả vùng
+                {t('panels.redact.clearAllBtn')}
               </button>
             )}
           </div>
@@ -457,7 +453,7 @@ export default function RedactPanel() {
               onClick={() => void apply()}
               disabled={busy || regions.length === 0}
             >
-              {busy ? 'Đang xử lý…' : 'Che thông tin'}
+              {busy ? t('panels.common.processing') : t('panels.redact.applyBtn')}
             </button>
             {picker.input}
           </div>

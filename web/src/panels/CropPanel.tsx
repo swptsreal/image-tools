@@ -22,6 +22,7 @@ import {
 } from "./common";
 import { usePanelStatus } from "../status-context";
 import { usePreview } from "../preview-context";
+import { useI18n } from "../i18n/I18nProvider";
 
 type CropTab = "crop" | "straighten" | "perspective";
 
@@ -37,8 +38,8 @@ type DragMode = "move" | Corner;
 
 const FULL: CropRect = { x: 0, y: 0, w: 1, h: 1 };
 
-const ASPECTS: { id: string; label: string; ratio: number | null }[] = [
-  { id: "free", label: "Tự do", ratio: null },
+const ASPECTS: { id: string; label?: string; ratio: number | null }[] = [
+  { id: "free", ratio: null },
   { id: "1:1", label: "1:1", ratio: 1 },
   { id: "4:3", label: "4:3", ratio: 4 / 3 },
   { id: "3:4", label: "3:4", ratio: 3 / 4 },
@@ -56,6 +57,7 @@ function lerpPt(a: NormPoint, b: NormPoint, t: number): NormPoint {
 }
 
 export default function CropPanel() {
+  const { t } = useI18n();
   const image = useActiveImage({ layerTarget: true });
   const { setPreviewFile } = usePreview();
   const [tab, setTab] = useState<CropTab>("crop");
@@ -98,16 +100,16 @@ export default function CropPanel() {
 
   const busyText =
     tab === "straighten"
-      ? "Đang nắn thẳng…"
+      ? t("panels.crop.busyStraighten")
       : tab === "perspective"
-        ? "Đang chỉnh phối cảnh…"
-        : "Đang cắt ảnh…";
+        ? t("panels.crop.busyPerspective")
+        : t("panels.crop.busyCrop");
 
   usePanelStatus({
     busy,
     busyMessage: busyText,
     error,
-    message: applied ? "Đã áp dụng. Ảnh có thể đi tiếp tool khác." : null,
+    message: applied ? t("panels.crop.appliedStatus") : null,
   });
 
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -206,7 +208,7 @@ export default function CropPanel() {
           setError(null);
         } catch (err) {
           if (previewToken.current === current) {
-            setError(err instanceof Error ? err.message : "Không tạo được preview.");
+            setError(err instanceof Error ? err.message : t("panels.common.previewError"));
           }
         }
       })();
@@ -692,12 +694,12 @@ export default function CropPanel() {
         type,
         lastModified: Date.now(),
       });
-      image.commitTarget(file, { dx: -sx, dy: -sy }, "Cắt ảnh");
+      image.commitTarget(file, { dx: -sx, dy: -sy }, t("panels.crop.historyCrop"));
       setApplied(true);
       setCrop(FULL);
       setAspect("free");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không cắt được ảnh.");
+      setError(err instanceof Error ? err.message : t("panels.crop.errCrop"));
     } finally {
       setBusy(false);
     }
@@ -736,12 +738,12 @@ export default function CropPanel() {
         type,
         lastModified: Date.now(),
       });
-      image.commitTarget(file, undefined, "Nắn thẳng");
+      image.commitTarget(file, undefined, t("panels.crop.historyStraighten"));
       setApplied(true);
       setAngle(0);
       clearPreview();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không nắn thẳng được ảnh.");
+      setError(err instanceof Error ? err.message : t("panels.crop.errStraighten"));
     } finally {
       setBusy(false);
     }
@@ -775,13 +777,13 @@ export default function CropPanel() {
         type,
         lastModified: Date.now(),
       });
-      image.commitTarget(file, undefined, "Chỉnh phối cảnh");
+      image.commitTarget(file, undefined, t("panels.crop.historyPerspective"));
       setApplied(true);
       setCorners(DEFAULT_CORNERS);
       setPerspPreview(false);
       clearPreview();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không chỉnh phối cảnh được.");
+      setError(err instanceof Error ? err.message : t("panels.crop.errPerspective"));
     } finally {
       setBusy(false);
     }
@@ -846,16 +848,16 @@ export default function CropPanel() {
           onSelect={image.setActiveId}
           onRemove={image.removePending}
           onAdd={picker.open}
-          left={`${image.pending.length} ảnh`}
+          left={t("panels.common.imagesCount", { count: image.pending.length })}
           footer={
             applied ? (
               <div className="film-meta">
                 <span className="delta good">
                   {tab === "straighten"
-                    ? "Đã nắn thẳng"
+                    ? t("panels.crop.doneStraighten")
                     : tab === "perspective"
-                      ? "Đã chỉnh phối cảnh"
-                      : "Đã cắt ảnh"}
+                      ? t("panels.crop.donePerspective")
+                      : t("panels.crop.doneCrop")}
                 </span>
               </div>
             ) : null
@@ -866,9 +868,9 @@ export default function CropPanel() {
         <>
           <InspectorTabs
             tabs={[
-              { id: "crop", label: "Cắt khung" },
-              { id: "straighten", label: "Nắn thẳng" },
-              { id: "perspective", label: "Phối cảnh" },
+              { id: "crop", label: t("panels.crop.tabCrop") },
+              { id: "straighten", label: t("panels.crop.tabStraighten") },
+              { id: "perspective", label: t("panels.crop.tabPerspective") },
             ]}
             activeId={tab}
             onSelect={(id) => {
@@ -884,20 +886,20 @@ export default function CropPanel() {
                 clearPreview();
               }
             }}
-            ariaLabel="Chế độ cắt & nắn ảnh"
-            srToolTitle="Cắt ảnh"
+            ariaLabel={t("panels.crop.tabsAria")}
+            srToolTitle={t("panels.crop.srTitle")}
           />
 
           <div className="inspector-body">
             <p className="inspector-desc">
-              {tab === "crop" && "Kéo khung để chọn vùng, kéo góc để đổi kích thước."}
-              {tab === "straighten" && "Kéo slider góc hoặc vẽ 1 đường dọc đường chân trời."}
-              {tab === "perspective" && "Kéo 4 điểm góc để duỗi thẳng tài liệu hoặc kiến trúc."}
+              {tab === "crop" && t("panels.crop.descCrop")}
+              {tab === "straighten" && t("panels.crop.descStraighten")}
+              {tab === "perspective" && t("panels.crop.descPerspective")}
             </p>
             {tab === "crop" && (
               <>
                 <div className="field">
-                  <label>Tỉ lệ</label>
+                  <label>{t("panels.crop.ratioLabel")}</label>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                     {ASPECTS.map((item) => (
                       <button
@@ -906,7 +908,7 @@ export default function CropPanel() {
                         className={`btn btn-sm${aspect === item.id ? " btn-primary" : " btn-ghost"}`}
                         onClick={() => chooseAspect(item.id)}
                       >
-                        {item.label}
+                        {item.label ?? t("panels.crop.aspectFree")}
                       </button>
                     ))}
                   </div>
@@ -918,7 +920,7 @@ export default function CropPanel() {
                     checked={grid}
                     onChange={(e) => setGrid(e.target.checked)}
                   />
-                  <span>Hiện lưới 3×3</span>
+                  <span>{t("panels.crop.showGrid3x3")}</span>
                 </label>
 
                 <label className="checkbox">
@@ -928,21 +930,21 @@ export default function CropPanel() {
                     onChange={(e) => setDrawMode(e.target.checked)}
                   />
                   <span>
-                    Chế độ crop
+                    {t("panels.crop.cropMode")}
                     <span className="hint" style={{ display: "block" }}>
-                      Tắt để kéo/pan ảnh, bật để chỉnh khung.
+                      {t("panels.crop.cropModeHint")}
                     </span>
                   </span>
                 </label>
 
                 {size && (
                   <div className="notice">
-                    Vùng chọn:{" "}
+                    {t("panels.crop.selectionLabel")}{" "}
                     <b>
                       {Math.round(crop.w * size.w)}×{Math.round(crop.h * size.h)}
                     </b>
                     <div className="hint">
-                      Ảnh gốc {size.w}×{size.h}
+                      {t("panels.crop.originalSize", { w: size.w, h: size.h })}
                     </div>
                   </div>
                 )}
@@ -953,7 +955,9 @@ export default function CropPanel() {
               <>
                 <div className="field">
                   <label htmlFor="straighten-angle">
-                    Góc xoay — {angle > 0 ? `+${angle.toFixed(1)}` : angle.toFixed(1)}°
+                    {t("panels.crop.angleLabel", {
+                      angle: angle > 0 ? `+${angle.toFixed(1)}` : angle.toFixed(1),
+                    })}
                   </label>
                   <input
                     id="straighten-angle"
@@ -993,9 +997,9 @@ export default function CropPanel() {
                     onChange={(e) => setAutoCrop(e.target.checked)}
                   />
                   <span>
-                    Tự cắt viền trống
+                    {t("panels.crop.autoCropEdges")}
                     <span className="hint" style={{ display: "block" }}>
-                      Giữ khung chữ nhật kín không lộ góc đen/trống.
+                      {t("panels.crop.autoCropHint")}
                     </span>
                   </span>
                 </label>
@@ -1008,7 +1012,7 @@ export default function CropPanel() {
                         checked={bgTransparent}
                         onChange={(e) => setBgTransparent(e.target.checked)}
                       />
-                      <span>Nền trong suốt (PNG)</span>
+                      <span>{t("panels.common.transparentPng")}</span>
                     </label>
                     {!bgTransparent && (
                       <input
@@ -1016,7 +1020,7 @@ export default function CropPanel() {
                         value={bgColor}
                         onChange={(e) => setBgColor(e.target.value)}
                         className="qr-color"
-                        aria-label="Màu nền khi nắn thẳng"
+                        aria-label={t("panels.crop.straightenBgColorAria")}
                       />
                     )}
                   </div>
@@ -1028,17 +1032,17 @@ export default function CropPanel() {
                     checked={grid}
                     onChange={(e) => setGrid(e.target.checked)}
                   />
-                  <span>Hiện lưới căn thẳng</span>
+                  <span>{t("panels.crop.showAlignGrid")}</span>
                 </label>
 
                 {straightenOut && (
                   <div className="notice">
-                    Kích thước sau nắn:{" "}
+                    {t("panels.crop.straightenedSize")}{" "}
                     <b>
                       {straightenOut.width}×{straightenOut.height}
                     </b>
                     <div className="hint">
-                      Mẹo: kéo 1 đường trên ảnh theo mép nghiêng để tự cân bằng.
+                      {t("panels.crop.straightenTip")}
                     </div>
                   </div>
                 )}
@@ -1054,7 +1058,7 @@ export default function CropPanel() {
                     disabled={!quadValid}
                     onChange={(e) => setPerspPreview(e.target.checked)}
                   />
-                  <span>Xem trước ảnh đã duỗi</span>
+                  <span>{t("panels.crop.perspPreviewLabel")}</span>
                 </label>
 
                 <label className="checkbox">
@@ -1063,23 +1067,23 @@ export default function CropPanel() {
                     checked={grid}
                     onChange={(e) => setGrid(e.target.checked)}
                   />
-                  <span>Hiện lưới 3×3 trong khung</span>
+                  <span>{t("panels.crop.showFrameGrid")}</span>
                 </label>
 
                 {!quadValid && (
                   <div className="notice" style={{ color: "#ffb3b3" }}>
-                    4 góc đang cắt chéo nhau — kéo lại thành tứ giác lồi.
+                    {t("panels.crop.invalidQuad")}
                   </div>
                 )}
 
                 {perspOut && quadValid && (
                   <div className="notice">
-                    Kích thước dự kiến:{" "}
+                    {t("panels.crop.estimatedSize")}{" "}
                     <b>
                       {perspOut.width}×{perspOut.height}
                     </b>
                     <div className="hint">
-                      Kéo 4 điểm 1–4 khớp 4 góc tài liệu hoặc khung hình.
+                      {t("panels.crop.perspTip")}
                     </div>
                   </div>
                 )}
@@ -1096,7 +1100,7 @@ export default function CropPanel() {
                   onClick={() => void applyCrop()}
                   disabled={busy || !image.active || !size}
                 >
-                  {busy ? "Đang cắt…" : "Cắt ảnh"}
+                  {busy ? t("panels.crop.croppingBtn") : t("panels.crop.cropBtn")}
                 </button>
                 <button
                   type="button"
@@ -1108,7 +1112,7 @@ export default function CropPanel() {
                   }}
                   disabled={busy}
                 >
-                  Chọn toàn ảnh
+                  {t("panels.crop.selectFullBtn")}
                 </button>
               </>
             )}
@@ -1121,7 +1125,7 @@ export default function CropPanel() {
                   onClick={() => void applyStraighten()}
                   disabled={busy || !image.active || Math.abs(angle) < 0.01}
                 >
-                  {busy ? "Đang nắn…" : "Áp dụng nắn thẳng"}
+                  {busy ? t("panels.crop.straighteningBtn") : t("panels.crop.applyStraightenBtn")}
                 </button>
                 <button
                   type="button"
@@ -1133,7 +1137,7 @@ export default function CropPanel() {
                   }}
                   disabled={busy || angle === 0}
                 >
-                  Đặt lại 0°
+                  {t("panels.crop.resetZeroBtn")}
                 </button>
               </>
             )}
@@ -1146,7 +1150,7 @@ export default function CropPanel() {
                   onClick={() => void applyPerspective()}
                   disabled={busy || !image.active || !quadValid}
                 >
-                  {busy ? "Đang duỗi…" : "Áp dụng phối cảnh"}
+                  {busy ? t("panels.crop.perspApplyingBtn") : t("panels.crop.applyPerspBtn")}
                 </button>
                 <button
                   type="button"
@@ -1159,7 +1163,7 @@ export default function CropPanel() {
                   }}
                   disabled={busy}
                 >
-                  Đặt lại 4 góc
+                  {t("panels.crop.resetCornersBtn")}
                 </button>
               </>
             )}

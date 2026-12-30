@@ -44,10 +44,11 @@ import {
   type OverlayLayer,
 } from "../lib/layers";
 import { translateStrokes, type DrawStroke } from "../lib/strokes";
+import { useI18n } from "../i18n/I18nProvider";
 
 /** Layer panel dùng chung cho mọi tool. */
-const BLEND_MODES = [
-  { value: "normal", label: "Thường" },
+const BLEND_MODE_KEYS: { value: string; label?: string }[] = [
+  { value: "normal" },
   { value: "multiply", label: "Multiply" },
   { value: "screen", label: "Screen" },
   { value: "overlay", label: "Overlay" },
@@ -57,15 +58,15 @@ const BLEND_MODES = [
   { value: "hard-light", label: "Hard Light" },
 ];
 
-const LAYER_COLOR_TAGS: { value: LayerColorTag; label: string }[] = [
-  { value: "red", label: "Đỏ" },
-  { value: "orange", label: "Cam" },
-  { value: "yellow", label: "Vàng" },
-  { value: "green", label: "Xanh lá" },
-  { value: "blue", label: "Xanh dương" },
-  { value: "purple", label: "Tím" },
-  { value: "pink", label: "Hồng" },
-  { value: "gray", label: "Xám" },
+const LAYER_COLOR_TAG_KEYS: LayerColorTag[] = [
+  "red",
+  "orange",
+  "yellow",
+  "green",
+  "blue",
+  "purple",
+  "pink",
+  "gray",
 ];
 
 function supportsOpacityBlend(layer: Layer | null): layer is OverlayLayer {
@@ -92,6 +93,7 @@ function OpacitySlider({
   ariaLabel: string;
   onCommit: (next: number) => void;
 }) {
+  const { t } = useI18n();
   const [draft, setDraft] = useState(value);
   const draggingRef = useRef(false);
   const rafRef = useRef<number | null>(null);
@@ -142,7 +144,7 @@ function OpacitySlider({
 
   return (
     <div className="layer-opacity">
-      <span>Mờ</span>
+      <span>{t("panels.layers.opacityShort")}</span>
       <input
         type="range"
         min={0}
@@ -173,6 +175,15 @@ function OpacitySlider({
 }
 
 export default function LayerDock() {
+  const { t } = useI18n();
+  const blendModes = BLEND_MODE_KEYS.map((mode) => ({
+    value: mode.value,
+    label: mode.label ?? t("panels.layers.blendNormal"),
+  }));
+  const colorTags = LAYER_COLOR_TAG_KEYS.map((value) => ({
+    value,
+    label: t(`panels.layers.tags.${value}`),
+  }));
   const {
     active,
     removePending,
@@ -248,8 +259,8 @@ export default function LayerDock() {
     if (count > 0) {
       notify(
         count > 1
-          ? `Đã sao chép ${count} lớp vào clipboard.`
-          : "Đã sao chép lớp vào clipboard.",
+          ? t("panels.layers.copiedMany", { count })
+          : t("panels.layers.copiedOne"),
         "success",
       );
     }
@@ -261,12 +272,12 @@ export default function LayerDock() {
       (layer): layer is OverlayLayer => !isBackground(layer) && layer.groupId === group.id,
     );
     if (children.length === 0) {
-      notify("Nhóm không có lớp nào để sao chép.", "info");
+      notify(t("panels.layers.groupEmptyCopy"), "info");
       return;
     }
     const { count } = await copyLayersToClipboard(active, children, group);
     if (count > 0) {
-      notify(`Đã sao chép nhóm "${group.name}" vào clipboard.`, "success");
+      notify(t("panels.layers.copiedGroup", { name: group.name }), "success");
     }
   }
 
@@ -312,13 +323,13 @@ export default function LayerDock() {
       setSelectedIds(pasted.map((layer) => layer.id));
     }
     if (entry.kind === "selection") {
-      notify("Đã dán vùng chọn.", "success");
+      notify(t("panels.layers.pastedSelection"), "success");
     } else if (nextGroup) {
-      notify(`Đã dán nhóm "${nextGroup.name}".`, "success");
+      notify(t("panels.layers.pastedGroup", { name: nextGroup.name }), "success");
     } else if (pasted.length > 1) {
-      notify(`Đã dán ${pasted.length} lớp.`, "success");
+      notify(t("panels.layers.pastedMany", { count: pasted.length }), "success");
     } else {
-      notify("Đã dán lớp.", "success");
+      notify(t("panels.layers.pastedOne"), "success");
     }
   }
 
@@ -562,7 +573,9 @@ export default function LayerDock() {
         id: crypto.randomUUID(),
         x: Number(layer.x ?? 0) + 12,
         y: Number(layer.y ?? 0) + 12,
-        name: layer.name ? `${String(layer.name)} copy` : layer.name,
+        name: layer.name
+          ? t("panels.layers.copySuffix", { name: String(layer.name) })
+          : layer.name,
       }));
     setLayers(active!.key, [...overlays, ...copies]);
     setSelectedIds(copies.map((layer) => layer.id));
@@ -601,7 +614,7 @@ export default function LayerDock() {
     const id = crypto.randomUUID();
     const group: LayerGroup = {
       id,
-      name: `Nhóm ${groups.length + 1}`,
+      name: t("panels.layers.defaultGroupName", { n: groups.length + 1 }),
       collapsed: false,
       hidden: false,
       locked: false,
@@ -694,7 +707,7 @@ export default function LayerDock() {
   async function flattenAll() {
     if (!active) return;
     const file = await flattenDocument(active);
-    replacePending(active.key, file, true, "Gộp tất cả layer");
+    replacePending(active.key, file, true, t("panels.layers.flattenAllHistory"));
     setActiveLayerId(active.key, null);
   }
 
@@ -872,7 +885,7 @@ export default function LayerDock() {
   function addGroup() {
     const group: LayerGroup = {
       id: crypto.randomUUID(),
-      name: `Nhóm ${groups.length + 1}`,
+      name: t("panels.layers.defaultGroupName", { n: groups.length + 1 }),
       collapsed: false,
       hidden: false,
       locked: false,
@@ -982,8 +995,8 @@ export default function LayerDock() {
       items.push({
         id: "clip-toggle",
         label: menuOverlay.clippedTo
-          ? "Bỏ clipping mask"
-          : "Clipping mask (vào lớp dưới)",
+          ? t("panels.layers.clipRemove")
+          : t("panels.layers.clipCreate"),
         icon: Scissors,
         disabled: !canClip,
         onSelect: () => toggleClipping(menuOverlay),
@@ -994,14 +1007,14 @@ export default function LayerDock() {
       );
       items.push({
         id: "style-copy",
-        label: "Sao chép layer style",
+        label: t("panels.layers.copyStyle"),
         icon: Copy,
         disabled: !hasStyle,
         onSelect: () => copyLayerStyle(menuOverlay),
       });
       items.push({
         id: "style-paste",
-        label: "Dán layer style",
+        label: t("panels.layers.pasteStyle"),
         icon: Copy,
         disabled: !styleClipboard.current,
         onSelect: () => pasteLayerStyle(menuOverlay),
@@ -1009,14 +1022,16 @@ export default function LayerDock() {
       if (hasStyle) {
         items.push({
           id: "style-clear",
-          label: "Xoá layer style",
+          label: t("panels.layers.clearStyle"),
           icon: Trash2,
           onSelect: () => clearLayerStyle(menuOverlay),
         });
       }
       items.push({
         id: "lock-alpha",
-        label: menuOverlay.lockAlpha ? "Mở khoá alpha" : "Khoá alpha",
+        label: menuOverlay.lockAlpha
+          ? t("panels.layers.unlockAlpha")
+          : t("panels.layers.lockAlpha"),
         icon: menuOverlay.lockAlpha ? Unlock : Lock,
         active: Boolean(menuOverlay.lockAlpha),
         onSelect: () =>
@@ -1024,15 +1039,15 @@ export default function LayerDock() {
       });
       items.push({
         id: "color-tag-sub",
-        label: "Nhãn màu layer",
+        label: t("panels.layers.colorTag"),
         children: [
           {
             id: "tag-none",
-            label: "Không nhãn",
+            label: t("panels.layers.noColorTag"),
             active: !menuOverlay.colorTag,
             onSelect: () => updateOverlay(menuOverlay.id, { colorTag: null }),
           },
-          ...LAYER_COLOR_TAGS.map((tag) => ({
+          ...colorTags.map((tag) => ({
             id: `tag-${tag.value}`,
             label: tag.label,
             active: menuOverlay.colorTag === tag.value,
@@ -1047,14 +1062,14 @@ export default function LayerDock() {
         id: "mask-toggle",
         label:
           menuOverlay.mask.enabled === false
-            ? "Bật layer mask"
-            : "Tắt layer mask",
+            ? t("panels.layers.maskEnable")
+            : t("panels.layers.maskDisable"),
         icon: Eye,
         onSelect: () => toggleLayerMask(menuOverlay),
       });
       items.push({
         id: "mask-remove",
-        label: "Xoá layer mask",
+        label: t("panels.layers.maskRemove"),
         icon: Trash2,
         onSelect: () => removeLayerMask(menuOverlay),
       });
@@ -1067,7 +1082,7 @@ export default function LayerDock() {
       if (index > 0) {
         items.push({
           id: "merge-down",
-          label: "Gộp xuống (Merge down)",
+          label: t("panels.layers.mergeDown"),
           icon: ChevronDown,
           shortcut: "Ctrl/Cmd+E",
           onSelect: () => mergeDownFromDock(menuOverlay),
@@ -1081,7 +1096,7 @@ export default function LayerDock() {
   return (
     <div className="layers-panel layer-dock">
       <div className="layers-head">
-        <span>Lớp</span>
+        <span>{t("panels.layers.title")}</span>
         <span>{visibleLayers.length}</span>
       </div>
 
@@ -1113,7 +1128,11 @@ export default function LayerDock() {
                     e.stopPropagation();
                     updateGroup(group.id, { hidden: !group.hidden });
                   }}
-                  aria-label={group.hidden ? "Hiện nhóm" : "Ẩn nhóm"}
+                  aria-label={
+                    group.hidden
+                      ? t("panels.layers.showGroup")
+                      : t("panels.layers.hideGroup")
+                  }
                 >
                   {group.hidden ? <EyeOff size={13} /> : <Eye size={13} />}
                 </button>
@@ -1124,7 +1143,11 @@ export default function LayerDock() {
                     e.stopPropagation();
                     updateGroup(group.id, { collapsed: !group.collapsed });
                   }}
-                  aria-label={group.collapsed ? "Mở nhóm" : "Thu gọn nhóm"}
+                  aria-label={
+                    group.collapsed
+                      ? t("panels.layers.expandGroup")
+                      : t("panels.layers.collapseGroup")
+                  }
                 >
                   {group.collapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
                 </button>
@@ -1153,7 +1176,11 @@ export default function LayerDock() {
                     e.stopPropagation();
                     updateGroup(group.id, { locked: !group.locked });
                   }}
-                  aria-label={group.locked ? "Mở khoá nhóm" : "Khoá nhóm"}
+                  aria-label={
+                    group.locked
+                      ? t("panels.layers.unlockGroup")
+                      : t("panels.layers.lockGroup")
+                  }
                 >
                   {group.locked ? <Lock size={12} /> : <Unlock size={12} />}
                 </button>
@@ -1164,7 +1191,7 @@ export default function LayerDock() {
                     e.stopPropagation();
                     deleteGroup(group.id);
                   }}
-                  aria-label="Xoá nhóm"
+                  aria-label={t("panels.layers.deleteGroup")}
                 >
                   <Trash2 size={12} />
                 </button>
@@ -1186,10 +1213,10 @@ export default function LayerDock() {
               onChange={(e) =>
                 updateOverlay(selected.id, { blendMode: e.target.value })
               }
-              aria-label="Chế độ hoà trộn"
-              title="Hoà trộn"
+              aria-label={t("panels.layers.blendAria")}
+              title={t("panels.layers.blendTitle")}
             >
-              {BLEND_MODES.map((mode) => (
+              {blendModes.map((mode) => (
                 <option key={mode.value} value={mode.value}>
                   {mode.label}
                 </option>
@@ -1198,7 +1225,7 @@ export default function LayerDock() {
           </div>
           <OpacitySlider
             value={Number(selected.opacity ?? 1)}
-            ariaLabel="Độ mờ lớp"
+            ariaLabel={t("panels.layers.opacityAria")}
             onCommit={(opacity) => updateOverlay(selected.id, { opacity })}
           />
         </div>
@@ -1213,10 +1240,10 @@ export default function LayerDock() {
               onChange={(e) =>
                 updateGroup(selectedGroup.id, { blendMode: e.target.value })
               }
-              aria-label="Chế độ hoà trộn nhóm"
-              title="Hoà trộn nhóm"
+              aria-label={t("panels.layers.groupBlendAria")}
+              title={t("panels.layers.groupBlendTitle")}
             >
-              {BLEND_MODES.map((mode) => (
+              {blendModes.map((mode) => (
                 <option key={mode.value} value={mode.value}>
                   {mode.label}
                 </option>
@@ -1225,7 +1252,7 @@ export default function LayerDock() {
           </div>
           <OpacitySlider
             value={selectedGroup.opacity ?? 1}
-            ariaLabel="Độ mờ nhóm"
+            ariaLabel={t("panels.layers.groupOpacityAria")}
             onCommit={(opacity) => updateGroup(selectedGroup.id, { opacity })}
           />
         </div>
@@ -1238,8 +1265,8 @@ export default function LayerDock() {
               type="button"
               className="zoom-btn"
               onClick={groupSelected}
-              title="Nhóm lớp đang chọn"
-              aria-label="Nhóm lớp"
+              title={t("panels.layers.groupSelectedTitle")}
+              aria-label={t("panels.layers.groupSelectedAria")}
             >
               <FolderPlus size={14} />
             </button>
@@ -1247,8 +1274,8 @@ export default function LayerDock() {
               type="button"
               className="zoom-btn"
               onClick={ungroup}
-              title="Bỏ nhóm"
-              aria-label="Bỏ nhóm"
+              title={t("panels.layers.ungroupTitle")}
+              aria-label={t("panels.layers.ungroupAria")}
               disabled={!selected || isBackground(selected)}
             >
               <FolderMinus size={14} />
@@ -1260,8 +1287,8 @@ export default function LayerDock() {
           type="button"
           className="zoom-btn"
           onClick={() => void copyCurrentSelection()}
-          title="Sao chép lớp (Ctrl/Cmd+C)"
-          aria-label="Sao chép lớp"
+          title={t("panels.layers.copyLayerTitle")}
+          aria-label={t("panels.layers.copyLayerAria")}
           disabled={
             !selectedGroup &&
             selectedIds.length === 0 &&
@@ -1274,8 +1301,8 @@ export default function LayerDock() {
           type="button"
           className="zoom-btn"
           onClick={() => void pasteLayerFromClipboard()}
-          title="Dán lớp (Ctrl/Cmd+V)"
-          aria-label="Dán lớp"
+          title={t("panels.layers.pasteLayerTitle")}
+          aria-label={t("panels.layers.pasteLayerAria")}
           disabled={!layerClipboard}
         >
           <ClipboardPaste size={14} />
@@ -1284,8 +1311,8 @@ export default function LayerDock() {
           type="button"
           className="zoom-btn"
           onClick={() => selected && duplicate(selected.id)}
-          title="Nhân bản lớp (Ctrl/Cmd+J)"
-          aria-label="Nhân bản lớp"
+          title={t("panels.layers.duplicateLayerTitle")}
+          aria-label={t("panels.layers.duplicateLayerAria")}
           disabled={!selected || isBackground(selected)}
         >
           <CopyPlus size={14} />
@@ -1294,8 +1321,8 @@ export default function LayerDock() {
           type="button"
           className="zoom-btn"
           onClick={() => selected && move(selected.id, 1)}
-          title="Đưa lên"
-          aria-label="Đưa lên"
+          title={t("panels.layers.moveUp")}
+          aria-label={t("panels.layers.moveUp")}
           disabled={!selected || isBackground(selected)}
         >
           <ChevronUp size={14} />
@@ -1304,8 +1331,8 @@ export default function LayerDock() {
           type="button"
           className="zoom-btn"
           onClick={() => selected && move(selected.id, -1)}
-          title="Đưa xuống"
-          aria-label="Đưa xuống"
+          title={t("panels.layers.moveDown")}
+          aria-label={t("panels.layers.moveDown")}
           disabled={!selected || isBackground(selected)}
         >
           <ChevronDown size={14} />
@@ -1314,8 +1341,8 @@ export default function LayerDock() {
           type="button"
           className="zoom-btn"
           onClick={() => selected && remove(selected.id)}
-          title="Xoá lớp"
-          aria-label="Xoá lớp"
+          title={t("panels.layers.deleteLayer")}
+          aria-label={t("panels.layers.deleteLayer")}
           disabled={!selected || isBackground(selected)}
         >
           <Trash2 size={14} />
@@ -1332,20 +1359,20 @@ export default function LayerDock() {
               ? [
                   {
                     id: "rename",
-                    label: "Đổi tên nhóm",
+                    label: t("panels.layers.renameGroup"),
                     icon: Pencil,
                     onSelect: () => startRename(menuGroup.id, menuGroup.name),
                   },
                   {
                     id: "copy-group",
-                    label: "Sao chép nhóm",
+                    label: t("panels.layers.copyGroup"),
                     icon: Copy,
                     shortcut: "Ctrl/Cmd+C",
                     onSelect: () => void copyGroupLayers(menuGroup),
                   },
                   {
                     id: "paste-group",
-                    label: "Dán lớp",
+                    label: t("panels.layers.pasteLayer"),
                     icon: ClipboardPaste,
                     shortcut: "Ctrl/Cmd+V",
                     disabled: !layerClipboard,
@@ -1354,20 +1381,24 @@ export default function LayerDock() {
                   { kind: "separator" },
                   {
                     id: "hide",
-                    label: menuGroup.hidden ? "Hiện nhóm" : "Ẩn nhóm",
+                    label: menuGroup.hidden
+                      ? t("panels.layers.showGroup")
+                      : t("panels.layers.hideGroup"),
                     icon: menuGroup.hidden ? Eye : EyeOff,
                     onSelect: () => updateGroup(menuGroup.id, { hidden: !menuGroup.hidden }),
                   },
                   {
                     id: "lock",
-                    label: menuGroup.locked ? "Mở khoá nhóm" : "Khoá nhóm",
+                    label: menuGroup.locked
+                      ? t("panels.layers.unlockGroup")
+                      : t("panels.layers.lockGroup"),
                     icon: menuGroup.locked ? Unlock : Lock,
                     onSelect: () => updateGroup(menuGroup.id, { locked: !menuGroup.locked }),
                   },
                   { kind: "separator" },
                   {
                     id: "delete-group",
-                    label: "Xoá nhóm",
+                    label: t("panels.layers.deleteGroup"),
                     icon: Trash2,
                     danger: true,
                     onSelect: () => deleteGroup(menuGroup.id),
@@ -1377,14 +1408,14 @@ export default function LayerDock() {
                 ? [
                     {
                       id: "bg-copy",
-                      label: "Sao chép lớp",
+                      label: t("panels.layers.copyLayer"),
                       icon: Copy,
                       shortcut: "Ctrl/Cmd+C",
                       onSelect: () => void copyLayerIds([menuLayer.id]),
                     },
                     {
                       id: "bg-paste",
-                      label: "Dán lớp",
+                      label: t("panels.layers.pasteLayer"),
                       icon: ClipboardPaste,
                       shortcut: "Ctrl/Cmd+V",
                       disabled: !layerClipboard,
@@ -1393,7 +1424,9 @@ export default function LayerDock() {
                     { kind: "separator" as const },
                     {
                       id: "bg-hide",
-                      label: menuLayer.hidden ? "Hiện lớp" : "Ẩn lớp",
+                      label: menuLayer.hidden
+                        ? t("panels.layers.showLayer")
+                        : t("panels.layers.hideLayer"),
                       icon: menuLayer.hidden ? Eye : EyeOff,
                       onSelect: () =>
                         setBackgroundHidden(active.key, !menuLayer.hidden),
@@ -1402,9 +1435,14 @@ export default function LayerDock() {
                       ? [
                           {
                             id: "bg-clear-mask",
-                            label: "Xoá mask",
+                            label: t("panels.layers.clearMaskHistory"),
                             icon: Trash2,
-                            onSelect: () => setMask(active.key, undefined, "Xoá mask"),
+                            onSelect: () =>
+                              setMask(
+                                active.key,
+                                undefined,
+                                t("panels.layers.clearMaskHistory"),
+                              ),
                           },
                         ]
                       : []),
@@ -1412,8 +1450,8 @@ export default function LayerDock() {
                     {
                       id: "bg-delete",
                       label: layers.some((layer) => !isBackground(layer))
-                        ? "Xoá lớp"
-                        : "Xoá khỏi khay ảnh",
+                        ? t("panels.layers.deleteLayer")
+                        : t("panels.layers.removeFromTray"),
                       icon: Trash2,
                       danger: true,
                       onSelect: deleteBackgroundLayer,
@@ -1424,14 +1462,14 @@ export default function LayerDock() {
                   ? [
                       {
                         id: "bulk-copy",
-                        label: `Sao chép ${menuIds.length} lớp`,
+                        label: t("panels.layers.copyCount", { count: menuIds.length }),
                         icon: Copy,
                         shortcut: "Ctrl/Cmd+C",
                         onSelect: () => void copyLayerIds(menuIds),
                       },
                       {
                         id: "bulk-paste",
-                        label: "Dán lớp",
+                        label: t("panels.layers.pasteLayer"),
                         icon: ClipboardPaste,
                         shortcut: "Ctrl/Cmd+V",
                         disabled: !layerClipboard,
@@ -1439,19 +1477,19 @@ export default function LayerDock() {
                       },
                       {
                         id: "bulk-duplicate",
-                        label: `Nhân bản ${menuIds.length} lớp`,
+                        label: t("panels.layers.duplicateCount", { count: menuIds.length }),
                         icon: CopyPlus,
                         onSelect: () => bulkDuplicate(menuIds),
                       },
                       {
                         id: "bulk-group",
-                        label: `Nhóm ${menuIds.length} lớp`,
+                        label: t("panels.layers.groupCount", { count: menuIds.length }),
                         icon: FolderPlus,
                         onSelect: () => groupLayers(menuIds),
                       },
                       ...groups.map((group) => ({
                         id: `bulk-move-${group.id}`,
-                        label: `Chuyển vào ${group.name}`,
+                        label: t("panels.layers.moveToGroup", { name: group.name }),
                         icon: Folder,
                         onSelect: () => moveLayersToGroup(menuIds, group.id),
                       })),
@@ -1461,7 +1499,7 @@ export default function LayerDock() {
                         ? [
                             {
                               id: "bulk-ungroup",
-                              label: "Ra khỏi nhóm",
+                              label: t("panels.layers.moveOutOfGroup"),
                               icon: FolderMinus,
                               onSelect: () => moveLayersToGroup(menuIds, null),
                             },
@@ -1470,61 +1508,61 @@ export default function LayerDock() {
                       { kind: "separator" },
                       {
                         id: "bulk-hide",
-                        label: `Ẩn ${menuIds.length} lớp`,
+                        label: t("panels.layers.hideCount", { count: menuIds.length }),
                         icon: EyeOff,
                         onSelect: () => bulkPatch(menuIds, { hidden: true }),
                       },
                       {
                         id: "bulk-lock",
-                        label: `Khoá ${menuIds.length} lớp`,
+                        label: t("panels.layers.lockCount", { count: menuIds.length }),
                         icon: Lock,
                         onSelect: () => bulkPatch(menuIds, { locked: true }),
                       },
                       { kind: "separator" },
                       {
                         id: "align-left",
-                        label: "Căn trái",
+                        label: t("panels.layers.alignLeft"),
                         onSelect: () => alignSelected(menuIds, "left"),
                       },
                       {
                         id: "align-hcenter",
-                        label: "Căn giữa ngang",
+                        label: t("panels.layers.alignHCenter"),
                         onSelect: () => alignSelected(menuIds, "hcenter"),
                       },
                       {
                         id: "align-right",
-                        label: "Căn phải",
+                        label: t("panels.layers.alignRight"),
                         onSelect: () => alignSelected(menuIds, "right"),
                       },
                       {
                         id: "align-top",
-                        label: "Căn trên",
+                        label: t("panels.layers.alignTop"),
                         onSelect: () => alignSelected(menuIds, "top"),
                       },
                       {
                         id: "align-vcenter",
-                        label: "Căn giữa dọc",
+                        label: t("panels.layers.alignVCenter"),
                         onSelect: () => alignSelected(menuIds, "vcenter"),
                       },
                       {
                         id: "align-bottom",
-                        label: "Căn dưới",
+                        label: t("panels.layers.alignBottom"),
                         onSelect: () => alignSelected(menuIds, "bottom"),
                       },
                       {
                         id: "distribute-x",
-                        label: "Phân bố ngang",
+                        label: t("panels.layers.distributeX"),
                         onSelect: () => distributeSelected(menuIds, "x"),
                       },
                       {
                         id: "distribute-y",
-                        label: "Phân bố dọc",
+                        label: t("panels.layers.distributeY"),
                         onSelect: () => distributeSelected(menuIds, "y"),
                       },
                       { kind: "separator" },
                       {
                         id: "bulk-delete",
-                        label: `Xoá ${menuIds.length} lớp`,
+                        label: t("panels.layers.deleteCount", { count: menuIds.length }),
                         icon: Trash2,
                         danger: true,
                         onSelect: () => bulkRemove(menuIds),
@@ -1533,20 +1571,20 @@ export default function LayerDock() {
                   : [
                     {
                       id: "rename",
-                      label: "Đổi tên lớp",
+                      label: t("panels.layers.renameLayer"),
                       icon: Pencil,
                       onSelect: () => startRename(menuLayer.id, overlayName(menuLayer)),
                     },
                     {
                       id: "copy-layer",
-                      label: "Sao chép lớp",
+                      label: t("panels.layers.copyLayer"),
                       icon: Copy,
                       shortcut: "Ctrl/Cmd+C",
                       onSelect: () => void copyLayerIds([menuLayer.id]),
                     },
                     {
                       id: "paste-layer",
-                      label: "Dán lớp",
+                      label: t("panels.layers.pasteLayer"),
                       icon: ClipboardPaste,
                       shortcut: "Ctrl/Cmd+V",
                       disabled: !layerClipboard,
@@ -1554,14 +1592,14 @@ export default function LayerDock() {
                     },
                     {
                       id: "duplicate",
-                      label: "Nhân bản lớp",
+                      label: t("panels.layers.duplicateLayer"),
                       icon: CopyPlus,
                       shortcut: "Ctrl/Cmd+J",
                       onSelect: () => duplicate(menuLayer.id),
                     },
                     ...groups.map((group) => ({
                       id: `move-${group.id}`,
-                      label: `Chuyển vào ${group.name}`,
+                      label: t("panels.layers.moveToGroup", { name: group.name }),
                       icon: Folder,
                       active: menuLayer.groupId === group.id,
                       onSelect: () => moveLayersToGroup([menuLayer.id], group.id),
@@ -1570,7 +1608,7 @@ export default function LayerDock() {
                       ? [
                           {
                             id: "move-out",
-                            label: "Ra khỏi nhóm",
+                            label: t("panels.layers.moveOutOfGroup"),
                             icon: FolderMinus,
                             onSelect: () => moveLayersToGroup([menuLayer.id], null),
                           },
@@ -1579,27 +1617,31 @@ export default function LayerDock() {
                     { kind: "separator" },
                     {
                       id: "up",
-                      label: "Đưa lên",
+                      label: t("panels.layers.moveUp"),
                       icon: ChevronUp,
                       onSelect: () => move(menuLayer.id, 1),
                     },
                     {
                       id: "down",
-                      label: "Đưa xuống",
+                      label: t("panels.layers.moveDown"),
                       icon: ChevronDown,
                       onSelect: () => move(menuLayer.id, -1),
                     },
                     { kind: "separator" },
                     {
                       id: "hide",
-                      label: menuLayer.hidden ? "Hiện lớp" : "Ẩn lớp",
+                      label: menuLayer.hidden
+                        ? t("panels.layers.showLayer")
+                        : t("panels.layers.hideLayer"),
                       icon: menuLayer.hidden ? Eye : EyeOff,
                       onSelect: () =>
                         updateOverlay(menuLayer.id, { hidden: !menuLayer.hidden }),
                     },
                     {
                       id: "lock",
-                      label: menuLayer.locked ? "Mở khoá lớp" : "Khoá lớp",
+                      label: menuLayer.locked
+                        ? t("panels.layers.unlockLayer")
+                        : t("panels.layers.lockLayer"),
                       icon: menuLayer.locked ? Unlock : Lock,
                       onSelect: () =>
                         updateOverlay(menuLayer.id, { locked: !menuLayer.locked }),
@@ -1609,10 +1651,12 @@ export default function LayerDock() {
                           { kind: "separator" as const },
                           {
                             id: "opacity-sub",
-                            label: "Độ mờ",
+                            label: t("panels.layers.opacityLabel"),
                             children: [1, 0.75, 0.5, 0.25].map((val) => ({
                               id: `opacity-${Math.round(val * 100)}`,
-                              label: `Độ mờ ${Math.round(val * 100)}%`,
+                              label: t("panels.layers.opacityPercent", {
+                                percent: Math.round(val * 100),
+                              }),
                               active:
                                 Math.abs(Number(menuLayer.opacity ?? 1) - val) < 0.02,
                               onSelect: () => updateOverlay(menuLayer.id, { opacity: val }),
@@ -1620,8 +1664,8 @@ export default function LayerDock() {
                           },
                           {
                             id: "blend-sub",
-                            label: "Hoà trộn (Blend)",
-                            children: BLEND_MODES.map((b) => ({
+                            label: t("panels.layers.blendLabel"),
+                            children: blendModes.map((b) => ({
                               id: `blend-${b.value}`,
                               label: b.label,
                               active: String(menuLayer.blendMode ?? "normal") === b.value,
@@ -1635,26 +1679,26 @@ export default function LayerDock() {
                     { kind: "separator" },
                     {
                       id: "export",
-                      label: "Xuất layer PNG",
+                      label: t("panels.layers.exportPng"),
                       icon: Download,
                       onSelect: () => void exportLayer(menuLayer),
                     },
                     {
                       id: "export-all",
-                      label: "Xuất tất cả layer (.zip)",
+                      label: t("panels.layers.exportAllZip"),
                       icon: Download,
                       onSelect: () => void exportAllLayers(),
                     },
                     {
                       id: "flatten-all",
-                      label: "Gộp tất cả layer hiện",
+                      label: t("panels.layers.flattenVisible"),
                       icon: Copy,
                       onSelect: () => void flattenAll(),
                     },
                     { kind: "separator" },
                     {
                       id: "delete",
-                      label: "Xoá lớp",
+                      label: t("panels.layers.deleteLayer"),
                       icon: Trash2,
                       danger: true,
                       onSelect: () => remove(menuLayer.id),
@@ -1669,7 +1713,7 @@ export default function LayerDock() {
 
   function renderRow(layer: Layer, child: boolean) {
     const overlay = isBackground(layer) ? null : (layer as OverlayLayer);
-    const name = isBackground(layer) ? "Background" : overlayName(layer);
+    const name = isBackground(layer) ? t("panels.layers.background") : overlayName(layer);
     return (
       <div
         key={layer.id}
@@ -1713,8 +1757,16 @@ export default function LayerDock() {
             }
             updateOverlay(layer.id, { hidden: !layer.hidden });
           }}
-          aria-label={layer.hidden ? "Hiện lớp" : "Ẩn lớp"}
-          title={layer.hidden ? "Hiện lớp" : "Ẩn lớp"}
+          aria-label={
+            layer.hidden
+              ? t("panels.layers.showLayer")
+              : t("panels.layers.hideLayer")
+          }
+          title={
+            layer.hidden
+              ? t("panels.layers.showLayer")
+              : t("panels.layers.hideLayer")
+          }
         >
           {layer.hidden ? <EyeOff size={13} /> : <Eye size={13} />}
         </button>
@@ -1756,28 +1808,43 @@ export default function LayerDock() {
             />
           )}
           {overlay?.type === "adjust" && (
-            <span className="layer-swatch layer-swatch-adjust" title="Adjustment layer">
+            <span
+              className="layer-swatch layer-swatch-adjust"
+              title={t("panels.layers.adjustmentLayerTitle")}
+            >
               A
             </span>
           )}
         </span>
 
         {overlay?.clippedTo && (
-          <span className="layer-clip" title="Clipping mask" aria-label="Clipping mask">
+          <span
+            className="layer-clip"
+            title={t("panels.layers.clippingMaskTitle")}
+            aria-label={t("panels.layers.clippingMaskTitle")}
+          >
             ↳
           </span>
         )}
         {overlay?.mask?.ref && (
           <span
             className={`layer-mask-badge${overlay.mask.enabled === false ? " off" : ""}`}
-            title={overlay.mask.enabled === false ? "Mask đang tắt" : "Layer mask"}
-            aria-label="Layer mask"
+            title={
+              overlay.mask.enabled === false
+                ? t("panels.layers.maskDisabledTitle")
+                : t("panels.layers.maskEnabledTitle")
+            }
+            aria-label={t("panels.layers.maskAria")}
           >
             M
           </span>
         )}
         {overlay?.lockAlpha && (
-          <span className="layer-alpha-badge" title="Khoá alpha" aria-label="Khoá alpha">
+          <span
+            className="layer-alpha-badge"
+            title={t("panels.layers.lockAlpha")}
+            aria-label={t("panels.layers.lockAlpha")}
+          >
             α
           </span>
         )}
@@ -1802,10 +1869,14 @@ export default function LayerDock() {
           <button
             type="button"
             className="mask-chip"
-            title="Bỏ mask xoá nền, khôi phục ảnh gốc"
+            title={t("panels.layers.bgMaskChipTitle")}
             onClick={(e) => {
               e.stopPropagation();
-              setMask(active!.key, undefined, "Bỏ mask xoá nền");
+              setMask(
+                active!.key,
+                undefined,
+                t("panels.layers.clearBgMaskHistory"),
+              );
             }}
           >
             <Scissors size={10} /> Mask
@@ -1815,8 +1886,12 @@ export default function LayerDock() {
         {overlay?.colorTag && (
           <span
             className={`layer-tag layer-tag-${overlay.colorTag}`}
-            title={`Nhãn màu: ${overlay.colorTag}`}
-            aria-label={`Nhãn màu ${overlay.colorTag}`}
+            title={t("panels.layers.colorTagTitle", {
+              color: t(`panels.layers.tags.${overlay.colorTag}`),
+            })}
+            aria-label={t("panels.layers.colorTagAria", {
+              color: t(`panels.layers.tags.${overlay.colorTag}`),
+            })}
           />
         )}
 
@@ -1828,7 +1903,11 @@ export default function LayerDock() {
             if (isBackground(layer)) return;
             updateOverlay(layer.id, { locked: !layer.locked });
           }}
-          aria-label={layer.locked ? "Mở khoá" : "Khoá lớp"}
+          aria-label={
+            layer.locked
+              ? t("panels.layers.unlockShort")
+              : t("panels.layers.lockLayer")
+          }
           disabled={isBackground(layer)}
         >
           {layer.locked ? <Lock size={12} /> : <Unlock size={12} />}

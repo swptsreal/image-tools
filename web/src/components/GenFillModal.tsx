@@ -9,6 +9,7 @@ import type { SelectionMask } from "../lib/selection";
 import { getConfig, isUnlocked } from "../agent/key-store";
 import { chooseImageModel, imageCost } from "../agent/providers/gemini";
 import { useAgent } from "../agent/agent-context";
+import { useI18n } from "../i18n/I18nProvider";
 
 interface Props {
   open: boolean;
@@ -18,12 +19,12 @@ interface Props {
   onCommit: (result: GenFillResult) => void;
 }
 
-const SUGGESTIONS = [
-  "Xoá vật thể và lấp nền tự nhiên",
-  "Thêm chậu cây nhỏ hợp ánh sáng",
-  "Đổi sang bầu trời hoàng hôn nhẹ",
-  "Đặt ly cà phê sứ trắng trên mặt bàn",
-];
+const SUGGESTION_KEYS = [
+  "editor.genFillModal.suggestions.s1",
+  "editor.genFillModal.suggestions.s2",
+  "editor.genFillModal.suggestions.s3",
+  "editor.genFillModal.suggestions.s4",
+] as const;
 
 export default function GenFillModal({
   open,
@@ -32,6 +33,7 @@ export default function GenFillModal({
   mask,
   onCommit,
 }: Props) {
+  const { t } = useI18n();
   const { setOpen: setAgentOpen } = useAgent();
   const [prompt, setPrompt] = useState("");
   const [feather, setFeather] = useState(4);
@@ -78,7 +80,7 @@ export default function GenFillModal({
     if (!mask || !prompt.trim() || busy) return;
     const cfg = isUnlocked() ? getConfig() : null;
     if (!cfg) {
-      setError("Chưa mở khoá Gemini API key. Mở Trợ lý AI để nhập/mở khoá key BYOK.");
+      setError(t("editor.genFillModal.lockedError"));
       return;
     }
     const composite = getComposite();
@@ -86,7 +88,7 @@ export default function GenFillModal({
 
     setBusy(true);
     setError(null);
-    setStatus("Đang tạo vùng điền bằng Gemini BYOK…");
+    setStatus(t("editor.genFillModal.generatingStatus"));
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     try {
@@ -106,7 +108,7 @@ export default function GenFillModal({
       setStatus(null);
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") {
-        setError(err instanceof Error ? err.message : "Không thể điền vùng chọn.");
+        setError(err instanceof Error ? err.message : t("editor.genFillModal.fillFailed"));
       }
       setStatus(null);
     } finally {
@@ -129,7 +131,7 @@ export default function GenFillModal({
       });
       setStatus(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "MI-GAN gặp lỗi khi xoá vùng chọn.");
+      setError(err instanceof Error ? err.message : t("editor.genFillModal.miganFailed"));
       setStatus(null);
     } finally {
       setBusy(false);
@@ -143,7 +145,7 @@ export default function GenFillModal({
       className="shortcut-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="Generative Fill theo vùng chọn"
+      aria-label={t("editor.genFillModal.title")}
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) onClose();
       }}
@@ -152,7 +154,7 @@ export default function GenFillModal({
         <div className="shortcut-head">
           <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <Sparkles size={15} aria-hidden="true" />
-            Generative Fill theo vùng chọn
+            {t("editor.genFillModal.title")}
           </strong>
           <button
             type="button"
@@ -161,7 +163,7 @@ export default function GenFillModal({
               abortRef.current?.abort();
               onClose();
             }}
-            aria-label="Đóng"
+            aria-label={t("common.close")}
           >
             <X size={14} />
           </button>
@@ -169,39 +171,44 @@ export default function GenFillModal({
 
         <div className="genfill-body">
           <div className="hint">
-            Vùng chọn: <b>{mask.w}×{mask.h} px</b> · Chỉ pixel trong vùng chọn thay đổi;
-            kết quả tạo thành layer riêng (không phá ảnh gốc).
+            {t("editor.genFillModal.selectionPrefix")} <b>{mask.w}×{mask.h} px</b> ·{" "}
+            {t("editor.genFillModal.selectionHint")}
           </div>
 
           <div className="field">
-            <label htmlFor="genfill-prompt">Mô tả nội dung muốn điền vào vùng chọn</label>
+            <label htmlFor="genfill-prompt">{t("editor.genFillModal.promptLabel")}</label>
             <textarea
               id="genfill-prompt"
               className="input"
               rows={2}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Ví dụ: xoá người ở hậu cảnh, thêm bó hoa cúc trắng..."
+              placeholder={t("editor.genFillModal.promptPlaceholder")}
               disabled={busy}
               autoFocus
             />
             <div className="genfill-chips">
-              {SUGGESTIONS.map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  onClick={() => setPrompt(item)}
-                  disabled={busy}
-                >
-                  {item}
-                </button>
-              ))}
+              {SUGGESTION_KEYS.map((key) => {
+                const text = t(key);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => setPrompt(text)}
+                    disabled={busy}
+                  >
+                    {text}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           <div className="field">
-            <label htmlFor="genfill-feather">Làm mềm viền ghép (Feather) — {feather}px</label>
+            <label htmlFor="genfill-feather">
+              {t("editor.genFillModal.featherLabel", { feather })}
+            </label>
             <input
               id="genfill-feather"
               type="range"
@@ -216,8 +223,9 @@ export default function GenFillModal({
 
           {!config && (
             <div className="agent-notice">
-              Chưa có / chưa mở khoá Gemini API key BYOK — bạn vẫn dùng được{" "}
-              <b>Xoá vật thể 0đ (MI-GAN)</b>, hoặc{" "}
+              {t("editor.genFillModal.noKeyPrefix")}{" "}
+              <b>{t("editor.genFillModal.removeFreeLabel")}</b>
+              {t("editor.genFillModal.noKeyOr")}{" "}
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
@@ -227,7 +235,7 @@ export default function GenFillModal({
                   setAgentOpen(true);
                 }}
               >
-                Mở cài đặt AI
+                {t("editor.genFillModal.openAiSettings")}
               </button>
               .
             </div>
@@ -244,7 +252,11 @@ export default function GenFillModal({
 
           {variants.length > 0 && (
             <div className="genfill-variants">
-              <div className="genfill-variant-tabs" role="tablist" aria-label="Biến thể">
+              <div
+                className="genfill-variant-tabs"
+                role="tablist"
+                aria-label={t("editor.genFillModal.variantsAria")}
+              >
                 {variants.map((v, i) => (
                   <button
                     key={`${v.label}-${i}`}
@@ -254,7 +266,8 @@ export default function GenFillModal({
                     className={`btn btn-sm${i === activeIdx ? " btn-primary" : " btn-ghost"}`}
                     onClick={() => setActiveIdx(i)}
                   >
-                    Biến thể {i + 1} {v.cost ? `(${v.cost})` : ""}
+                    {t("editor.genFillModal.variantLabel", { index: i + 1 })}{" "}
+                    {v.cost ? `(${v.cost})` : ""}
                   </button>
                 ))}
               </div>
@@ -262,7 +275,7 @@ export default function GenFillModal({
                 <div className="genfill-preview-wrap">
                   <img
                     src={chosen.dataUrl}
-                    alt="Xem trước vùng điền"
+                    alt={t("editor.genFillModal.previewAlt")}
                     className="genfill-preview-img"
                   />
                 </div>
@@ -277,10 +290,10 @@ export default function GenFillModal({
             className="btn btn-sm btn-ghost"
             onClick={() => void removeFree()}
             disabled={busy}
-            title="Xoá vật thể trong vùng chọn tại trình duyệt, không tốn phí"
+            title={t("editor.genFillModal.removeFreeTitle")}
           >
             <Eraser size={13} aria-hidden="true" />
-            Xoá vật thể 0đ (MI-GAN)
+            {t("editor.genFillModal.removeFreeLabel")}
           </button>
 
           <button
@@ -288,10 +301,16 @@ export default function GenFillModal({
             className="btn btn-sm"
             onClick={() => void generateAi()}
             disabled={busy || !prompt.trim() || !config}
-            title={estCost ? `Ước tính ${estCost} trên key Gemini BYOK` : "Cần Gemini API key"}
+            title={
+              estCost
+                ? t("editor.genFillModal.estCostTitle", { cost: estCost })
+                : t("editor.genFillModal.needKeyTitle")
+            }
           >
             <Sparkles size={13} aria-hidden="true" />
-            {variants.length > 0 ? "Tạo biến thể mới" : "Điền bằng AI"}
+            {variants.length > 0
+              ? t("editor.genFillModal.newVariant")
+              : t("editor.genFillModal.fillWithAi")}
             {estCost ? ` (${estCost})` : ""}
           </button>
 
@@ -305,7 +324,7 @@ export default function GenFillModal({
                 onClose();
               }}
             >
-              Chèn thành layer
+              {t("editor.genFillModal.insertAsLayer")}
             </button>
           )}
         </div>

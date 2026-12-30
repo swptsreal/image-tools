@@ -3,6 +3,7 @@ import { useState, type MouseEvent as ReactMouseEvent } from "react";
 import { ChevronDown, ChevronUp, Copy, Download, ImagePlus, PenTool, Redo2, Trash2, Undo2, X } from "lucide-react";
 import { useFiles } from "../files";
 import { useEditor } from "../editor-context";
+import { useI18n } from "../i18n/I18nProvider";
 import ContextMenu from "./ContextMenu";
 
 export interface FilmItem {
@@ -36,6 +37,7 @@ export default function Filmstrip({
   footer,
   onAddToLayer,
 }: Props) {
+  const { t } = useI18n();
   const { pending, undoPending, redoPending, setActiveKey } = useFiles();
   const { openTool } = useEditor();
   const [menu, setMenu] = useState<{ x: number; y: number; key: string } | null>(null);
@@ -99,8 +101,8 @@ export default function Filmstrip({
             className="zoom-btn"
             onClick={() => current && undoPending(current.key)}
             disabled={!canUndo}
-            title="Hoàn tác"
-            aria-label="Hoàn tác"
+            title={t("editor.actions.undo")}
+            aria-label={t("editor.actions.undo")}
           >
             <Undo2 size={14} />
           </button>
@@ -109,8 +111,8 @@ export default function Filmstrip({
             className="zoom-btn"
             onClick={() => current && redoPending(current.key)}
             disabled={!canRedo}
-            title="Làm lại"
-            aria-label="Làm lại"
+            title={t("editor.actions.redo")}
+            aria-label={t("editor.actions.redo")}
           >
             <Redo2 size={14} />
           </button>
@@ -119,8 +121,8 @@ export default function Filmstrip({
             type="button"
             className="zoom-btn film-toggle"
             onClick={toggleCollapsed}
-            title={collapsed ? "Mở rộng filmstrip" : "Thu gọn filmstrip"}
-            aria-label={collapsed ? "Mở rộng filmstrip" : "Thu gọn filmstrip"}
+            title={collapsed ? t("editor.filmstrip.expand") : t("editor.filmstrip.collapse")}
+            aria-label={collapsed ? t("editor.filmstrip.expand") : t("editor.filmstrip.collapse")}
             aria-expanded={!collapsed}
           >
             {collapsed ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
@@ -133,8 +135,8 @@ export default function Filmstrip({
           type="button"
           className="film-item"
           onClick={onAdd}
-          title="Thêm ảnh"
-          aria-label="Thêm ảnh"
+          title={t("editor.filmstrip.addImages")}
+          aria-label={t("editor.filmstrip.addImages")}
           style={{
             display: "grid",
             placeItems: "center",
@@ -168,7 +170,7 @@ export default function Filmstrip({
                 e.stopPropagation();
                 onRemove(item.key);
               }}
-              aria-label={`Bỏ ${item.name}`}
+              aria-label={t("editor.filmstrip.removeItem", { name: item.name })}
             >
               <X size={10} aria-hidden="true" />
             </button>
@@ -186,7 +188,7 @@ export default function Filmstrip({
           items={[
             {
               id: "edit",
-              label: "Mở trong Edit",
+              label: t("editor.filmstrip.openInEdit"),
               icon: PenTool,
               onSelect: () => {
                 setActiveKey(menuItem.key);
@@ -197,7 +199,7 @@ export default function Filmstrip({
               ? [
                   {
                     id: "add-layer",
-                    label: "Thêm vào layer",
+                    label: t("editor.filmstrip.addAsLayer"),
                     icon: ImagePlus,
                     onSelect: () => onAddToLayer(menuItem.key),
                   },
@@ -206,20 +208,20 @@ export default function Filmstrip({
             { kind: "separator" as const },
             {
               id: "download",
-              label: "Tải ảnh này",
+              label: t("editor.filmstrip.downloadThisImage"),
               icon: Download,
               onSelect: downloadItem,
             },
             {
               id: "copy",
-              label: "Copy ảnh",
+              label: t("editor.filmstrip.copyImage"),
               icon: Copy,
               onSelect: () => void copyItem(),
             },
             { kind: "separator" },
             {
               id: "remove",
-              label: "Xoá khỏi khay",
+              label: t("editor.filmstrip.removeFromTray"),
               icon: Trash2,
               danger: true,
               onSelect: () => onRemove(menuItem.key),

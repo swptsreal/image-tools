@@ -24,6 +24,7 @@ import {
   useActiveImage,
   useFilePicker,
 } from "./common";
+import { useI18n } from "../i18n/I18nProvider";
 
 interface RetouchSettings {
   radius: number;
@@ -43,6 +44,7 @@ interface ActiveStroke {
 }
 
 function RetouchBrushPanel({ kind }: { kind: RetouchBrushKind }) {
+  const { t } = useI18n();
   const image = useActiveImage();
   const { mode } = useToolMode();
   const { notify } = useStatus();
@@ -220,12 +222,18 @@ function RetouchBrushPanel({ kind }: { kind: RetouchBrushKind }) {
     if (kind === "clone" && (event.altKey || pickSourceMode)) {
       setCloneSource({ x: p.x, y: p.y });
       setPickSourceMode(false);
-      notify(`Đã đặt điểm mẫu Clone (${Math.round(p.x)}, ${Math.round(p.y)})`, "info");
+      notify(
+        t("panels.retouch.cloneSourceSet", {
+          x: Math.round(p.x),
+          y: Math.round(p.y),
+        }),
+        "info",
+      );
       return;
     }
 
     if (kind === "clone" && !cloneSource) {
-      notify("Giữ Alt + Click trên ảnh (hoặc bấm Chọn điểm mẫu) để đặt nguồn Clone.", "warn");
+      notify(t("panels.retouch.cloneNeedSource"), "warn");
       return;
     }
 
@@ -400,7 +408,7 @@ function RetouchBrushPanel({ kind }: { kind: RetouchBrushKind }) {
         !isBackground(layer) && (layer.type !== "image" || !layer.isRetouch),
     );
     image.setLayers(activeDoc.key, next);
-    notify("Đã xoá lớp Retouch.", "info");
+    notify(t("panels.retouch.clearedToast"), "info");
   }
 
   return (
@@ -449,7 +457,7 @@ function RetouchBrushPanel({ kind }: { kind: RetouchBrushKind }) {
             onSelect={image.setActiveId}
             onRemove={image.removePending}
             onAdd={picker.open}
-            left={`${image.pending.length} ảnh`}
+            left={t("panels.common.imagesCount", { count: image.pending.length })}
           />
         }
         inspector={
@@ -458,22 +466,20 @@ function RetouchBrushPanel({ kind }: { kind: RetouchBrushKind }) {
               <ToolGroupTabs />
             ) : (
               <InspectorTabs
-                tabs={[{ id: "clone", label: "Clone Stamp" }]}
+                tabs={[{ id: "clone", label: t("panels.retouch.cloneTabLabel") }]}
                 activeId="clone"
-                ariaLabel="Clone Stamp"
+                ariaLabel={t("panels.retouch.cloneTabLabel")}
               />
             )}
 
             <div className="inspector-body">
               <p className="inspector-desc">
                 {kind === "clone"
-                  ? "Nhân bản vùng ảnh bằng Alt + Click lấy mẫu — lưu vào layer Retouch riêng, không phá ảnh gốc."
-                  : "Chấm hoặc kéo nhẹ lên mụn, vết bụi, dây điện — tự hoà màu biên, không phá ảnh gốc."}
+                  ? t("panels.retouch.descClone")
+                  : t("panels.retouch.descHeal")}
               </p>
               {kind === "heal" ? (
-                <div className="hint">
-                  Chấm 1 chạm hoặc kéo qua khuyết điểm để vá nhanh vào layer Retouch.
-                </div>
+                <div className="hint">{t("panels.retouch.healHint")}</div>
               ) : (
                 <div className="retouch-controls">
                   <button
@@ -483,13 +489,17 @@ function RetouchBrushPanel({ kind }: { kind: RetouchBrushKind }) {
                     disabled={!activeDoc}
                   >
                     <Crosshair size={13} aria-hidden="true" />
-                    {pickSourceMode ? "Bấm lên ảnh để chọn mẫu…" : "Chọn điểm mẫu trên ảnh"}
+                    {pickSourceMode
+                      ? t("panels.retouch.pickSourceActive")
+                      : t("panels.retouch.pickSourceBtn")}
                   </button>
                 </div>
               )}
 
               <div className="field">
-                <label htmlFor="retouch-radius">Cỡ cọ — {settings.radius}px</label>
+                <label htmlFor="retouch-radius">
+                  {t("panels.retouch.radiusLabel", { px: settings.radius })}
+                </label>
                 <input
                   id="retouch-radius"
                   type="range"
@@ -505,7 +515,9 @@ function RetouchBrushPanel({ kind }: { kind: RetouchBrushKind }) {
 
               <div className="field">
                 <label htmlFor="retouch-hardness">
-                  Độ cứng viền — {Math.round(settings.hardness * 100)}%
+                  {t("panels.retouch.hardnessLabel", {
+                    percent: Math.round(settings.hardness * 100),
+                  })}
                 </label>
                 <input
                   id="retouch-hardness"
@@ -525,7 +537,9 @@ function RetouchBrushPanel({ kind }: { kind: RetouchBrushKind }) {
 
               <div className="field">
                 <label htmlFor="retouch-opacity">
-                  Độ mờ — {Math.round(settings.opacity * 100)}%
+                  {t("panels.retouch.opacityLabel", {
+                    percent: Math.round(settings.opacity * 100),
+                  })}
                 </label>
                 <input
                   id="retouch-opacity"
@@ -552,7 +566,7 @@ function RetouchBrushPanel({ kind }: { kind: RetouchBrushKind }) {
                       setSettings((s) => ({ ...s, aligned: e.target.checked }))
                     }
                   />
-                  <span>Trượt nguồn theo nét (Aligned)</span>
+                  <span>{t("panels.retouch.alignedLabel")}</span>
                 </label>
               )}
             </div>
@@ -565,7 +579,9 @@ function RetouchBrushPanel({ kind }: { kind: RetouchBrushKind }) {
                   onClick={() => setCompare((value) => !value)}
                 >
                   <Eye size={13} aria-hidden="true" />
-                  {compare ? "Đang xem gốc" : "So sánh gốc"}
+                  {compare
+                    ? t("panels.retouch.comparingOriginal")
+                    : t("panels.retouch.compareOriginal")}
                 </button>
                 <button
                   type="button"
@@ -573,7 +589,7 @@ function RetouchBrushPanel({ kind }: { kind: RetouchBrushKind }) {
                   onClick={clearRetouchLayers}
                 >
                   <Trash2 size={13} aria-hidden="true" />
-                  Xoá lớp Retouch
+                  {t("panels.retouch.clearRetouchBtn")}
                 </button>
               </div>
             )}

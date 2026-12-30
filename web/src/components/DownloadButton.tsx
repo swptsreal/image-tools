@@ -23,6 +23,7 @@ import {
 import { magicResizePages } from '../lib/magic-resize';
 import NumberInput from './NumberInput';
 import { useI18n } from '../i18n/I18nProvider';
+import { wt } from '../i18n/locale';
 
 const FORMAT_MESSAGE_KEY: Record<Format, string> = {
   current: 'download.formats.current',
@@ -39,12 +40,12 @@ type Format =
   | 'image/webp'
   | 'image/avif';
 
-const FORMATS: { value: Format; label: string; ext: string }[] = [
-  { value: 'current', label: 'Giữ định dạng', ext: '' },
-  { value: 'image/jpeg', label: 'JPEG', ext: 'jpg' },
-  { value: 'image/png', label: 'PNG', ext: 'png' },
-  { value: 'image/webp', label: 'WebP', ext: 'webp' },
-  { value: 'image/avif', label: 'AVIF (Cloudflare · 1 lượt)', ext: 'avif' },
+const FORMATS: { value: Format; ext: string }[] = [
+  { value: 'current', ext: '' },
+  { value: 'image/jpeg', ext: 'jpg' },
+  { value: 'image/png', ext: 'png' },
+  { value: 'image/webp', ext: 'webp' },
+  { value: 'image/avif', ext: 'avif' },
 ];
 
 function extFor(type: string): string {
@@ -89,9 +90,8 @@ async function encodeImage(
       format === 'image/png' ? undefined : quality,
     );
     if (encoded.type && encoded.type !== format) {
-      const label =
-        FORMATS.find((item) => item.value === format)?.label ?? format;
-      throw new Error(`Trình duyệt không hỗ trợ xuất ${label}.`);
+      const label = wt(FORMAT_MESSAGE_KEY[format]);
+      throw new Error(wt('download.browserUnsupported', { label }));
     }
     return encoded;
   } finally {

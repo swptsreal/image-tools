@@ -117,6 +117,81 @@ try {
     JSON.stringify(editEn),
   );
 
+  // Rail order & hidden sub-tool check (must only show Design + 9 hub tools + History = 11 rail-btn items)
+  const railLabelsEn = await page.evaluate(() =>
+    [...document.querySelectorAll("aside.rail .rail-btn")].map((el) => el.getAttribute("aria-label") ?? ""),
+  );
+  const expectedRailEn = [
+    "Design — templates, pages, brand, data",
+    "Edit",
+    "Clone Stamp",
+    "Remove Background",
+    "AI Upscale",
+    "Remove Objects (AI)",
+    "Portrait Retouch",
+    "Redact Info",
+    "Utilities",
+    "Batch Recipe",
+    "History",
+  ];
+  log(
+    "Thanh rail đúng thứ tự và không bị bung tool ẩn",
+    railLabelsEn.length === expectedRailEn.length &&
+      railLabelsEn.every((lbl, i) => lbl === expectedRailEn[i]),
+    `got(${railLabelsEn.length}): ${railLabelsEn.join(" | ")}`,
+  );
+
+  // Check zero stray Vietnamese text across visible EN /edit UI (rail, toolbar, inspector, LayerDock)
+  const VI_RE =
+    /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ]/;
+  const enVisibleText = await page.evaluate(() => document.body.innerText);
+  const enViLines = enVisibleText
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter((s) => s && !s.includes("Tiếng Việt") && VI_RE.test(s));
+  log(
+    "Không có text tiếng Việt lọt ra UI tiếng Anh tại /edit",
+    enViLines.length === 0,
+    enViLines.slice(0, 5).join(" | "),
+  );
+
+  // Open DesignDrawer in EN & insert first template, check text is localized EN and switch EN -> VI keeps canvas intact
+  await page.locator(".rail-design-btn").click();
+  await page.waitForTimeout(300);
+  const drawerTextEn = await page.locator(".design-drawer").innerText();
+  const drawerViLines = drawerTextEn
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter((s) => s && VI_RE.test(s));
+  log(
+    "DesignDrawer hiển thị hoàn toàn tiếng Anh",
+    drawerTextEn.length > 20 && drawerViLines.length === 0,
+    drawerViLines.slice(0, 5).join(" | "),
+  );
+  await page.locator(".design-drawer .design-actions .btn-primary").click();
+  await page.waitForTimeout(600);
+  const filmCountBefore = await page.locator(".film-item").count();
+  await page.locator(".lang-switch .lang-btn", { hasText: "VI" }).click();
+  await page.waitForTimeout(450);
+  const filmCountAfter = await page.locator(".film-item").count();
+  log(
+    "Đổi EN → VI giữ nguyên tài liệu & layer đang mở",
+    filmCountBefore >= 1 && filmCountAfter === filmCountBefore && page.url().includes("/vi/"),
+    `films: ${filmCountBefore} -> ${filmCountAfter}, url=${page.url()}`,
+  );
+
+  // Mobile viewport overflow check in EN and VI
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
+  const enOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  await page.goto(`${BASE}/vi`, { waitUntil: "networkidle" });
+  const viOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  log(
+    "Mobile 390×844 không tràn ngang ở cả EN và VI",
+    enOverflow <= 2 && viOverflow <= 2,
+    `enOverflow=${enOverflow}px viOverflow=${viOverflow}px`,
+  );
+
   log("Không có lỗi runtime", errors.length === 0, errors.join(" | "));
   await context.close();
 } catch (error) {

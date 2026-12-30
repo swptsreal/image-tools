@@ -1,5 +1,7 @@
 /** Adjustment layer: công thức màu không phá huỷ + preset + LUT .cube. */
 
+import { wt } from "../i18n/locale";
+
 export type AdjustmentKind = "curves" | "levels" | "hsl" | "lut";
 
 export interface CurvesParams {
@@ -356,7 +358,7 @@ export function parseCubeFile(text: string, name = ""): LutParams {
       continue;
     }
     if (head === "LUT_1D_SIZE") {
-      throw new Error("Chỉ hỗ trợ LUT 3D (.cube LUT_3D_SIZE).");
+      throw new Error(wt("builtin.adjustments.errors.lut1dUnsupported"));
     }
     if (!/^[-+0-9.]/.test(parts[0] ?? "")) continue;
     if (parts.length < 3) continue;
@@ -367,10 +369,10 @@ export function parseCubeFile(text: string, name = ""): LutParams {
     values.push(clamp255(r * 255), clamp255(g * 255), clamp255(b * 255));
   }
   if (!Number.isInteger(size) || size < 2 || size > 65) {
-    throw new Error("LUT_3D_SIZE không hợp lệ (2–65).");
+    throw new Error(wt("builtin.adjustments.errors.invalidSize"));
   }
   if (values.length < size * size * size * 3) {
-    throw new Error("File .cube thiếu dữ liệu bảng màu.");
+    throw new Error(wt("builtin.adjustments.errors.missingData"));
   }
   return { size, data: values.slice(0, size * size * size * 3), name };
 }
@@ -386,42 +388,54 @@ export interface AdjustmentPreset {
 export const BUILTIN_PRESETS: AdjustmentPreset[] = [
   {
     id: "builtin-bright",
-    name: "Tươi sáng",
+    get name() {
+      return wt("builtin.adjustments.presets.bright");
+    },
     adjustment: "levels",
     params: { inBlack: 0, inWhite: 250, gamma: 1.25, outBlack: 0, outWhite: 255 },
     builtin: true,
   },
   {
     id: "builtin-contrast",
-    name: "Tương phản cao",
+    get name() {
+      return wt("builtin.adjustments.presets.contrast");
+    },
     adjustment: "levels",
     params: { inBlack: 24, inWhite: 232, gamma: 1.02, outBlack: 0, outWhite: 255 },
     builtin: true,
   },
   {
     id: "builtin-vintage",
-    name: "Cổ điển",
+    get name() {
+      return wt("builtin.adjustments.presets.vintage");
+    },
     adjustment: "hsl",
     params: { hue: -8, saturation: -28, lightness: 3 },
     builtin: true,
   },
   {
     id: "builtin-bw",
-    name: "Đen trắng",
+    get name() {
+      return wt("builtin.adjustments.presets.bw");
+    },
     adjustment: "hsl",
     params: { hue: 0, saturation: -100, lightness: 0 },
     builtin: true,
   },
   {
     id: "builtin-warm",
-    name: "Ấm áp",
+    get name() {
+      return wt("builtin.adjustments.presets.warm");
+    },
     adjustment: "hsl",
     params: { hue: 10, saturation: 12, lightness: 4 },
     builtin: true,
   },
   {
     id: "builtin-cool",
-    name: "Lạnh",
+    get name() {
+      return wt("builtin.adjustments.presets.cool");
+    },
     adjustment: "hsl",
     params: { hue: -10, saturation: 4, lightness: 0 },
     builtin: true,
@@ -453,7 +467,7 @@ export function addUserPreset(name: string, adjustment: AdjustmentKind, params: 
   const list = loadUserPresets();
   const preset: AdjustmentPreset = {
     id: `user-${crypto.randomUUID()}`,
-    name: name.trim() || "Preset của tôi",
+    name: name.trim() || wt("builtin.adjustments.defaultPresetName"),
     adjustment,
     params: JSON.parse(JSON.stringify(params)) as AdjustmentParams,
   };

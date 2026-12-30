@@ -1,5 +1,6 @@
 import { createContext, useContext, useState } from "react";
 import type { ReactNode } from "react";
+import { wt } from "./i18n/locale";
 
 interface PreviewContextValue {
   /** File của preview chưa commit; header dùng file này thay cho ảnh hiện tại. */
@@ -16,6 +17,6 @@ export function PreviewProvider({ children }: { children: ReactNode }) {
 
 export function usePreview(): PreviewContextValue {
   const ctx = useContext(Ctx);
-  if (!ctx) throw new Error("PreviewProvider chưa được bọc ngoài ứng dụng");
+  if (!ctx) throw new Error(wt("builtin.context.previewProvider"));
   return ctx;
 }

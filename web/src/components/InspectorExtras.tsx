@@ -12,6 +12,7 @@ import {
   type LevelsParams,
   type LutParams,
 } from "../lib/adjustments";
+import { useI18n } from "../i18n/I18nProvider";
 
 /** Trình chỉnh đường cong Curves (5 điểm kéo được). */
 export function CurveEditor({
@@ -21,6 +22,7 @@ export function CurveEditor({
   points: [number, number][];
   onChange: (points: [number, number][]) => void;
 }) {
+  const { t } = useI18n();
   const ref = useRef<HTMLCanvasElement>(null);
   const dragIndex = useRef<number | null>(null);
 
@@ -95,7 +97,7 @@ export function CurveEditor({
       width={240}
       height={150}
       className="curve-editor"
-      aria-label="Biểu đồ đường cong Curves"
+      aria-label={t("editor.inspectorExtras.curveAria")}
       onPointerDown={(e) => {
         e.stopPropagation();
         const canvas = e.currentTarget;
@@ -214,6 +216,7 @@ export function AdjustmentInspector({
   onPatch,
   onImportLut,
 }: AdjustmentInspectorProps) {
+  const { t } = useI18n();
   const levels = params as LevelsParams;
   const hsl = params as HslParams;
   const lut = params as LutParams;
@@ -221,7 +224,7 @@ export function AdjustmentInspector({
     <div className="adj-controls">
       {adjustment === "curves" && (
         <div className="field adj-curve-field">
-          <label>Đường cong</label>
+          <label>{t("editor.inspectorExtras.curveLabel")}</label>
           <CurveEditor
             points={(params as CurvesParams).points ?? []}
             onChange={(points) => onPatch({ params: { points } })}
@@ -232,24 +235,24 @@ export function AdjustmentInspector({
       {adjustment === "levels" && (
         <div className="adj-slider-list">
           <AdjRange
-            label="Đen vào"
-            ariaLabel="Levels điểm đen vào"
+            label={t("editor.inspectorExtras.levelsInBlack")}
+            ariaLabel={t("editor.inspectorExtras.levelsInBlackAria")}
             value={levels.inBlack ?? 0}
             min={0}
             max={250}
             onChange={(value) => onPatch({ params: { ...levels, inBlack: value } })}
           />
           <AdjRange
-            label="Trắng vào"
-            ariaLabel="Levels điểm trắng vào"
+            label={t("editor.inspectorExtras.levelsInWhite")}
+            ariaLabel={t("editor.inspectorExtras.levelsInWhiteAria")}
             value={levels.inWhite ?? 255}
             min={5}
             max={255}
             onChange={(value) => onPatch({ params: { ...levels, inWhite: value } })}
           />
           <AdjRange
-            label="Gamma"
-            ariaLabel="Levels gamma"
+            label={t("editor.inspectorExtras.levelsGamma")}
+            ariaLabel={t("editor.inspectorExtras.levelsGammaAria")}
             value={levels.gamma ?? 1}
             min={0.2}
             max={3}
@@ -258,16 +261,16 @@ export function AdjustmentInspector({
             onChange={(value) => onPatch({ params: { ...levels, gamma: value } })}
           />
           <AdjRange
-            label="Đen ra"
-            ariaLabel="Levels điểm đen ra"
+            label={t("editor.inspectorExtras.levelsOutBlack")}
+            ariaLabel={t("editor.inspectorExtras.levelsOutBlackAria")}
             value={levels.outBlack ?? 0}
             min={0}
             max={255}
             onChange={(value) => onPatch({ params: { ...levels, outBlack: value } })}
           />
           <AdjRange
-            label="Trắng ra"
-            ariaLabel="Levels điểm trắng ra"
+            label={t("editor.inspectorExtras.levelsOutWhite")}
+            ariaLabel={t("editor.inspectorExtras.levelsOutWhiteAria")}
             value={levels.outWhite ?? 255}
             min={0}
             max={255}
@@ -279,8 +282,8 @@ export function AdjustmentInspector({
       {adjustment === "hsl" && (
         <div className="adj-slider-list">
           <AdjRange
-            label="Hue"
-            ariaLabel="Hue"
+            label={t("editor.inspectorExtras.hslHue")}
+            ariaLabel={t("editor.inspectorExtras.hslHue")}
             value={hsl.hue ?? 0}
             min={-180}
             max={180}
@@ -288,8 +291,8 @@ export function AdjustmentInspector({
             onChange={(value) => onPatch({ params: { ...hsl, hue: value } })}
           />
           <AdjRange
-            label="Độ bão hoà"
-            ariaLabel="Độ bão hoà"
+            label={t("editor.inspectorExtras.hslSaturation")}
+            ariaLabel={t("editor.inspectorExtras.hslSaturation")}
             value={hsl.saturation ?? 0}
             min={-100}
             max={100}
@@ -297,8 +300,8 @@ export function AdjustmentInspector({
             onChange={(value) => onPatch({ params: { ...hsl, saturation: value } })}
           />
           <AdjRange
-            label="Độ sáng"
-            ariaLabel="Độ sáng"
+            label={t("editor.inspectorExtras.hslLightness")}
+            ariaLabel={t("editor.inspectorExtras.hslLightness")}
             value={hsl.lightness ?? 0}
             min={-100}
             max={100}
@@ -311,10 +314,11 @@ export function AdjustmentInspector({
       {adjustment === "lut" && (
         <div className="field adj-lut-field">
           <div className="adj-lut-name">
-            {lut.size ? `${lut.name || "LUT"} · ${lut.size}³` : "Chưa nhập LUT"}
+            {lut.size ? `${lut.name || "LUT"} · ${lut.size}³` : t("editor.inspectorExtras.lutEmpty")}
           </div>
           <button type="button" className="btn btn-sm" onClick={onImportLut}>
-            <Upload size={13} aria-hidden="true" /> {lut.size ? "Đổi file .cube" : "Nhập file .cube"}
+            <Upload size={13} aria-hidden="true" />{" "}
+            {lut.size ? t("editor.inspectorExtras.lutChange") : t("editor.inspectorExtras.lutImport")}
           </button>
         </div>
       )}
@@ -330,6 +334,7 @@ export function PresetQuickRow({
   onApply: (preset: AdjustmentPreset) => void;
   version?: number;
 }) {
+  const { t } = useI18n();
   const [localVersion, setLocalVersion] = useState(0);
   const [selectedId, setSelectedId] = useState("");
   const userPresets = loadUserPresets();
@@ -346,17 +351,17 @@ export function PresetQuickRow({
 
   return (
     <div className="field preset-select-field">
-      <label htmlFor="adj-preset-select">Preset</label>
+      <label htmlFor="adj-preset-select">{t("editor.inspectorExtras.presetLabel")}</label>
       <div className="measure-row">
         <select
           id="adj-preset-select"
           className="select"
-          aria-label="Chọn preset"
+          aria-label={t("editor.inspectorExtras.presetSelectAria")}
           value={selectedId}
           onChange={(e) => applyById(e.target.value)}
         >
-          <option value="">Chọn preset…</option>
-          <optgroup label="Có sẵn">
+          <option value="">{t("editor.inspectorExtras.presetPlaceholder")}</option>
+          <optgroup label={t("editor.inspectorExtras.presetBuiltin")}>
             {BUILTIN_PRESETS.map((preset) => (
               <option key={preset.id} value={preset.id}>
                 {preset.name}
@@ -364,7 +369,7 @@ export function PresetQuickRow({
             ))}
           </optgroup>
           {userPresets.length > 0 && (
-            <optgroup label="Của tôi">
+            <optgroup label={t("editor.inspectorExtras.presetUser")}>
               {userPresets.map((preset) => (
                 <option key={preset.id} value={preset.id}>
                   {preset.name}
@@ -377,8 +382,8 @@ export function PresetQuickRow({
           <button
             type="button"
             className="btn btn-sm btn-ghost"
-            aria-label={`Xoá preset ${selectedUser.name}`}
-            title="Xoá preset"
+            aria-label={t("editor.inspectorExtras.presetDeleteAria", { name: selectedUser.name })}
+            title={t("editor.inspectorExtras.presetDeleteTitle")}
             onClick={() => {
               removeUserPreset(selectedUser.id);
               setLocalVersion((v) => v + 1);
@@ -401,6 +406,7 @@ export function PresetSaveRow({
   onSave: (name: string) => void;
   currentName: string;
 }) {
+  const { t } = useI18n();
   const [name, setName] = useState(currentName);
   useEffect(() => {
     setName(currentName);
@@ -408,22 +414,22 @@ export function PresetSaveRow({
 
   return (
     <div className="field preset-save-field">
-      <label htmlFor="adj-preset-name">Lưu preset mới</label>
+      <label htmlFor="adj-preset-name">{t("editor.inspectorExtras.savePresetLabel")}</label>
       <div className="measure-row">
         <input
           id="adj-preset-name"
           className="input"
-          placeholder="Tên preset mới…"
+          placeholder={t("editor.inspectorExtras.savePresetPlaceholder")}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          aria-label="Tên preset màu"
+          aria-label={t("editor.inspectorExtras.savePresetAria")}
         />
         <button
           type="button"
           className="btn btn-sm"
-          onClick={() => onSave(name.trim() || "Preset của tôi")}
+          onClick={() => onSave(name.trim() || t("editor.inspectorExtras.savePresetFallback"))}
         >
-          <Save size={13} aria-hidden="true" /> Lưu
+          <Save size={13} aria-hidden="true" /> {t("editor.inspectorExtras.save")}
         </button>
       </div>
     </div>

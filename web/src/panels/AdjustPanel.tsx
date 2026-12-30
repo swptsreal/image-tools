@@ -38,6 +38,7 @@ import {
   useActiveImage,
   useFilePicker,
 } from './common';
+import { useI18n } from '../i18n/I18nProvider';
 
 const PREVIEW_MAX = 1400;
 
@@ -72,11 +73,13 @@ const DEFAULTS: Adjust = {
   sharpen: 0,
 };
 
-const PRESETS: { id: string; label: string; values: Adjust }[] = [
-  { id: 'original', label: 'Gốc', values: DEFAULTS },
+const PRESETS: {
+  id: 'original' | 'clear' | 'warm' | 'cool' | 'cinema' | 'mono';
+  values: Adjust;
+}[] = [
+  { id: 'original', values: DEFAULTS },
   {
     id: 'clear',
-    label: 'Trong trẻo',
     values: {
       ...DEFAULTS,
       brightness: 1.05,
@@ -89,7 +92,6 @@ const PRESETS: { id: string; label: string; values: Adjust }[] = [
   },
   {
     id: 'warm',
-    label: 'Ấm',
     values: {
       ...DEFAULTS,
       brightness: 1.02,
@@ -100,7 +102,6 @@ const PRESETS: { id: string; label: string; values: Adjust }[] = [
   },
   {
     id: 'cool',
-    label: 'Lạnh',
     values: {
       ...DEFAULTS,
       brightness: 1.01,
@@ -111,7 +112,6 @@ const PRESETS: { id: string; label: string; values: Adjust }[] = [
   },
   {
     id: 'cinema',
-    label: 'Điện ảnh',
     values: {
       ...DEFAULTS,
       brightness: 0.98,
@@ -126,7 +126,6 @@ const PRESETS: { id: string; label: string; values: Adjust }[] = [
   },
   {
     id: 'mono',
-    label: 'Đen trắng',
     values: { ...DEFAULTS, contrast: 1.12, saturation: 0, sharpen: 0.5 },
   },
 ];
@@ -273,6 +272,7 @@ function Slider({
 }
 
 export default function AdjustPanel() {
+  const { t } = useI18n();
   const image = useActiveImage({ layerTarget: true });
   const { setPreviewFile } = usePreview();
   const { notify } = useStatus();
@@ -294,9 +294,9 @@ export default function AdjustPanel() {
   const lutInput = useRef<HTMLInputElement>(null);
   usePanelStatus({
     busy,
-    busyMessage: 'Đang chỉnh màu…',
+    busyMessage: t('panels.adjust.busyMessage'),
     error,
-    message: applied ? 'Đã áp dụng. Ảnh có thể đi tiếp sang tool khác.' : null,
+    message: applied ? t('panels.adjust.appliedStatus') : null,
   });
 
   const urlRef = useRef<string | null>(null);
@@ -401,7 +401,9 @@ export default function AdjustPanel() {
     image.setActiveLayerId(current.key, id);
     setTab('layers');
     notify(
-      `Đã thêm lớp điều chỉnh ${name ?? ADJUSTMENT_LABELS[kind]}.`,
+      t('panels.adjust.addedLayerToast', {
+        name: name ?? ADJUSTMENT_LABELS[kind],
+      }),
       'success'
     );
   }
@@ -448,7 +450,7 @@ export default function AdjustPanel() {
 
   function addUserPresetFromSelected(name: string) {
     if (!selectedAdjust) {
-      notify('Chọn một lớp điều chỉnh để lưu preset.', 'info');
+      notify(t('panels.adjust.selectLayerToSaveToast'), 'info');
       return;
     }
     addUserPreset(
@@ -458,12 +460,12 @@ export default function AdjustPanel() {
       selectedAdjust.adjustment,
       selectedAdjust.params
     );
-    notify('Đã lưu preset màu.', 'success');
+    notify(t('panels.adjust.savedPresetToast'), 'success');
   }
 
   async function importLutFile(file: File) {
     if (file.size > 2 * 1024 * 1024) {
-      notify('File .cube tối đa 2MB.', 'error');
+      notify(t('panels.adjust.lutTooLargeToast'), 'error');
       return;
     }
     try {
@@ -479,10 +481,10 @@ export default function AdjustPanel() {
           file.name.replace(/\.[^.]+$/, '') || 'LUT'
         );
       }
-      notify('Đã nhập LUT .cube.', 'success');
+      notify(t('panels.adjust.importedLutToast'), 'success');
     } catch (err) {
       notify(
-        err instanceof Error ? err.message : 'Không đọc được file .cube.',
+        err instanceof Error ? err.message : t('panels.adjust.importLutError'),
         'error'
       );
     }
@@ -643,7 +645,7 @@ export default function AdjustPanel() {
         } catch (err) {
           if (token.current === current) {
             setError(
-              err instanceof Error ? err.message : 'Không tạo được preview.'
+              err instanceof Error ? err.message : t('panels.common.previewError')
             );
           }
         } finally {
@@ -684,13 +686,13 @@ export default function AdjustPanel() {
         type: jpeg ? 'image/jpeg' : 'image/png',
         lastModified: Date.now(),
       });
-      image.commitTarget(file, undefined, 'Chỉnh màu');
+      image.commitTarget(file, undefined, t('panels.adjust.historyLabel'));
       setApplied(true);
       setValues(DEFAULTS);
       setPreset('original');
       setPreviewBlob(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không áp dụng được.');
+      setError(err instanceof Error ? err.message : t('panels.adjust.applyError'));
     } finally {
       setBusy(false);
     }
@@ -708,7 +710,7 @@ export default function AdjustPanel() {
       setPreset('custom');
       setApplied(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không tự chỉnh được.');
+      setError(err instanceof Error ? err.message : t('panels.adjust.autoError'));
     } finally {
       setBusy(false);
     }
@@ -739,7 +741,11 @@ export default function AdjustPanel() {
       canvas={
         <EditorCanvas
           src={activePreviewUrl ?? image.active?.url ?? null}
-          maskSrc={image.backgroundMaskUrl}
+          maskSrc={
+            activePreviewUrl && !image.targetBackground
+              ? undefined
+              : image.backgroundMaskUrl
+          }
           alt={image.active?.file.name ?? ''}
           onDropFiles={image.addFiles}
           onPick={picker.open}
@@ -754,11 +760,13 @@ export default function AdjustPanel() {
           onSelect={image.setActiveId}
           onRemove={image.removePending}
           onAdd={picker.open}
-          left={`${image.pending.length} ảnh`}
+          left={t('panels.common.imagesCount', { count: image.pending.length })}
           footer={
             image.active ? (
               <div className="film-meta">
-                {applied && <span className="delta good">Đã áp dụng</span>}
+                {applied && (
+                  <span className="delta good">{t('panels.adjust.appliedBadge')}</span>
+                )}
                 <span>{formatBytes(image.active.file.size)}</span>
               </div>
             ) : null
@@ -769,20 +777,20 @@ export default function AdjustPanel() {
         <>
           <InspectorTabs
             tabs={[
-              { id: 'filters', label: 'Bộ lọc' },
-              { id: 'layers', label: 'Lớp điều chỉnh' },
+              { id: 'filters', label: t('panels.adjust.tabFilters') },
+              { id: 'layers', label: t('panels.adjust.tabLayers') },
             ]}
             activeId={tab}
             onSelect={(id) => setTab(id as 'filters' | 'layers')}
-            ariaLabel="Chế độ chỉnh màu"
-            srToolTitle="Chỉnh màu & filter"
+            ariaLabel={t('panels.adjust.tabsAria')}
+            srToolTitle={t('panels.adjust.srTitle')}
           />
           <input
             ref={lutInput}
             type="file"
             accept=".cube"
             className="sr-only"
-            aria-label="Tệp LUT .cube"
+            aria-label={t('panels.adjust.lutInputAria')}
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (file) void importLutFile(file);
@@ -798,13 +806,11 @@ export default function AdjustPanel() {
                   <PaletteStrip swatches={palette} />
                 )}
                 {applied && (
-                  <div className="hint">
-                    Đã áp dụng. Ảnh có thể đi tiếp sang tool khác.
-                  </div>
+                  <div className="hint">{t('panels.adjust.appliedStatus')}</div>
                 )}
 
                 <div className="field">
-                  <label>Preset</label>
+                  <label>{t('panels.adjust.presetLabel')}</label>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {PRESETS.map((item) => (
                       <button
@@ -817,7 +823,7 @@ export default function AdjustPanel() {
                           setApplied(false);
                         }}
                       >
-                        {item.label}
+                        {t(`panels.adjust.presets.${item.id}`)}
                       </button>
                     ))}
                   </div>
@@ -829,11 +835,11 @@ export default function AdjustPanel() {
                   onClick={() => void autoEnhance()}
                   disabled={busy || !image.active}
                 >
-                  Tự động cân bằng
+                  {t('panels.adjust.autoBalance')}
                 </button>
 
                 <Slider
-                  label="Độ sáng"
+                  label={t('panels.adjust.brightness')}
                   value={values.brightness}
                   min={0.5}
                   max={1.8}
@@ -842,7 +848,7 @@ export default function AdjustPanel() {
                   format={(v) => v.toFixed(2)}
                 />
                 <Slider
-                  label="Tương phản"
+                  label={t('panels.adjust.contrast')}
                   value={values.contrast}
                   min={0.5}
                   max={1.8}
@@ -851,7 +857,7 @@ export default function AdjustPanel() {
                   format={(v) => v.toFixed(2)}
                 />
                 <Slider
-                  label="Bão hoà"
+                  label={t('panels.adjust.saturation')}
                   value={values.saturation}
                   min={0}
                   max={2}
@@ -860,7 +866,7 @@ export default function AdjustPanel() {
                   format={(v) => v.toFixed(2)}
                 />
                 <Slider
-                  label="Nhiệt độ"
+                  label={t('panels.adjust.temperature')}
                   value={values.temperature}
                   min={-100}
                   max={100}
@@ -868,7 +874,7 @@ export default function AdjustPanel() {
                   onChange={(v) => setValue('temperature', v)}
                 />
                 <Slider
-                  label="Tint"
+                  label={t('panels.adjust.tint')}
                   value={values.tint}
                   min={-100}
                   max={100}
@@ -876,7 +882,7 @@ export default function AdjustPanel() {
                   onChange={(v) => setValue('tint', v)}
                 />
                 <Slider
-                  label="Vùng sáng"
+                  label={t('panels.adjust.highlights')}
                   value={values.highlights}
                   min={-100}
                   max={100}
@@ -884,7 +890,7 @@ export default function AdjustPanel() {
                   onChange={(v) => setValue('highlights', v)}
                 />
                 <Slider
-                  label="Vùng tối"
+                  label={t('panels.adjust.shadows')}
                   value={values.shadows}
                   min={-100}
                   max={100}
@@ -892,7 +898,7 @@ export default function AdjustPanel() {
                   onChange={(v) => setValue('shadows', v)}
                 />
                 <Slider
-                  label="Làm nét"
+                  label={t('panels.adjust.sharpen')}
                   value={values.sharpen}
                   min={0}
                   max={5}
@@ -905,12 +911,12 @@ export default function AdjustPanel() {
               <div className="adj-panel">
                 <div className="section-card adj-add-card">
                   <div className="field">
-                    <label htmlFor="adj-add-select">Thêm lớp</label>
+                    <label htmlFor="adj-add-select">{t('panels.adjust.addLayerLabel')}</label>
                     <div className="measure-row">
                       <select
                         id="adj-add-select"
                         className="select"
-                        aria-label="Chọn loại lớp điều chỉnh"
+                        aria-label={t('panels.adjust.addLayerSelectAria')}
                         value={addKind}
                         onChange={(e) =>
                           setAddKind(e.target.value as AdjustmentKind)
@@ -924,8 +930,8 @@ export default function AdjustPanel() {
                       <button
                         type="button"
                         className="btn btn-sm btn-primary"
-                        aria-label="Thêm lớp điều chỉnh"
-                        title="Thêm lớp"
+                        aria-label={t('panels.adjust.addLayerBtnAria')}
+                        title={t('panels.adjust.addLayerBtnTitle')}
                         disabled={!image.active}
                         onClick={() => {
                           if (addKind === 'lut') lutInput.current?.click();
@@ -987,7 +993,7 @@ export default function AdjustPanel() {
                 onClick={() => void apply()}
                 disabled={busy || !image.active || isDefault}
               >
-                {busy ? 'Đang xử lý…' : 'Chỉnh màu'}
+                {busy ? t('panels.common.processing') : t('panels.adjust.applyBtn')}
               </button>
               <button
                 type="button"
@@ -999,7 +1005,7 @@ export default function AdjustPanel() {
                 }}
                 disabled={busy}
               >
-                Đặt lại
+                {t('panels.common.reset')}
               </button>
             </div>
           )}

@@ -15,6 +15,7 @@ import {
   useActiveImage,
   useFilePicker,
 } from './common';
+import { useI18n } from '../i18n/I18nProvider';
 
 type Format = 'image/jpeg' | 'image/webp';
 
@@ -25,6 +26,7 @@ function extFor(format: Format): string {
 }
 
 export default function TargetKbPanel() {
+  const { t } = useI18n();
   const image = useActiveImage({ layerTarget: true });
   const { setPreviewFile } = usePreview();
   const [target, setTarget] = useState(300);
@@ -43,16 +45,20 @@ export default function TargetKbPanel() {
 
   usePanelStatus({
     busy,
-    busyMessage: 'Đang nén ảnh…',
+    busyMessage: t('panels.targetKb.busyMessage'),
     error,
     message: result
-      ? `Kết quả: ${formatBytes(result.blob.size)} · ${result.width}×${result.height}`
+      ? t('panels.targetKb.resultStatus', {
+          size: formatBytes(result.blob.size),
+          w: result.width,
+          h: result.height,
+        })
       : applied
-        ? 'Đã áp dụng ảnh đã nén vào ảnh đang chọn.'
+        ? t('panels.targetKb.appliedStatus')
         : null,
     warning:
       result && result.blob.size > target * 1024
-        ? 'Không đạt mục tiêu dù đã thu nhỏ — hãy tăng KB hoặc giảm chiều rộng.'
+        ? t('panels.targetKb.overTargetWarning')
         : null,
   });
 
@@ -133,7 +139,7 @@ export default function TargetKbPanel() {
         } catch (err) {
           if (token.current === current) {
             setError(
-              err instanceof Error ? err.message : 'Không nén được ảnh.'
+              err instanceof Error ? err.message : t('panels.targetKb.compressError')
             );
           }
         } finally {
@@ -164,7 +170,7 @@ export default function TargetKbPanel() {
 
   function apply() {
     if (!image.active || !resultFile) return;
-    image.commitTarget(resultFile, undefined, 'Nén ảnh');
+    image.commitTarget(resultFile, undefined, t('panels.targetKb.historyLabel'));
     setApplied(true);
     setResult(null);
     if (urlRef.current) {
@@ -198,11 +204,11 @@ export default function TargetKbPanel() {
           onSelect={image.setActiveId}
           onRemove={image.removePending}
           onAdd={picker.open}
-          left={`${image.pending.length} ảnh`}
+          left={t('panels.common.imagesCount', { count: image.pending.length })}
           footer={
             result ? (
               <div className="film-meta">
-                <span>Mục tiêu {target} KB</span>
+                <span>{t('panels.targetKb.targetBadge', { kb: target })}</span>
                 <span
                   className={
                     result.blob.size <= target * 1024
@@ -217,7 +223,7 @@ export default function TargetKbPanel() {
                 </span>
                 <span>
                   {result.width}×{result.height}
-                  {result.scale < 0.999 ? ' (đã thu nhỏ)' : ''}
+                  {result.scale < 0.999 ? t('panels.targetKb.downscaledSuffix') : ''}
                 </span>
               </div>
             ) : null
@@ -229,12 +235,9 @@ export default function TargetKbPanel() {
           <ToolGroupTabs />
 
           <div className="inspector-body">
-            <p className="inspector-desc">
-              Đặt dung lượng mong muốn. Ảnh được nén nhiều lần trên máy để tìm
-              chất lượng cao nhất còn nằm dưới mức đó.
-            </p>
+            <p className="inspector-desc">{t('panels.targetKb.desc')}</p>
             <NumberField
-              label="Dung lượng mục tiêu"
+              label={t('panels.targetKb.targetLabel')}
               value={target}
               min={20}
               max={5000}
@@ -243,7 +246,7 @@ export default function TargetKbPanel() {
             />
 
             <div className="field">
-              <label>Chọn nhanh</label>
+              <label>{t('panels.targetKb.quickPickLabel')}</label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {PRESETS.map((kb) => (
                   <button
@@ -259,20 +262,20 @@ export default function TargetKbPanel() {
             </div>
 
             <div className="field">
-              <label htmlFor="tk-format">Định dạng</label>
+              <label htmlFor="tk-format">{t('panels.common.format')}</label>
               <select
                 id="tk-format"
                 className="select"
                 value={format}
                 onChange={(e) => setFormat(e.target.value as Format)}
               >
-                <option value="image/webp">WebP — nhẹ nhất</option>
-                <option value="image/jpeg">JPEG — tương thích cao</option>
+                <option value="image/webp">{t('panels.targetKb.formatWebp')}</option>
+                <option value="image/jpeg">{t('panels.targetKb.formatJpeg')}</option>
               </select>
             </div>
 
             <NumberField
-              label="Chiều rộng tối đa (0 = giữ nguyên)"
+              label={t('panels.targetKb.maxWidthLabel')}
               value={maxWidth}
               min={0}
               max={12000}
@@ -288,7 +291,7 @@ export default function TargetKbPanel() {
               onClick={apply}
               disabled={busy || !resultFile}
             >
-              {busy ? 'Đang tính…' : 'Nén ảnh'}
+              {busy ? t('panels.targetKb.calculatingBtn') : t('panels.targetKb.applyBtn')}
             </button>
             {picker.input}
           </div>

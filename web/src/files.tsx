@@ -41,6 +41,7 @@ import {
 } from "./lib/pages";
 import { fileToDataUrl } from "./lib/data-url";
 import { loadImage } from "./lib/image-cache";
+import { wt } from "./i18n/locale";
 
 export interface DocSnapshot {
   id: string;
@@ -416,7 +417,7 @@ function legacySnapshotPage(snapshot: DocSnapshot): DocPage {
   const overlays = snapshot.layers.filter((layer) => !isBackground(layer));
   return {
     id,
-    name: "Trang 1",
+    name: wt("builtin.files.pageName", { n: 1 }),
     width: 0,
     height: 0,
     background: { kind: "image", file, url: bgLayer.url },
@@ -497,7 +498,7 @@ async function hydrateStoredPages(
     const bgLayer = backgroundLayer(file, url, undefined, maskUrl, bgHidden, bgRemoved);
     pages.push({
       id: raw.id || newPageId(),
-      name: raw.name || `Trang ${index + 1}`,
+      name: raw.name || wt("builtin.files.pageName", { n: index + 1 }),
       width,
       height,
       background: {
@@ -659,7 +660,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
               pages = [
                 {
                   id: newPageId(),
-                  name: "Trang 1",
+                  name: wt("builtin.files.pageName", { n: 1 }),
                   width,
                   height,
                   background: { kind: "image", file, url },
@@ -721,7 +722,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
                   snapPages = [
                     {
                       id: newPageId(),
-                      name: "Trang 1",
+                      name: wt("builtin.files.pageName", { n: 1 }),
                       width: pages[0]?.width ?? 0,
                       height: pages[0]?.height ?? 0,
                       background: { kind: "image", file: snapFile, url: snapUrl },
@@ -773,7 +774,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
                       currentMirror.page.layers,
                       currentMirror.page.groups,
                       currentMirror.page.activeLayerId,
-                      "Khôi phục",
+                      wt("builtin.files.restored"),
                       pages,
                       activePageId,
                     ),
@@ -893,7 +894,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
       const pageId = newPageId();
       const page: DocPage = {
         id: pageId,
-        name: "Trang 1",
+        name: wt("builtin.files.pageName", { n: 1 }),
         width: 0,
         height: 0,
         background: { kind: "image", file, url },
@@ -912,7 +913,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
           url,
           original: file,
           originalUrl,
-          history: [snapshotOf(file, layers, groups, null, "Ảnh gốc", pages, pageId)],
+          history: [snapshotOf(file, layers, groups, null, wt("builtin.files.original"), pages, pageId)],
           cursor: 0,
           layers,
           groups,
@@ -974,7 +975,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
       key: string,
       file: File,
       hideOverlays = false,
-      label = "Xử lý ảnh",
+      label = wt("builtin.files.processImage"),
       transform?: LayerTransform,
     ) => {
       setPending((prev) =>
@@ -1036,7 +1037,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
   );
 
   const replaceLayer = useCallback(
-    async (key: string, layerId: string, file: File, label = "Xử lý lớp") => {
+    async (key: string, layerId: string, file: File, label = wt("builtin.files.processLayer")) => {
       const dataUrl = await fileToDataUrl(file);
       const image = await loadImage(dataUrl);
       setPending((prev) =>
@@ -1217,7 +1218,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
           copyBase.layers,
           copyBase.groups,
           copyBase.activeLayerId,
-          `Nhân bản: ${snapshot.label}`,
+          wt("builtin.files.duplicateHistory", { label: snapshot.label }),
           pages,
           activePageId,
         ),
@@ -1253,7 +1254,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
               pages,
               activePageId: nextPage.id,
             },
-            "Chỉnh lớp",
+            wt("builtin.files.editLayers"),
             600,
           );
           return mirrorItem(
@@ -1288,7 +1289,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
               pages,
               activePageId: nextPage.id,
             },
-            "Nhóm lớp",
+            wt("builtin.files.groupLayers"),
             600,
           );
           return mirrorItem(
@@ -1362,7 +1363,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setMask = useCallback(
-    (key: string, maskUrl: string | undefined, label = "Xoá nền") => {
+    (key: string, maskUrl: string | undefined, label = wt("builtin.files.removeBg")) => {
       setPending((prev) =>
         prev.map((item) => {
           if (item.key !== key) return item;
@@ -1422,7 +1423,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
               pages,
               activePageId: nextPage.id,
             },
-            hidden ? "Ẩn Background" : "Hiện Background",
+            hidden ? wt("builtin.files.hideBackground") : wt("builtin.files.showBackground"),
           );
           return mirrorItem(
             { ...item, history: pushed.history, cursor: pushed.cursor },
@@ -1467,7 +1468,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
               pages,
               activePageId: nextPage.id,
             },
-            "Xoá Background",
+            wt("builtin.files.deleteBackground"),
           );
           return mirrorItem(
             { ...item, history: pushed.history, cursor: pushed.cursor },
@@ -1531,7 +1532,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
       const overlays = pageSeed.layers as Layer[];
       return {
         id: pageSeed.id ?? newPageId(),
-        name: pageSeed.name || `Trang ${index + 1}`,
+        name: pageSeed.name || wt("builtin.files.pageName", { n: index + 1 }),
         width: Math.round(pageSeed.width),
         height: Math.round(pageSeed.height),
         background: {
@@ -1546,7 +1547,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
         grid: pageSeed.grid ?? { visible: false, size: 24 },
       };
     });
-    if (pages.length === 0) throw new Error("Thiết kế cần ít nhất 1 trang.");
+    if (pages.length === 0) throw new Error(wt("builtin.files.designNeedsPage"));
     let activePageId =
       seed.activePageId && pages.some((page) => page.id === seed.activePageId)
         ? seed.activePageId
@@ -1583,7 +1584,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
           base.layers,
           base.groups,
           base.activeLayerId,
-          "Tạo thiết kế",
+          wt("builtin.files.createDesign"),
           pages,
           activePageId,
         ),
@@ -1620,7 +1621,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
         );
         newPage = {
           id: newId,
-          name: options.name ?? `${duplicate.name} (bản sao)`,
+          name: options.name ?? wt("builtin.files.pageCopy", { name: duplicate.name }),
           width: duplicate.width,
           height: duplicate.height,
           background: { ...duplicate.background, file: sourceBg.file, url },
@@ -1638,7 +1639,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
         const bg = backgroundLayer(sourceBg.file, url);
         newPage = {
           id: newId,
-          name: options.name ?? `Trang ${item.pages.length + 1}`,
+          name: options.name ?? wt("builtin.files.pageName", { n: item.pages.length + 1 }),
           width: activePage.width,
           height: activePage.height,
           background: { ...activePage.background, ...(options.background ?? {}), file: sourceBg.file, url },
@@ -1668,7 +1669,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
               pages,
               activePageId: newPage.id,
             },
-            duplicate ? "Nhân bản trang" : "Thêm trang",
+            duplicate ? wt("builtin.files.duplicatePage") : wt("builtin.files.addPage"),
           );
           return mirrorItem(
             {
@@ -1710,7 +1711,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
               pages,
               activePageId,
             },
-            "Xoá trang",
+            wt("builtin.files.deletePage"),
           );
           return mirrorItem(
             {
@@ -1761,7 +1762,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
               pages,
               activePageId: item.activePageId,
             },
-            "Đổi tên trang",
+            wt("builtin.files.renamePage"),
           );
           return mirrorItem(
             { ...item, history: pushed.history, cursor: pushed.cursor, docVersion: 2 },
@@ -1800,7 +1801,7 @@ export function FilesProvider({ children }: { children: ReactNode }) {
               pages,
               activePageId: item.activePageId,
             },
-            "Đổi thứ tự trang",
+            wt("builtin.files.reorderPage"),
           );
           return mirrorItem(
             { ...item, history: pushed.history, cursor: pushed.cursor, docVersion: 2 },
@@ -1954,6 +1955,6 @@ export function FilesProvider({ children }: { children: ReactNode }) {
 
 export function useFiles(): FilesContextValue {
   const ctx = useContext(Ctx);
-  if (!ctx) throw new Error("FilesProvider chưa được bọc ngoài ứng dụng");
+  if (!ctx) throw new Error(wt("builtin.context.filesProvider"));
   return ctx;
 }

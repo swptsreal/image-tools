@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { HistogramData } from "../lib/color-analysis";
+import { useI18n } from "../i18n/I18nProvider";
 
 interface Props {
   data: HistogramData | null;
 }
 
 export default function Histogram({ data }: Props) {
+  const { t } = useI18n();
   const [mode, setMode] = useState<"rgb" | "luma">("rgb");
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -79,21 +81,21 @@ export default function Histogram({ data }: Props) {
       data-mode={mode}
     >
       <div className="histogram-head">
-        <span>Histogram</span>
-        <div className="histogram-tabs" role="tablist" aria-label="Chế độ histogram">
+        <span>{t("editor.histogram.title")}</span>
+        <div className="histogram-tabs" role="tablist" aria-label={t("editor.histogram.modeAria")}>
           <button
             type="button"
             className={`histogram-tab${mode === "rgb" ? " active" : ""}`}
             onClick={() => setMode("rgb")}
           >
-            RGB
+            {t("editor.histogram.rgb")}
           </button>
           <button
             type="button"
             className={`histogram-tab${mode === "luma" ? " active" : ""}`}
             onClick={() => setMode("luma")}
           >
-            Độ sáng
+            {t("editor.histogram.luma")}
           </button>
         </div>
       </div>
@@ -102,7 +104,7 @@ export default function Histogram({ data }: Props) {
         width={240}
         height={68}
         className="histogram-canvas"
-        aria-label="Biểu đồ histogram màu ảnh"
+        aria-label={t("editor.histogram.canvasAria")}
       />
     </div>
   );

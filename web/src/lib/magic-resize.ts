@@ -6,6 +6,7 @@ import { loadImage } from "./image-cache";
 import { styleScale, validatePageSize, type DocPage } from "./pages";
 import { measureTextOverlay } from "./typography";
 import { strokesBounds } from "./strokes";
+import { wt } from "../i18n/locale";
 
 export type MagicLayout = "smart" | "uniform" | "stretch";
 export type MagicBackgroundMode = "cover" | "contain" | "stretch";
@@ -409,7 +410,7 @@ export async function magicResizePage(
       ctx.fillRect(0, 0, w, h);
       canvas.toBlob((blob) => {
         if (blob) resolve(new File([blob], `page-${w}x${h}.png`, { type: "image/png" }));
-        else reject(new Error("Không tạo được nền trang."));
+        else reject(new Error(wt("builtin.pages.backgroundCreateFailed")));
       }, "image/png");
     });
     const url = URL.createObjectURL(file);

@@ -1,5 +1,6 @@
 /** Gemini API trực tiếp: planner (function calling) + image edit (generateContent). */
 
+import { wt } from "../../i18n/locale";
 import {
   AgentError,
   IMAGE_MODEL_FAST,
@@ -21,34 +22,34 @@ function imageHint(status: number, body: string): AgentError {
   if (status === 429 && /limit:\s*0|free_tier/i.test(body)) {
     return new AgentError(
       "FREE_TIER_IMAGE",
-      "Gemini báo hết quota free tier cho model ảnh (limit 0).",
+      wt("agent.errors.freeTierImage"),
       status,
-      "Bật billing cho Google Cloud project của API key rồi thử lại. Free tier không có quyền tạo ảnh.",
+      wt("agent.errors.freeTierImageHint"),
     );
   }
   if (status === 401 || status === 403) {
     return new AgentError(
       "INVALID_KEY",
-      "Gemini API key không hợp lệ hoặc chưa bật quyền.",
+      wt("agent.errors.invalidKey"),
       status,
-      "Kiểm tra key, bật Generative Language API và quyền model ảnh.",
+      wt("agent.errors.invalidKeyHint"),
     );
   }
   if (status === 429) {
     return new AgentError(
       "RATE_LIMIT",
-      "Gemini đang giới hạn tần suất.",
+      wt("agent.errors.rateLimit"),
       status,
-      "Đợi một lát rồi thử lại.",
+      wt("agent.errors.rateLimitHint"),
     );
   }
   if (status === 400) {
-    return new AgentError("BAD_REQUEST", "Gemini từ chối request.", status, body.slice(0, 300));
+    return new AgentError("BAD_REQUEST", wt("agent.errors.badRequest"), status, body.slice(0, 300));
   }
   if (status >= 500) {
-    return new AgentError("UPSTREAM", "Gemini tạm thời lỗi.", status, "Thử lại sau.");
+    return new AgentError("UPSTREAM", wt("agent.errors.upstream"), status, wt("agent.errors.tryAgainLater"));
   }
-  return new AgentError("GEMINI_ERROR", `Gemini lỗi HTTP ${status}.`, status, body.slice(0, 300));
+  return new AgentError("GEMINI_ERROR", wt("agent.errors.httpError", { status }), status, body.slice(0, 300));
 }
 
 async function request<T>(
@@ -56,7 +57,7 @@ async function request<T>(
   path: string,
   init: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
-  if (!config.apiKey.trim()) throw new AgentError("NO_KEY", "Chưa có Gemini API key.");
+  if (!config.apiKey.trim()) throw new AgentError("NO_KEY", wt("agent.errors.noApiKey"));
   let response: Response;
   try {
     response = await fetch(`${BASE}${path}`, {
@@ -72,9 +73,9 @@ async function request<T>(
     if ((error as Error)?.name === "AbortError") throw error;
     throw new AgentError(
       "NETWORK",
-      "Không kết nối được Gemini.",
+      wt("agent.errors.network"),
       undefined,
-      "Kiểm tra mạng hoặc thử lại. Nếu bị chặn CORS, dùng trình duyệt hiện đại.",
+      wt("agent.errors.networkHint"),
     );
   }
 
@@ -86,7 +87,7 @@ async function request<T>(
   try {
     return (text ? JSON.parse(text) : {}) as T;
   } catch {
-    throw new AgentError("BAD_JSON", "Gemini trả dữ liệu không đọc được.");
+    throw new AgentError("BAD_JSON", wt("agent.errors.badJson"));
   }
 }
 
@@ -184,7 +185,10 @@ export async function plan(
 export function chooseImageModel(config: GeminiConfig, prompt: string): string {
   if (config.quality === "fast") return IMAGE_MODEL_FAST;
   if (config.quality === "high") return IMAGE_MODEL_QUALITY;
-  const textHeavy = /chữ|tiêu đề|logo|poster|banner|typography|font|text|slogan/i.test(prompt);
+  const textHeavy =
+    /title|headline|heading|caption|lettering|logo|poster|banner|typography|font|text|slogan|ch\u1eef|ti\u00eau \u0111\u1ec1/i.test(
+      prompt,
+    );
   return textHeavy ? IMAGE_MODEL_QUALITY : IMAGE_MODEL_FAST;
 }
 
@@ -216,7 +220,7 @@ export async function generateImage(
     return m ? { inlineData: { mimeType: m[1]!, data: m[2]! } } : null;
   };
   const primary = parseDataUrl(args.imageDataUrl);
-  if (!primary) throw new AgentError("BAD_IMAGE", "Ảnh đầu vào không hợp lệ.");
+  if (!primary) throw new AgentError("BAD_IMAGE", wt("agent.errors.badImage"));
   const extraParts = (args.extraImages ?? [])
     .map(parseDataUrl)
     .filter((p): p is NonNullable<typeof p> => Boolean(p));
@@ -264,11 +268,11 @@ export async function generateImage(
     const reason = data.promptFeedback?.blockReason || candidate?.finishReason || "UNKNOWN";
     throw new AgentError(
       "NO_IMAGE",
-      `Gemini không trả ảnh (${reason}).`,
+      wt("agent.errors.noImage", { reason }),
       undefined,
       /SAFETY|RECITATION|BLOCK/i.test(reason)
-        ? "Prompt/ảnh bị bộ lọc an toàn chặn. Hãy sửa prompt hoặc dùng ảnh khác."
-        : "Thử lại hoặc đổi model ảnh.",
+        ? wt("agent.errors.noImageSafetyHint")
+        : wt("agent.errors.noImageRetryHint"),
     );
   }
 

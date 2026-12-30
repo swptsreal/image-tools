@@ -8,9 +8,11 @@ import { isBackground, isImageLayer } from "../lib/layers";
 import { backgroundFile, flattenDocument, flattenDocumentWithLayer } from "../lib/render-layers";
 import { rotateDocument, type RotateKind } from "../lib/rotate";
 import { fileFromUrl } from "../lib/data-url";
+import { useI18n } from "../i18n/I18nProvider";
 
 /** Hàng chờ + ảnh đang chọn, dùng chung cho mọi panel client. */
 export function useActiveImage(options: { layerTarget?: boolean } = {}) {
+  const { t } = useI18n();
   const layerTarget = options.layerTarget === true;
   const {
     pending,
@@ -81,7 +83,7 @@ export function useActiveImage(options: { layerTarget?: boolean } = {}) {
       if (!active) return;
       const selected = active.layers.find((layer) => layer.id === active.activeLayerId);
       if (layerTarget && selected && isImageLayer(selected)) {
-        void replaceLayer(active.key, selected.id, file, label ?? "Xử lý lớp ảnh");
+        void replaceLayer(active.key, selected.id, file, label ?? t("panels.common.processImageLayer"));
         return;
       }
       const background = active.layers.find(isBackground);
@@ -90,7 +92,7 @@ export function useActiveImage(options: { layerTarget?: boolean } = {}) {
         active.key,
         file,
         !isBackgroundTarget,
-        label ?? "Xử lý ảnh",
+        label ?? t("panels.common.processImage"),
         isBackgroundTarget ? transform : undefined,
       );
     },
@@ -131,16 +133,17 @@ export function useActiveImage(options: { layerTarget?: boolean } = {}) {
 
 /** Thanh công cụ trên cùng cho tool client. */
 export function ClientToolbar() {
+  const { t } = useI18n();
   const { active, replacePending } = useFiles();
   const [busy, setBusy] = useState(false);
-  usePanelStatus({ busy, busyMessage: "Đang xoay/lật ảnh…" });
+  usePanelStatus({ busy, busyMessage: t("panels.common.rotating") });
 
   async function run(kind: RotateKind) {
     if (!active || busy) return;
     setBusy(true);
     try {
       const { file, transform } = await rotateDocument(active, kind);
-      replacePending(active.key, file, false, "Xoay/Lật", transform);
+      replacePending(active.key, file, false, t("panels.common.rotateFlip"), transform);
     } finally {
       setBusy(false);
     }

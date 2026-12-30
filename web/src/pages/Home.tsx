@@ -11,8 +11,6 @@ import {
 } from "../tools";
 import { useTools } from "../i18n/useTools";
 import { useI18n } from "../i18n/I18nProvider";
-import { EN_FAQ } from "../../../shared/i18n/data-en";
-import { VI_FAQ } from "../../../shared/i18n/data-vi";
 import { ToolIcon } from "../icons";
 import { BrandLockup } from "../components/BrandLogo";
 import PageFooter from "../components/PageFooter";
@@ -31,9 +29,8 @@ export default function Home() {
   const { openTool } = useEditor();
   const { addFiles } = useFiles();
   const inputRef = useRef<HTMLInputElement>(null);
-  const { t, locale, formatDate, path: localize } = useI18n();
+  const { t, faq, formatDate, path: localize } = useI18n();
   const allTools = useTools();
-  const faq = locale === "en" ? EN_FAQ : VI_FAQ;
 
   usePanelStatus({
     busy: jobs === null,

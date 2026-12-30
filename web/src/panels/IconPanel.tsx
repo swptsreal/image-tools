@@ -16,6 +16,7 @@ import {
 import { formatBytes } from "../api";
 import { usePanelStatus } from "../status-context";
 import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
+import { useI18n } from "../i18n/I18nProvider";
 
 const ICO_SIZES = [16, 32, 48, 64, 128, 256];
 
@@ -26,6 +27,7 @@ interface Result {
 }
 
 export default function IconPanel() {
+  const { t } = useI18n();
   const image = useActiveImage();
   const [sizes, setSizes] = useState<number[]>([16, 32, 48, 256]);
   const [busy, setBusy] = useState(false);
@@ -35,9 +37,9 @@ export default function IconPanel() {
   const picker = useFilePicker(image.addFiles);
   usePanelStatus({
     busy,
-    busyMessage: "Đang tạo file icon…",
+    busyMessage: t("panels.icon.busyMessage"),
     error,
-    message: result ? `Đã tạo ${result.name}.` : null,
+    message: result ? t("panels.icon.doneStatus", { name: result.name }) : null,
   });
 
   useEffect(() => {
@@ -89,7 +91,7 @@ export default function IconPanel() {
       const ico = buildIco(entries);
       keepResult(new Blob([ico.buffer as ArrayBuffer], { type: "image/x-icon" }), "favicon.ico");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không tạo được ICO.");
+      setError(err instanceof Error ? err.message : t("panels.icon.icoError"));
     } finally {
       setBusy(false);
     }
@@ -107,7 +109,7 @@ export default function IconPanel() {
       const bmp = buildBmp(canvas);
       keepResult(new Blob([bmp.buffer as ArrayBuffer], { type: "image/bmp" }), "image.bmp");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không tạo được BMP.");
+      setError(err instanceof Error ? err.message : t("panels.icon.bmpError"));
     } finally {
       setBusy(false);
     }
@@ -132,11 +134,13 @@ src={image.active?.url ?? null}
           onSelect={image.setActiveId}
           onRemove={image.removePending}
           onAdd={picker.open}
-          left={`${image.pending.length} ảnh`}
+          left={t("panels.common.imagesCount", { count: image.pending.length })}
           footer={
             result ? (
               <div className="film-meta">
-                <span className="delta good">Đã tạo {result.name}</span>
+                <span className="delta good">
+                  {t("panels.icon.doneBadge", { name: result.name })}
+                </span>
                 <span>{formatBytes(result.blob.size)}</span>
                 <a
                   className="btn btn-sm btn-primary"
@@ -145,7 +149,7 @@ src={image.active?.url ?? null}
                   style={{ marginLeft: "auto" }}
                 >
                   <Download size={13} aria-hidden="true" />
-                  Tải xuống
+                  {t("panels.common.download")}
                 </a>
               </div>
             ) : null
@@ -157,11 +161,9 @@ src={image.active?.url ?? null}
           <ToolGroupTabs />
 
           <div className="inspector-body">
-            <p className="inspector-desc">
-              Tạo favicon nhiều kích thước hoặc ảnh BMP 24-bit. Chạy trên trình duyệt, không tự tải.
-            </p>
+            <p className="inspector-desc">{t("panels.icon.desc")}</p>
             <div className="field">
-              <label>Kích thước ICO</label>
+              <label>{t("panels.icon.icoSizesLabel")}</label>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                 {ICO_SIZES.map((size) => (
                   <label key={size} className="checkbox" style={{ gap: 6 }}>
@@ -176,10 +178,7 @@ src={image.active?.url ?? null}
               </div>
             </div>
 
-            <div className="notice">
-              Ảnh nên vuông và có nền trong suốt nếu làm favicon. Kết quả hiện bên dưới filmstrip
-              để bạn tải khi sẵn sàng.
-            </div>
+            <div className="notice">{t("panels.icon.tipNotice")}</div>
           </div>
 
           <div className="inspector-actions">
@@ -189,7 +188,7 @@ src={image.active?.url ?? null}
               onClick={exportIco}
               disabled={busy || !image.active || sizes.length === 0}
             >
-              {busy ? "Đang tạo…" : "Tạo favicon.ico"}
+              {busy ? t("panels.icon.creatingBtn") : t("panels.icon.createIcoBtn")}
             </button>
             <button
               type="button"
@@ -197,7 +196,7 @@ src={image.active?.url ?? null}
               onClick={exportBmp}
               disabled={busy || !image.active}
             >
-              Tạo .bmp
+              {t("panels.icon.createBmpBtn")}
             </button>
             {picker.input}
           </div>

@@ -7,6 +7,8 @@ import { ctx2d, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
 import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
 import { reportError } from "../api";
 import { usePanelStatus } from "../status-context";
+import { useI18n } from "../i18n/I18nProvider";
+import { wt } from "../i18n/locale";
 
 const MODEL_URL = "https://huggingface.co/andraniksargsyan/migan/resolve/main/migan_pipeline_v2.onnx";
 const ORT_VERSION = "1.31.1";
@@ -51,12 +53,12 @@ async function loadOrt(): Promise<OrtLike> {
     const script = document.createElement("script");
     script.src = `${ORT_CDN}ort.min.js`;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Không tải được onnxruntime từ CDN."));
+    script.onerror = () => reject(new Error(wt("panels.inpaint.errOrtCdn")));
     document.head.appendChild(script);
   });
 
   const ort = (globalThis as { ort?: OrtLike }).ort;
-  if (!ort) throw new Error("onnxruntime không khởi tạo được.");
+  if (!ort) throw new Error(wt("panels.inpaint.errOrtInit"));
 
   ort.env.wasm.wasmPaths = ORT_CDN;
   ort.env.wasm.numThreads = 1;
@@ -64,6 +66,7 @@ async function loadOrt(): Promise<OrtLike> {
 }
 
 export default function InpaintPanel() {
+  const { t } = useI18n();
   const image = useActiveImage({ layerTarget: true });
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [paintMode, setPaintMode] = useState(true);
@@ -78,10 +81,8 @@ export default function InpaintPanel() {
     busy,
     progress: status,
     error,
-    message: done ? "Đã xoá vật thể và áp dụng vào ảnh đang chọn." : null,
-    warning: !error
-      ? "Model chạy WASM, tải từ Hugging Face (~27MB). Chỉ vùng tô mới thay đổi."
-      : null,
+    message: done ? t("panels.inpaint.doneStatus") : null,
+    warning: !error ? t("panels.inpaint.modelWarning") : null,
   });
 
   const maskRef = useRef<HTMLCanvasElement>(null);
@@ -178,9 +179,9 @@ export default function InpaintPanel() {
 
     try {
       const bounds = maskBounds(maskCanvas);
-      if (!bounds) throw new Error("Chưa tô vùng nào.");
+      if (!bounds) throw new Error(t("panels.inpaint.errNoMask"));
 
-      setStatus("Đang tải model (~27MB, chỉ lần đầu)…");
+      setStatus(t("panels.inpaint.loadingModel"));
       const ort = await loadOrt();
       const session = await ort.InferenceSession.create(MODEL_URL, {
         executionProviders: ["wasm"],
@@ -211,7 +212,12 @@ export default function InpaintPanel() {
       boxW = Math.min(fullWidth - boxX, boxW + padX * 2);
       boxH = Math.min(fullHeight - boxY, boxH + padY * 2);
 
-      setStatus(`Đang xử lý vùng ${Math.round(boxW)}×${Math.round(boxH)}…`);
+      setStatus(
+        t("panels.inpaint.processingRegion", {
+          w: Math.round(boxW),
+          h: Math.round(boxH),
+        }),
+      );
 
       // Model có input động nên không cần ép về 512 như bản trước.
       const shrink = Math.min(1, 1024 / Math.max(boxW, boxH));
@@ -253,8 +259,15 @@ export default function InpaintPanel() {
       }
       setDiagnostics((prev) => [
         ...prev,
-        `vùng: ${Math.round(boxW)}×${Math.round(boxH)} → model ${mw}×${mh}`,
-        `mask: ${((painted / (mw * mh)) * 100).toFixed(1)}%`,
+        t("panels.inpaint.diagRegion", {
+          w: Math.round(boxW),
+          h: Math.round(boxH),
+          mw,
+          mh,
+        }),
+        t("panels.inpaint.diagMask", {
+          percent: ((painted / (mw * mh)) * 100).toFixed(1),
+        }),
       ]);
 
       // Tensor uint8. Mask đảo: 0 = vùng cần xoá, 255 = giữ lại
@@ -287,7 +300,10 @@ export default function InpaintPanel() {
       const isUint8 = tensor.type === "uint8" || tensor.data instanceof Uint8Array;
       const outData = tensor.data;
 
-      setDiagnostics((prev) => [...prev, `output: [${(tensor.dims ?? []).join(", ")}]`]);
+      setDiagnostics((prev) => [
+        ...prev,
+        t("panels.inpaint.diagOutput", { dims: (tensor.dims ?? []).join(", ") }),
+      ]);
 
       const modelOut = makeCanvas(mw, mh);
       const modelCtx = ctx2d(modelOut);
@@ -327,7 +343,7 @@ export default function InpaintPanel() {
         type: "image/png",
         lastModified: Date.now(),
       });
-      image.commitTarget(file, undefined, "Xoá vật thể");
+      image.commitTarget(file, undefined, t("panels.inpaint.historyLabel"));
       clearMask();
       setPaintMode(false);
       setDone(true);
@@ -335,7 +351,9 @@ export default function InpaintPanel() {
     } catch (err) {
       reportError("inpaint", err);
       setError(
-        err instanceof Error ? `Model chưa chạy được: ${err.message}` : "Model chưa chạy được.",
+        err instanceof Error
+          ? t("panels.inpaint.modelFailedWithMsg", { message: err.message })
+          : t("panels.inpaint.modelFailed"),
       );
       setStatus(null);
     } finally {
@@ -389,11 +407,11 @@ src={image.targetImage?.url ?? image.active?.url ?? null}
           onSelect={image.setActiveId}
           onRemove={image.removePending}
           onAdd={picker.open}
-          left={`${image.pending.length} ảnh`}
+          left={t("panels.common.imagesCount", { count: image.pending.length })}
           footer={
             done ? (
               <div className="film-meta">
-                <span className="delta good">Đã xoá vật thể</span>
+                <span className="delta good">{t("panels.inpaint.doneBadge")}</span>
               </div>
             ) : null
           }
@@ -402,15 +420,19 @@ src={image.targetImage?.url ?? image.active?.url ?? null}
       inspector={
         <>
           <InspectorTabs
-            tabs={[{ id: "inpaint", label: "Xoá vật thể", badge: "Thử nghiệm" }]}
+            tabs={[
+              {
+                id: "inpaint",
+                label: t("panels.inpaint.tabLabel"),
+                badge: t("panels.inpaint.betaBadge"),
+              },
+            ]}
             activeId="inpaint"
-            ariaLabel="Xoá vật thể"
+            ariaLabel={t("panels.inpaint.tabLabel")}
           />
 
           <div className="inspector-body">
-            <p className="inspector-desc">
-              Tô lên vùng cần xoá, AI lấp đầy bằng nội dung xung quanh. Ảnh không rời máy.
-            </p>
+            <p className="inspector-desc">{t("panels.inpaint.desc")}</p>
             <label className="checkbox">
               <input
                 type="checkbox"
@@ -419,15 +441,15 @@ src={image.targetImage?.url ?? image.active?.url ?? null}
                 disabled={busy}
               />
               <span>
-                Chế độ tô
+                {t("panels.inpaint.paintMode")}
                 <span className="hint" style={{ display: "block" }}>
-                  Tắt để kéo/pan ảnh, bật để vẽ vùng xoá.
+                  {t("panels.inpaint.paintModeHint")}
                 </span>
               </span>
             </label>
 
             <div className="field">
-              <label htmlFor="ip-brush">Cỡ cọ — {brush}px</label>
+              <label htmlFor="ip-brush">{t("panels.inpaint.brushLabel", { px: brush })}</label>
               <input
                 id="ip-brush"
                 type="range"
@@ -447,13 +469,13 @@ src={image.targetImage?.url ?? image.active?.url ?? null}
                 onClick={clearMask}
                 disabled={busy || !hasMask}
               >
-                Xoá vùng tô
+                {t("panels.inpaint.clearMaskBtn")}
               </button>
             </div>
 
             {diagnostics.length > 0 && (
               <div className="notice">
-                <strong>Model:</strong>
+                <strong>{t("panels.inpaint.modelDiagnosticsTitle")}</strong>
                 {diagnostics.map((line) => (
                   <div key={line} className="mono" style={{ fontSize: 11.5 }}>
                     {line}
@@ -470,7 +492,7 @@ src={image.targetImage?.url ?? image.active?.url ?? null}
               onClick={run}
               disabled={busy || !image.active || !hasMask}
             >
-              {busy ? "Đang xoá…" : "Xoá vật thể"}
+              {busy ? t("panels.inpaint.runningBtn") : t("panels.inpaint.runBtn")}
             </button>
             {picker.input}
           </div>

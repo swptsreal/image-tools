@@ -38,6 +38,7 @@ import {
   useActiveImage,
   useFilePicker,
 } from "./common";
+import { useI18n } from "../i18n/I18nProvider";
 
 const STEP_KINDS: RecipeStep["kind"][] = [
   "resize",
@@ -54,6 +55,7 @@ const STEP_KINDS: RecipeStep["kind"][] = [
 ];
 
 export default function BatchPanel() {
+  const { t } = useI18n();
   const image = useActiveImage();
   const { state, applyUsage } = useAppState();
   const { setPreviewFile } = usePreview();
@@ -79,13 +81,16 @@ export default function BatchPanel() {
 
   usePanelStatus({
     busy,
-    busyMessage: progress ?? "Đang chạy Batch Recipe…",
+    busyMessage: progress ?? t("panels.batch.busyDefault"),
     error,
     message:
       batchResults.length > 0
-        ? `Đã xử lý ${batchResults.length} ảnh.`
+        ? t("panels.batch.doneMany", { count: batchResults.length })
         : sampleResult
-          ? `Đã chạy thử: ${formatBytes(sampleResult.inBytes)} → ${formatBytes(sampleResult.outBytes)}`
+          ? t("panels.batch.sampleDone", {
+              inSize: formatBytes(sampleResult.inBytes),
+              outSize: formatBytes(sampleResult.outBytes),
+            })
           : null,
   });
 
@@ -109,13 +114,13 @@ export default function BatchPanel() {
   const currentRecipe = useMemo<BatchRecipe>(
     () => ({
       id: selectedId,
-      name: draftName.trim() || "Recipe mới",
-      description: `${steps.length} bước`,
+      name: draftName.trim() || t("panels.batch.newRecipeName"),
+      description: t("panels.batch.stepsCountDesc", { count: steps.length }),
       builtin: recipes.find((r) => r.id === selectedId)?.builtin,
       updatedAt: Date.now(),
       steps,
     }),
-    [selectedId, draftName, steps, recipes],
+    [selectedId, draftName, steps, recipes, t],
   );
 
   const serverCount = serverStepsCount(currentRecipe);
@@ -148,8 +153,8 @@ export default function BatchPanel() {
         : `custom:${crypto.randomUUID()}`;
     const toSave: BatchRecipe = {
       id,
-      name: draftName.trim() || "Recipe của tôi",
-      description: `${steps.length} bước`,
+      name: draftName.trim() || t("panels.batch.myRecipeName"),
+      description: t("panels.batch.stepsCountDesc", { count: steps.length }),
       builtin: false,
       updatedAt: Date.now(),
       steps,
@@ -187,13 +192,13 @@ export default function BatchPanel() {
       try {
         const parsed = JSON.parse(String(reader.result ?? "{}")) as Partial<BatchRecipe>;
         if (!Array.isArray(parsed.steps) || parsed.steps.length === 0) {
-          throw new Error("File JSON không có danh sách bước hợp lệ.");
+          throw new Error(t("panels.batch.invalidJson"));
         }
         const id = `custom:${crypto.randomUUID()}`;
         const imported: BatchRecipe = {
           id,
-          name: String(parsed.name ?? "Recipe nhập").slice(0, 60),
-          description: `${parsed.steps.length} bước`,
+          name: String(parsed.name ?? t("panels.batch.importedRecipeName")).slice(0, 60),
+          description: t("panels.batch.stepsCountDesc", { count: parsed.steps.length }),
           builtin: false,
           updatedAt: Date.now(),
           steps: parsed.steps as RecipeStep[],
@@ -207,7 +212,7 @@ export default function BatchPanel() {
           setError(null);
         });
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Không đọc được file recipe JSON.");
+        setError(err instanceof Error ? err.message : t("panels.batch.readJsonError"));
       }
     };
     reader.readAsText(file);
@@ -217,7 +222,7 @@ export default function BatchPanel() {
     if (!image.active || steps.length === 0 || busy) return;
     setBusy(true);
     setError(null);
-    setProgress("Đang chạy thử ảnh đang chọn…");
+    setProgress(t("panels.batch.runningSample"));
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     try {
@@ -236,7 +241,7 @@ export default function BatchPanel() {
       });
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") {
-        setError(err instanceof Error ? err.message : "Chạy thử thất bại.");
+        setError(err instanceof Error ? err.message : t("panels.batch.sampleFailed"));
       }
     } finally {
       setBusy(false);
@@ -261,7 +266,13 @@ export default function BatchPanel() {
       for (let i = 0; i < image.pending.length; i++) {
         if (ctrl.signal.aborted) break;
         const item = image.pending[i]!;
-        setProgress(`Đang xử lý ${i + 1}/${image.pending.length}: ${item.file.name}`);
+        setProgress(
+          t("panels.batch.runningItem", {
+            current: i + 1,
+            total: image.pending.length,
+            name: item.file.name,
+          }),
+        );
         const res = await runRecipeOnFile(item.file, currentRecipe, {
           applyUsage,
           signal: ctrl.signal,
@@ -282,7 +293,7 @@ export default function BatchPanel() {
       }
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") {
-        setError(err instanceof Error ? err.message : "Lỗi khi chạy hàng loạt.");
+        setError(err instanceof Error ? err.message : t("panels.batch.batchFailed"));
       }
     } finally {
       setBusy(false);
@@ -292,7 +303,12 @@ export default function BatchPanel() {
 
   function applyBatchToFilmstrip() {
     for (const row of batchResults) {
-      image.replacePending(row.key, row.file, false, `Batch: ${currentRecipe.name}`);
+      image.replacePending(
+        row.key,
+        row.file,
+        false,
+        t("panels.batch.historyLabel", { name: currentRecipe.name }),
+      );
     }
     setSampleUrl(null);
     setSampleResult(null);
@@ -333,12 +349,12 @@ export default function BatchPanel() {
           }}
           onRemove={image.removePending}
           onAdd={picker.open}
-          left={`${image.pending.length} ảnh trong hàng chờ`}
+          left={t("panels.batch.queueCount", { count: image.pending.length })}
           footer={
             batchResults.length > 0 ? (
               <div className="film-meta">
                 <span className="delta good">
-                  {batchResults.length} ảnh · {formatBytes(totalIn)} → {formatBytes(totalOut)}
+                  {t("panels.common.imagesCount", { count: batchResults.length })} · {formatBytes(totalIn)} → {formatBytes(totalOut)}
                 </span>
               </div>
             ) : null
@@ -348,17 +364,15 @@ export default function BatchPanel() {
       inspector={
         <>
           <InspectorTabs
-            tabs={[{ id: "batch", label: "Batch Recipe" }]}
+            tabs={[{ id: "batch", label: t("panels.batch.tabLabel") }]}
             activeId="batch"
-            ariaLabel="Batch Recipe"
+            ariaLabel={t("panels.batch.tabLabel")}
           />
 
           <div className="inspector-body">
-            <p className="inspector-desc">
-              Chạy chuỗi thao tác hàng loạt (Client 0đ + tuỳ chọn AI Cloudflare).
-            </p>
+            <p className="inspector-desc">{t("panels.batch.desc")}</p>
             <div className="field">
-              <label htmlFor="recipe-select">Chọn Recipe</label>
+              <label htmlFor="recipe-select">{t("panels.batch.selectRecipe")}</label>
               <select
                 id="recipe-select"
                 className="select"
@@ -375,7 +389,7 @@ export default function BatchPanel() {
             </div>
 
             <div className="field">
-              <label htmlFor="recipe-name">Tên Recipe</label>
+              <label htmlFor="recipe-name">{t("panels.batch.recipeName")}</label>
               <div style={{ display: "flex", gap: 6 }}>
                 <input
                   id="recipe-name"
@@ -387,8 +401,8 @@ export default function BatchPanel() {
                   type="button"
                   className="btn btn-sm"
                   onClick={() => void saveCurrentAsCustom()}
-                  title="Lưu thành Recipe cá nhân (giữ qua F5)"
-                  aria-label="Lưu Recipe"
+                  title={t("panels.batch.saveRecipeTitle")}
+                  aria-label={t("panels.batch.saveRecipeAria")}
                 >
                   <Save size={13} aria-hidden="true" />
                 </button>
@@ -397,8 +411,8 @@ export default function BatchPanel() {
                     type="button"
                     className="btn btn-sm btn-ghost"
                     onClick={() => void removeCurrentCustom()}
-                    title="Xoá Recipe cá nhân"
-                    aria-label="Xoá Recipe"
+                    title={t("panels.batch.deleteRecipeTitle")}
+                    aria-label={t("panels.batch.deleteRecipeAria")}
                   >
                     <Trash2 size={13} aria-hidden="true" />
                   </button>
@@ -409,22 +423,26 @@ export default function BatchPanel() {
             <div className="notice" data-server-cost={totalQuotaNeeded}>
               {serverCount === 0 ? (
                 <span>
-                  <b>0đ · Client-only</b> — không tốn lượt Cloudflare.
+                  <b>{t("panels.batch.freeClientOnly")}</b>
+                  {t("panels.batch.freeClientOnlyDesc")}
                 </span>
               ) : (
                 <span>
-                  Có <b>{serverCount} bước AI</b> · Tốn{" "}
-                  <b>
-                    {totalQuotaNeeded} lượt
-                  </b>{" "}
-                  cho {image.pending.length} ảnh
-                  {remaining !== null ? ` (còn ${remaining} lượt)` : ""}.
+                  {t("panels.batch.aiStepsCostBefore")}
+                  <b>{t("panels.batch.aiStepsCount", { count: serverCount })}</b>
+                  {t("panels.batch.aiStepsMid")}
+                  <b>{t("panels.batch.creditsNeeded", { count: totalQuotaNeeded })}</b>
+                  {t("panels.batch.aiStepsForImages", { count: image.pending.length })}
+                  {remaining !== null
+                    ? t("panels.batch.creditsRemaining", { remaining })
+                    : ""}
+                  .
                 </span>
               )}
             </div>
 
             <div className="field">
-              <label>Các bước ({steps.length})</label>
+              <label>{t("panels.batch.stepsLabel", { count: steps.length })}</label>
               <div className="recipe-steps">
                 {steps.map((step, index) => (
                   <div key={step.id} className="recipe-step-card">
@@ -435,7 +453,7 @@ export default function BatchPanel() {
                       <button
                         type="button"
                         className="zoom-btn"
-                        aria-label={`Xoá bước ${index + 1}`}
+                        aria-label={t("panels.batch.removeStepAria", { n: index + 1 })}
                         onClick={() =>
                           setSteps((prev) => prev.filter((_, i) => i !== index))
                         }
@@ -451,7 +469,7 @@ export default function BatchPanel() {
                           min={64}
                           max={8000}
                           value={step.maxWidth}
-                          aria-label="Rộng tối đa"
+                          aria-label={t("panels.batch.maxWidthAria")}
                           onChange={(next) =>
                             updateStep(index, { maxWidth: next })
                           }
@@ -461,7 +479,7 @@ export default function BatchPanel() {
                           min={64}
                           max={8000}
                           value={step.maxHeight}
-                          aria-label="Cao tối đa"
+                          aria-label={t("panels.batch.maxHeightAria")}
                           onChange={(next) =>
                             updateStep(index, { maxHeight: next })
                           }
@@ -497,12 +515,12 @@ export default function BatchPanel() {
                           })
                         }
                       >
-                        <option value="auto">Tự cân bằng</option>
-                        <option value="clear">Trong trẻo</option>
-                        <option value="warm">Ấm</option>
-                        <option value="cool">Lạnh</option>
-                        <option value="mono">Đen trắng</option>
-                        <option value="doc">Scan tài liệu</option>
+                        <option value="auto">{t("panels.batch.adjustPresets.auto")}</option>
+                        <option value="clear">{t("panels.batch.adjustPresets.clear")}</option>
+                        <option value="warm">{t("panels.batch.adjustPresets.warm")}</option>
+                        <option value="cool">{t("panels.batch.adjustPresets.cool")}</option>
+                        <option value="mono">{t("panels.batch.adjustPresets.mono")}</option>
+                        <option value="doc">{t("panels.batch.adjustPresets.doc")}</option>
                       </select>
                     )}
 
@@ -520,7 +538,7 @@ export default function BatchPanel() {
                           <option value="1:1">1:1</option>
                           <option value="4:5">4:5</option>
                           <option value="9:16">9:16</option>
-                          <option value="original">Giữ tỉ lệ</option>
+                          <option value="original">{t("panels.common.keepRatio")}</option>
                         </select>
                         <NumberInput
                           className="input"
@@ -545,7 +563,7 @@ export default function BatchPanel() {
                       <input
                         className="input"
                         value={step.text}
-                        placeholder="Nội dung watermark…"
+                        placeholder={t("panels.batch.watermarkPlaceholder")}
                         onChange={(e) => updateStep(index, { text: e.target.value })}
                       />
                     )}
@@ -554,7 +572,7 @@ export default function BatchPanel() {
                       <input
                         className="input"
                         value={step.text}
-                        placeholder="URL / nội dung QR…"
+                        placeholder={t("panels.batch.qrPlaceholder")}
                         onChange={(e) => updateStep(index, { text: e.target.value })}
                       />
                     )}
@@ -627,7 +645,7 @@ export default function BatchPanel() {
                     )}
 
                     {isServerStep(step) && (
-                      <div className="hint">Gọi Cloudflare Images (tốn 1 lượt/ảnh).</div>
+                      <div className="hint">{t("panels.batch.serverStepHint")}</div>
                     )}
                   </div>
                 ))}
@@ -637,7 +655,7 @@ export default function BatchPanel() {
                 <select
                   className="select"
                   value={addKind}
-                  aria-label="Chọn loại bước cần thêm"
+                  aria-label={t("panels.batch.addStepAria")}
                   onChange={(e) => setAddKind(e.target.value as RecipeStep["kind"])}
                 >
                   {STEP_KINDS.map((k) => (
@@ -652,7 +670,7 @@ export default function BatchPanel() {
                   onClick={() => setSteps((prev) => [...prev, defaultStep(addKind)])}
                 >
                   <Plus size={13} aria-hidden="true" />
-                  Thêm
+                  {t("panels.batch.addStepBtn")}
                 </button>
               </div>
             </div>
@@ -664,7 +682,7 @@ export default function BatchPanel() {
                 onClick={exportJson}
                 style={{ flex: 1 }}
               >
-                <Download size={13} aria-hidden="true" /> Xuất JSON
+                <Download size={13} aria-hidden="true" /> {t("panels.batch.exportJson")}
               </button>
               <button
                 type="button"
@@ -672,7 +690,7 @@ export default function BatchPanel() {
                 onClick={() => importRef.current?.click()}
                 style={{ flex: 1 }}
               >
-                <Upload size={13} aria-hidden="true" /> Nhập JSON
+                <Upload size={13} aria-hidden="true" /> {t("panels.batch.importJson")}
               </button>
               <input
                 ref={importRef}
@@ -690,8 +708,10 @@ export default function BatchPanel() {
             {confirmQuota && (
               <div className="notice batch-confirm" role="alert" style={{ flexDirection: "column", gap: 8 }}>
                 <span>
-                  Recipe này sẽ dùng <b>{totalQuotaNeeded} lượt Cloudflare</b> cho{" "}
-                  {image.pending.length} ảnh. Xác nhận chạy?
+                  {t("panels.batch.confirmQuotaText", {
+                    credits: totalQuotaNeeded,
+                    images: image.pending.length,
+                  })}
                 </span>
                 <div style={{ display: "flex", gap: 6 }}>
                   <button
@@ -699,14 +719,14 @@ export default function BatchPanel() {
                     className="btn btn-sm btn-primary"
                     onClick={() => void runAll(true)}
                   >
-                    Xác nhận chạy ({totalQuotaNeeded} lượt)
+                    {t("panels.batch.confirmRunBtn", { credits: totalQuotaNeeded })}
                   </button>
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
                     onClick={() => setConfirmQuota(false)}
                   >
-                    Huỷ
+                    {t("panels.common.cancel")}
                   </button>
                 </div>
               </div>
@@ -715,7 +735,11 @@ export default function BatchPanel() {
             {batchResults.length > 0 && (
               <div className="notice" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <strong>
-                  Xong {batchResults.length} ảnh ({formatBytes(totalIn)} → {formatBytes(totalOut)})
+                  {t("panels.batch.doneSummary", {
+                    count: batchResults.length,
+                    inSize: formatBytes(totalIn),
+                    outSize: formatBytes(totalOut),
+                  })}
                 </strong>
                 <div style={{ display: "flex", gap: 6 }}>
                   <button
@@ -723,14 +747,14 @@ export default function BatchPanel() {
                     className="btn btn-sm btn-primary"
                     onClick={() => void saveAll(batchResults.map((r) => r.file))}
                   >
-                    <Download size={13} aria-hidden="true" /> Tải ZIP
+                    <Download size={13} aria-hidden="true" /> {t("panels.batch.downloadZip")}
                   </button>
                   <button
                     type="button"
                     className="btn btn-sm"
                     onClick={applyBatchToFilmstrip}
                   >
-                    <FolderCheck size={13} aria-hidden="true" /> Ghi vào khay
+                    <FolderCheck size={13} aria-hidden="true" /> {t("panels.batch.applyToTray")}
                   </button>
                 </div>
               </div>
@@ -744,7 +768,7 @@ export default function BatchPanel() {
                 className="btn btn-block"
                 onClick={() => abortRef.current?.abort()}
               >
-                <Square size={13} aria-hidden="true" /> Huỷ tiến trình
+                <Square size={13} aria-hidden="true" /> {t("panels.batch.cancelRun")}
               </button>
             ) : (
               <>
@@ -754,7 +778,7 @@ export default function BatchPanel() {
                   onClick={() => void runSample()}
                   disabled={!image.active || steps.length === 0}
                 >
-                  Chạy thử 1 ảnh
+                  {t("panels.batch.testOneBtn")}
                 </button>
                 <button
                   type="button"
@@ -763,7 +787,7 @@ export default function BatchPanel() {
                   disabled={image.pending.length === 0 || steps.length === 0}
                 >
                   <Play size={13} aria-hidden="true" />
-                  Chạy tất cả ({image.pending.length} ảnh)
+                  {t("panels.batch.runAllBtn", { count: image.pending.length })}
                 </button>
               </>
             )}

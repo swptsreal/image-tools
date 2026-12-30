@@ -8,6 +8,7 @@ import { encodeToTarget } from "./encode";
 import { renderStraighten } from "./perspective";
 import { DEFAULT_QR_CONFIG, renderQrToCanvas } from "./qr";
 import { type BatchRecipe, type RecipeStep } from "./recipes";
+import { wt } from "../i18n/locale";
 
 export interface BatchItemResult {
   key: string;
@@ -256,7 +257,7 @@ export async function runRecipeOnFile(
       opts.applyUsage?.(res.usage);
       serverCalls++;
       const downloaded = await fetch(res.job.fileUrl, { signal: opts.signal });
-      if (!downloaded.ok) throw new Error(`Không tải được kết quả ${step.kind}.`);
+      if (!downloaded.ok) throw new Error(wt("builtin.batchRunner.downloadFailed", { kind: step.kind }));
       const blob = await downloaded.blob();
       currentFile = new File([blob], res.job.fileName || currentFile.name, {
         type: blob.type || "image/png",

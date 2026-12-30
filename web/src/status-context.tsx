@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { wt } from "./i18n/locale";
 
 export type StatusKind = "idle" | "info" | "success" | "warn" | "error" | "progress";
 
@@ -17,7 +18,7 @@ interface StatusContextValue {
   clear: () => void;
 }
 
-const IDLE: StatusState = { kind: "idle", message: "Sẵn sàng" };
+const IDLE: StatusState = { kind: "idle", message: "" };
 const Ctx = createContext<StatusContextValue | null>(null);
 
 export function StatusProvider({ children }: { children: ReactNode }) {
@@ -74,7 +75,7 @@ export function StatusProvider({ children }: { children: ReactNode }) {
 
 export function useStatus(): StatusContextValue {
   const ctx = useContext(Ctx);
-  if (!ctx) throw new Error("StatusProvider chưa được bọc ngoài ứng dụng");
+  if (!ctx) throw new Error("StatusProvider must wrap the application");
   return ctx;
 }
 
@@ -108,7 +109,7 @@ export function usePanelStatus(input: PanelStatusInput): void {
   useEffect(() => {
     if (error) return;
     if (progress) setProgress(progress);
-    else if (busy) setProgress(busyMessage ?? "Đang xử lý…");
+    else if (busy) setProgress(busyMessage ?? wt("common.processing"));
     else clearProgress();
   }, [busy, busyMessage, progress, error, setProgress, clearProgress]);
 

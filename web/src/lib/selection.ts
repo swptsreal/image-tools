@@ -49,6 +49,75 @@ export function hasSelectionPixels(mask: SelectionMask | null | undefined): bool
   return Boolean(mask && mask.w > 0 && mask.h > 0);
 }
 
+/** Kiểm tra điểm (x, y) theo toạ độ document có nằm trong vùng chọn hay không. */
+export function pointInSelection(
+  mask: SelectionMask | null | undefined,
+  x: number,
+  y: number,
+): boolean {
+  if (!mask || mask.w <= 0 || mask.h <= 0) return false;
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  if (ix < mask.x || ix >= mask.x + mask.w || iy < mask.y || iy >= mask.y + mask.h) {
+    return false;
+  }
+  if (ix < 0 || iy < 0 || ix >= mask.width || iy >= mask.height) return false;
+  return (mask.data[iy * mask.width + ix] ?? 0) > 0;
+}
+
+/** Kẹp độ dịch chuyển (dx, dy) để vùng chọn không bị cắt mất khi kéo sát mép canvas. */
+export function clampSelectionDelta(
+  mask: SelectionMask,
+  dx: number,
+  dy: number,
+): { dx: number; dy: number } {
+  if (mask.w <= 0 || mask.h <= 0) return { dx: 0, dy: 0 };
+  const minDx = -mask.x;
+  const maxDx = mask.width - (mask.x + mask.w);
+  const minDy = -mask.y;
+  const maxDy = mask.height - (mask.y + mask.h);
+  return {
+    dx: Math.max(minDx, Math.min(maxDx, Math.round(dx))),
+    dy: Math.max(minDy, Math.min(maxDy, Math.round(dy))),
+  };
+}
+
+/** Dịch chuyển mask vùng chọn theo vector (dx, dy) pixel. */
+export function translateSelection(
+  mask: SelectionMask,
+  dx: number,
+  dy: number,
+): SelectionMask {
+  const { dx: ox, dy: oy } = clampSelectionDelta(mask, dx, dy);
+  if ((ox === 0 && oy === 0) || mask.w <= 0 || mask.h <= 0) return mask;
+  const { width, height, data } = mask;
+  const next = new Uint8Array(width * height);
+  const xEnd = mask.x + mask.w;
+  const yEnd = mask.y + mask.h;
+  for (let y = mask.y; y < yEnd; y++) {
+    const ny = y + oy;
+    if (ny < 0 || ny >= height) continue;
+    const srcRow = y * width;
+    const dstRow = ny * width;
+    for (let x = mask.x; x < xEnd; x++) {
+      const v = data[srcRow + x] ?? 0;
+      if (!v) continue;
+      const nx = x + ox;
+      if (nx < 0 || nx >= width) continue;
+      next[dstRow + nx] = v;
+    }
+  }
+  return {
+    width,
+    height,
+    data: next,
+    x: mask.x + ox,
+    y: mask.y + oy,
+    w: mask.w,
+    h: mask.h,
+  };
+}
+
 function drawMask(
   width: number,
   height: number,

@@ -3,6 +3,7 @@
 import { loadImage } from "./image-cache";
 import { ctx2d, makeCanvas } from "./canvas";
 import { parseSvgDimensions, sanitizeSvgText } from "./svg-sanitize";
+import { wt } from "../i18n/locale";
 
 const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
 const MAX_RENDER_SIDE = 4096;
@@ -25,7 +26,7 @@ export async function svgToImageLayer(input: {
   pageHeight: number;
 }): Promise<SvgImportResult> {
   if (input.svg.length > MAX_SOURCE_BYTES) {
-    throw new Error("File SVG vượt quá 2MB.");
+    throw new Error(wt("builtin.svgImport.tooLarge"));
   }
   const { svg: sanitized, warnings } = sanitizeSvgText(input.svg);
   const dims = parseSvgDimensions(sanitized);
@@ -43,14 +44,14 @@ export async function svgToImageLayer(input: {
     try {
       image = await loadImage(url);
     } catch {
-      throw new Error("Không đọc được nội dung SVG.");
+      throw new Error(wt("builtin.svgImport.unreadable"));
     }
     const canvas = makeCanvas(renderW, renderH);
     const ctx = ctx2d(canvas);
     ctx.drawImage(image, 0, 0, renderW, renderH);
     const dataUrl = canvas.toDataURL("image/png");
     if (!dataUrl.startsWith("data:image/png")) {
-      throw new Error("Không raster hóa được SVG.");
+      throw new Error(wt("builtin.svgImport.rasterizeFailed"));
     }
     const pageW = input.pageWidth > 0 ? input.pageWidth : 1080;
     const pageH = input.pageHeight > 0 ? input.pageHeight : 1080;
@@ -99,7 +100,7 @@ export async function importSvgFile(
   pageWidth: number,
   pageHeight: number,
 ): Promise<SvgImportResult> {
-  if (file.size > MAX_SOURCE_BYTES) throw new Error("File SVG vượt quá 2MB.");
+  if (file.size > MAX_SOURCE_BYTES) throw new Error(wt("builtin.svgImport.tooLarge"));
   const text = await file.text();
   return svgToImageLayer({ svg: text, name: file.name || "svg", pageWidth, pageHeight });
 }

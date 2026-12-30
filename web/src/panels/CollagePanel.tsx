@@ -6,8 +6,10 @@ import ToolGroupTabs from "../components/ToolGroupTabs";
 import { ctx2d, downloadBlob, drawContain, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
 import { usePanelStatus } from "../status-context";
 import { ClientToolbar, NumberField, toFilmItems, useActiveImage, useFilePicker } from "./common";
+import { useI18n } from "../i18n/I18nProvider";
 
 export default function CollagePanel() {
+  const { t } = useI18n();
   const image = useActiveImage();
   const [cols, setCols] = useState(2);
   const [gap, setGap] = useState(12);
@@ -20,9 +22,11 @@ export default function CollagePanel() {
   const picker = useFilePicker(image.addFiles);
   usePanelStatus({
     busy,
-    busyMessage: "Đang ghép ảnh…",
+    busyMessage: t("panels.collage.busyMessage"),
     error,
-    message: result ? `Đã ghép ${image.pending.length} ảnh.` : null,
+    message: result
+      ? t("panels.collage.doneStatus", { count: image.pending.length })
+      : null,
   });
 
   useEffect(() => {
@@ -62,7 +66,7 @@ export default function CollagePanel() {
         return URL.createObjectURL(blob);
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không ghép được ảnh.");
+      setError(err instanceof Error ? err.message : t("panels.collage.buildError"));
     } finally {
       setBusy(false);
     }
@@ -74,7 +78,7 @@ export default function CollagePanel() {
       canvas={
         <EditorCanvas
           src={result ?? image.active?.url ?? null}
-          alt="Kết quả ghép ảnh"
+          alt={t("panels.collage.resultAlt")}
           onDropFiles={image.addFiles}
           onPick={picker.open}
           processing={busy}
@@ -87,18 +91,18 @@ export default function CollagePanel() {
           onSelect={image.setActiveId}
           onRemove={image.removePending}
           onAdd={picker.open}
-          left={`${image.pending.length} ảnh · thứ tự ghép`}
+          left={t("panels.collage.filmstripLeft", { count: image.pending.length })}
           footer={
             result ? (
               <div className="film-meta">
-                <span>Đã tạo bản ghép</span>
+                <span>{t("panels.collage.createdLabel")}</span>
                 <a
                   className="btn btn-sm btn-primary"
                   href={result}
                   download={`collage.${format === "png" ? "png" : "jpg"}`}
                   style={{ marginLeft: "auto" }}
                 >
-                  Tải xuống
+                  {t("panels.common.download")}
                 </a>
               </div>
             ) : null
@@ -110,13 +114,13 @@ export default function CollagePanel() {
           <ToolGroupTabs />
 
           <div className="inspector-body">
-            <p className="inspector-desc">Xếp nhiều ảnh thành một bức theo lưới.</p>
-            <NumberField label="Số cột" value={cols} min={1} max={6} onChange={setCols} />
-            <NumberField label="Chiều rộng" value={width} min={400} max={3000} step={100} onChange={setWidth} />
-            <NumberField label="Khoảng cách" value={gap} min={0} max={80} onChange={setGap} />
+            <p className="inspector-desc">{t("panels.collage.desc")}</p>
+            <NumberField label={t("panels.collage.colsLabel")} value={cols} min={1} max={6} onChange={setCols} />
+            <NumberField label={t("panels.collage.widthLabel")} value={width} min={400} max={3000} step={100} onChange={setWidth} />
+            <NumberField label={t("panels.collage.gapLabel")} value={gap} min={0} max={80} onChange={setGap} />
 
             <div className="field">
-              <label>Màu nền</label>
+              <label>{t("panels.common.backgroundColor")}</label>
               <input
                 type="color"
                 value={background}
@@ -133,7 +137,7 @@ export default function CollagePanel() {
             </div>
 
             <div className="field">
-              <label>Định dạng</label>
+              <label>{t("panels.common.format")}</label>
               <select
                 className="select"
                 value={format}
@@ -152,7 +156,9 @@ export default function CollagePanel() {
               onClick={build}
               disabled={busy || image.pending.length === 0}
             >
-              {busy ? "Đang ghép…" : `Ghép ${image.pending.length} ảnh`}
+              {busy
+                ? t("panels.collage.buildingBtn")
+                : t("panels.collage.buildBtn", { count: image.pending.length })}
             </button>
             {picker.input}
           </div>

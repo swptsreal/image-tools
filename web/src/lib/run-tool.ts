@@ -6,6 +6,7 @@ import { fileFromUrl } from "./data-url";
 import { isBackground, isImageLayer } from "./layers";
 import { backgroundFile, flattenDocument } from "./render-layers";
 import type { LayerTransform } from "./layers";
+import { wt } from "../i18n/locale";
 
 function outputType(job: ApiJob, fallback: string): string {
   if (job.outFormat) return `image/${job.outFormat}`;
@@ -30,15 +31,33 @@ export interface RunServerToolArgs {
 }
 
 const TOOL_LABELS: Record<string, string> = {
-  compress: "Nén ảnh",
-  convert: "Đổi định dạng",
-  resize: "Resize",
-  trim: "Cắt viền",
-  "remove-bg": "Xoá nền",
-  upscale: "Tăng độ nét",
-  "id-photo": "Ảnh thẻ",
-  "product-photo": "Ảnh sản phẩm",
-  watermark: "Watermark",
+  get compress() {
+    return wt("builtin.runTool.compress");
+  },
+  get convert() {
+    return wt("builtin.runTool.convert");
+  },
+  get resize() {
+    return wt("builtin.runTool.resize");
+  },
+  get trim() {
+    return wt("builtin.runTool.trim");
+  },
+  get "remove-bg"() {
+    return wt("builtin.runTool.remove-bg");
+  },
+  get upscale() {
+    return wt("builtin.runTool.upscale");
+  },
+  get "id-photo"() {
+    return wt("builtin.runTool.id-photo");
+  },
+  get "product-photo"() {
+    return wt("builtin.runTool.product-photo");
+  },
+  get watermark() {
+    return wt("builtin.runTool.watermark");
+  },
 };
 
 /**

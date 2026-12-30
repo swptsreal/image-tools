@@ -17,7 +17,16 @@ import {
   serializeJsonLd,
   type PageSeo,
 } from "./seo";
-import { localizePath, parseLocalePath, translate, type Locale } from "../shared/i18n";
+import {
+  localizePath,
+  parseLocalePath,
+  registerMessages,
+  translate,
+  type Locale,
+} from "../shared/i18n";
+import { vi } from "../shared/i18n/messages/vi/index";
+
+registerMessages("vi", vi);
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -175,13 +184,20 @@ app.post("/api/jobs", async (c) => {
   const expiresAt = now + cf.fileTtlHours * 3_600_000;
 
   try {
-    const { spec, warnings: specWarnings } = buildSpec(toolRaw, params, format, dims, {
-      avifMaxDim: cf.avifMaxDim,
-      watermarkFontUrl: cf.watermarkFontUrl,
-    });
-    const avifWarnings = applyAvifLimit(spec, dims, cf.avifMaxDim);
+    const { spec, warnings: specWarnings } = buildSpec(
+      toolRaw,
+      params,
+      format,
+      dims,
+      {
+        avifMaxDim: cf.avifMaxDim,
+        watermarkFontUrl: cf.watermarkFontUrl,
+      },
+      locale,
+    );
+    const avifWarnings = applyAvifLimit(spec, dims, cf.avifMaxDim, locale);
 
-    const output = await transformImage(c.env, buffer, spec, cf.devPassthrough);
+    const output = await transformImage(c.env, buffer, spec, cf.devPassthrough, locale);
     const warnings = [
       ...specWarnings,
       ...avifWarnings,
@@ -221,20 +237,12 @@ app.post("/api/jobs", async (c) => {
     if (!bypass) await refund(c.env.DB, ipHash, limits);
 
     if (err instanceof ToolError) {
-      return c.json(
-        {
-          error: err.code,
-          message: locale === "vi" ? err.message : apiMessage(locale, "PROCESSING_FAILED"),
-        },
-        err.status as 400,
-      );
+      return c.json({ error: err.code, message: err.message }, err.status as 400);
     }
     const message =
-      locale === "vi"
-        ? err instanceof Error
-          ? err.message
-          : "Lỗi không xác định"
-        : apiMessage(locale, "PROCESSING_FAILED");
+      err instanceof Error && err.message
+        ? err.message
+        : translate(locale, "api.errors.UNKNOWN");
     return c.json({ error: "PROCESSING_FAILED", message }, 500);
   }
 });

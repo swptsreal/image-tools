@@ -3,6 +3,8 @@
  * + 5 recipe mẫu built-in cho xử lý hàng loạt Client 0đ và Server Cloudflare.
  */
 
+import { wt } from "../i18n/locale";
+
 export type RecipeStep =
   | { id: string; kind: "resize"; maxWidth: number; maxHeight: number }
   | {
@@ -53,17 +55,39 @@ export interface BatchRecipe {
 }
 
 export const STEP_LABELS: Record<RecipeStep["kind"], string> = {
-  resize: "Thu nhỏ tối đa (px)",
-  "crop-aspect": "Cắt theo tỉ lệ",
-  straighten: "Nắn thẳng góc",
-  adjust: "Chỉnh màu / Preset",
-  "pad-frame": "Nền & khung tỉ lệ",
-  "watermark-text": "Đóng dấu chữ",
-  "watermark-qr": "Đóng dấu mã QR",
-  "target-kb": "Nén theo mục tiêu KB",
-  convert: "Đổi định dạng",
-  "remove-bg": "Xoá nền AI (Cloudflare · 1 lượt)",
-  upscale: "Tăng độ nét AI (Cloudflare · 1 lượt)",
+  get resize() {
+    return wt("builtin.recipes.steps.resize");
+  },
+  get "crop-aspect"() {
+    return wt("builtin.recipes.steps.crop-aspect");
+  },
+  get straighten() {
+    return wt("builtin.recipes.steps.straighten");
+  },
+  get adjust() {
+    return wt("builtin.recipes.steps.adjust");
+  },
+  get "pad-frame"() {
+    return wt("builtin.recipes.steps.pad-frame");
+  },
+  get "watermark-text"() {
+    return wt("builtin.recipes.steps.watermark-text");
+  },
+  get "watermark-qr"() {
+    return wt("builtin.recipes.steps.watermark-qr");
+  },
+  get "target-kb"() {
+    return wt("builtin.recipes.steps.target-kb");
+  },
+  get convert() {
+    return wt("builtin.recipes.steps.convert");
+  },
+  get "remove-bg"() {
+    return wt("builtin.recipes.steps.remove-bg");
+  },
+  get upscale() {
+    return wt("builtin.recipes.steps.upscale");
+  },
 };
 
 export function isServerStep(step: RecipeStep): boolean {
@@ -121,8 +145,12 @@ export function defaultStep(kind: RecipeStep["kind"]): RecipeStep {
 export const BUILTIN_RECIPES: BatchRecipe[] = [
   {
     id: "builtin:web-light",
-    name: "Ảnh web siêu nhẹ (< 300 KB)",
-    description: "Thu nhỏ ≤ 1600px, tự cân màu, nén WebP dưới 300 KB (0đ).",
+    get name() {
+      return wt("builtin.recipes.items.web-light.name");
+    },
+    get description() {
+      return wt("builtin.recipes.items.web-light.description");
+    },
     builtin: true,
     updatedAt: 0,
     steps: [
@@ -133,8 +161,12 @@ export const BUILTIN_RECIPES: BatchRecipe[] = [
   },
   {
     id: "builtin:shopee",
-    name: "Ảnh sản phẩm Shopee / TMĐT",
-    description: "Xoá nền AI (1 lượt/ảnh), khung vuông trắng 1000px, nén JPG < 450 KB.",
+    get name() {
+      return wt("builtin.recipes.items.shopee.name");
+    },
+    get description() {
+      return wt("builtin.recipes.items.shopee.description");
+    },
     builtin: true,
     updatedAt: 0,
     steps: [
@@ -146,8 +178,12 @@ export const BUILTIN_RECIPES: BatchRecipe[] = [
   },
   {
     id: "builtin:story",
-    name: "Story / Reels 9:16",
-    description: "Cắt dọc 9:16, resize 1080×1920, màu trong trẻo, xuất JPG 90 (0đ).",
+    get name() {
+      return wt("builtin.recipes.items.story.name");
+    },
+    get description() {
+      return wt("builtin.recipes.items.story.description");
+    },
     builtin: true,
     updatedAt: 0,
     steps: [
@@ -159,8 +195,12 @@ export const BUILTIN_RECIPES: BatchRecipe[] = [
   },
   {
     id: "builtin:watermark",
-    name: "Đóng dấu bản quyền hàng loạt",
-    description: "Resize ≤ 1920px, đóng dấu chữ góc dưới phải, xuất JPG 92 (0đ).",
+    get name() {
+      return wt("builtin.recipes.items.watermark.name");
+    },
+    get description() {
+      return wt("builtin.recipes.items.watermark.description");
+    },
     builtin: true,
     updatedAt: 0,
     steps: [
@@ -178,8 +218,12 @@ export const BUILTIN_RECIPES: BatchRecipe[] = [
   },
   {
     id: "builtin:doc-scan",
-    name: "Scan tài liệu rõ nét",
-    description: "Tăng tương phản đen trắng sạch nền, xuất PNG (0đ).",
+    get name() {
+      return wt("builtin.recipes.items.doc-scan.name");
+    },
+    get description() {
+      return wt("builtin.recipes.items.doc-scan.description");
+    },
     builtin: true,
     updatedAt: 0,
     steps: [

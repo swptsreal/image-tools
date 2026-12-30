@@ -13,10 +13,11 @@ import {
   useActiveImage,
   useFilePicker,
 } from './common';
+import { useI18n } from '../i18n/I18nProvider';
 
 const PREVIEW_MAX = 1600;
 const ASPECTS = [
-  { value: 'original', label: 'Giữ tỉ lệ' },
+  { value: 'original' },
   { value: '1:1', label: '1:1' },
   { value: '4:5', label: '4:5' },
   { value: '9:16', label: '9:16' },
@@ -115,6 +116,7 @@ function drawComposition(
 }
 
 export default function CanvasPanel() {
+  const { t } = useI18n();
   const image = useActiveImage({ layerTarget: true });
   const { setPreviewFile } = usePreview();
   const [background, setBackground] = useState('#FFFFFF');
@@ -137,9 +139,9 @@ export default function CanvasPanel() {
   const [applied, setApplied] = useState(false);
   usePanelStatus({
     busy,
-    busyMessage: 'Đang tạo khung…',
+    busyMessage: t('panels.canvas.busyMessage'),
     error,
-    message: applied ? 'Đã áp dụng lên ảnh đang chọn.' : null,
+    message: applied ? t('panels.canvas.appliedStatus') : null,
   });
 
   const urlRef = useRef<string | null>(null);
@@ -218,7 +220,7 @@ export default function CanvasPanel() {
         } catch (err) {
           if (token.current === current) {
             setError(
-              err instanceof Error ? err.message : 'Không tạo được preview.'
+              err instanceof Error ? err.message : t('panels.common.previewError')
             );
           }
         } finally {
@@ -277,11 +279,11 @@ export default function CanvasPanel() {
         type: format,
         lastModified: Date.now(),
       });
-      image.commitTarget(file, { dx: offsetX, dy: offsetY }, 'Nền & khung');
+      image.commitTarget(file, { dx: offsetX, dy: offsetY }, t('panels.canvas.historyLabel'));
       setApplied(true);
       clearPreview();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không tạo được khung.');
+      setError(err instanceof Error ? err.message : t('panels.canvas.applyError'));
     } finally {
       setBusy(false);
     }
@@ -327,11 +329,11 @@ export default function CanvasPanel() {
           onSelect={image.setActiveId}
           onRemove={image.removePending}
           onAdd={picker.open}
-          left={`${image.pending.length} ảnh`}
+          left={t('panels.common.imagesCount', { count: image.pending.length })}
           footer={
             applied ? (
               <div className="film-meta">
-                <span className="delta good">Đã áp dụng nền &amp; khung</span>
+                <span className="delta good">{t('panels.canvas.appliedBadge')}</span>
               </div>
             ) : null
           }
@@ -342,11 +344,9 @@ export default function CanvasPanel() {
           <ToolGroupTabs />
 
           <div className="inspector-body">
-            <p className="inspector-desc">
-              Thêm nền, lề và đổi tỉ lệ khung — hợp ảnh sản phẩm, ảnh social.
-            </p>
+            <p className="inspector-desc">{t('panels.canvas.desc')}</p>
             <div className="field">
-              <label>Tỉ lệ khung</label>
+              <label>{t('panels.canvas.aspectLabel')}</label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {ASPECTS.map((item) => (
                   <button
@@ -355,14 +355,14 @@ export default function CanvasPanel() {
                     className={`btn btn-sm${aspect === item.value ? ' btn-primary' : ' btn-ghost'}`}
                     onClick={() => setAspect(item.value)}
                   >
-                    {item.label}
+                    {'label' in item ? item.label : t('panels.common.keepRatio')}
                   </button>
                 ))}
               </div>
             </div>
 
             <NumberField
-              label="Lề (% cạnh dài)"
+              label={t('panels.canvas.paddingLabel')}
               value={padding}
               min={0}
               max={30}
@@ -370,7 +370,7 @@ export default function CanvasPanel() {
             />
 
             <div className="field">
-              <label>Màu nền</label>
+              <label>{t('panels.common.backgroundColor')}</label>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <input
                   type="color"
@@ -396,13 +396,13 @@ export default function CanvasPanel() {
                       if (e.target.checked) setFormat('image/png');
                     }}
                   />
-                  <span>Trong suốt (PNG)</span>
+                  <span>{t('panels.common.transparentPng')}</span>
                 </label>
               </div>
             </div>
 
             <div className="field">
-              <label htmlFor="cv-format">Định dạng</label>
+              <label htmlFor="cv-format">{t('panels.common.format')}</label>
               <select
                 id="cv-format"
                 className="select"
@@ -419,7 +419,7 @@ export default function CanvasPanel() {
             </div>
 
             <div className="field">
-              <label>Khung &amp; bóng</label>
+              <label>{t('panels.canvas.frameShadowLabel')}</label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 <button
                   type="button"
@@ -430,7 +430,7 @@ export default function CanvasPanel() {
                     setShadow(0);
                   }}
                 >
-                  Không
+                  {t('panels.canvas.presets.none')}
                 </button>
                 <button
                   type="button"
@@ -441,7 +441,7 @@ export default function CanvasPanel() {
                     setShadow(0);
                   }}
                 >
-                  Viền mảnh
+                  {t('panels.canvas.presets.thinBorder')}
                 </button>
                 <button
                   type="button"
@@ -452,7 +452,7 @@ export default function CanvasPanel() {
                     setShadow(0);
                   }}
                 >
-                  Bo góc
+                  {t('panels.canvas.presets.rounded')}
                 </button>
                 <button
                   type="button"
@@ -465,7 +465,7 @@ export default function CanvasPanel() {
                     setPadding(6);
                   }}
                 >
-                  Nổi
+                  {t('panels.canvas.presets.elevated')}
                 </button>
                 <button
                   type="button"
@@ -479,13 +479,13 @@ export default function CanvasPanel() {
                     setTransparent(false);
                   }}
                 >
-                  Polaroid
+                  {t('panels.canvas.presets.polaroid')}
                 </button>
               </div>
             </div>
 
             <div className="field">
-              <label>Độ dày viền — {borderWidth}px</label>
+              <label>{t('panels.canvas.borderWidthLabel', { px: borderWidth })}</label>
               <input
                 type="range"
                 min={0}
@@ -497,7 +497,7 @@ export default function CanvasPanel() {
             </div>
 
             <div className="field">
-              <label>Màu viền</label>
+              <label>{t('panels.canvas.borderColorLabel')}</label>
               <input
                 type="color"
                 value={borderColor}
@@ -516,7 +516,7 @@ export default function CanvasPanel() {
             </div>
 
             <div className="field">
-              <label>Bo góc — {radius}px</label>
+              <label>{t('panels.canvas.radiusLabel', { px: radius })}</label>
               <input
                 type="range"
                 min={0}
@@ -528,7 +528,7 @@ export default function CanvasPanel() {
             </div>
 
             <div className="field">
-              <label>Bóng đổ — {shadow}px</label>
+              <label>{t('panels.canvas.shadowLabel', { px: shadow })}</label>
               <input
                 type="range"
                 min={0}
@@ -540,7 +540,11 @@ export default function CanvasPanel() {
             </div>
 
             <div className="field">
-              <label>Độ đậm bóng — {shadowOpacity.toFixed(2)}</label>
+              <label>
+                {t('panels.canvas.shadowOpacityLabel', {
+                  value: shadowOpacity.toFixed(2),
+                })}
+              </label>
               <input
                 type="range"
                 min={0.1}
@@ -553,7 +557,10 @@ export default function CanvasPanel() {
 
             {dimensions && (
               <div className="hint">
-                Kích thước sau khi áp dụng: {dimensions.w}×{dimensions.h}
+                {t('panels.canvas.outputDimensions', {
+                  w: dimensions.w,
+                  h: dimensions.h,
+                })}
               </div>
             )}
           </div>
@@ -565,7 +572,7 @@ export default function CanvasPanel() {
               onClick={() => void apply()}
               disabled={busy || !image.active}
             >
-              {busy ? 'Đang xử lý…' : 'Tạo khung'}
+              {busy ? t('panels.common.processing') : t('panels.canvas.applyBtn')}
             </button>
             {picker.input}
           </div>

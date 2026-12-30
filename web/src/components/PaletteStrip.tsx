@@ -5,6 +5,7 @@ import {
   subscribeRecentColors,
   type PaletteSwatch,
 } from "../lib/color-analysis";
+import { useI18n } from "../i18n/I18nProvider";
 
 interface Props {
   swatches: PaletteSwatch[];
@@ -18,8 +19,10 @@ export default function PaletteStrip({
   swatches,
   onPickColor,
   showRecent = false,
-  label = "Bảng màu ảnh",
+  label,
 }: Props) {
+  const { t } = useI18n();
+  const resolvedLabel = label ?? t("editor.paletteStrip.defaultLabel");
   const [copied, setCopied] = useState<string | null>(null);
   const [recent, setRecent] = useState<string[]>(() => loadRecentColors());
 
@@ -48,18 +51,28 @@ export default function PaletteStrip({
       {swatches.length > 0 && (
         <>
           <div className="palette-head">
-            <span>{label}</span>
+            <span>{resolvedLabel}</span>
             {copied && <span className="palette-copied">{copied}</span>}
           </div>
-          <div className="palette-swatches" role="list" aria-label={label}>
+          <div className="palette-swatches" role="list" aria-label={resolvedLabel}>
             {swatches.map((swatch) => (
               <button
                 key={swatch.hex}
                 type="button"
                 className="palette-swatch"
                 style={{ background: swatch.hex }}
-                title={`${swatch.hex} (${swatch.percent}%) — Bấm để ${onPickColor ? "dùng & copy" : "copy"}`}
-                aria-label={`Màu ${swatch.hex}`}
+                title={
+                  onPickColor
+                    ? t("editor.paletteStrip.swatchPickTitle", {
+                        hex: swatch.hex,
+                        percent: swatch.percent,
+                      })
+                    : t("editor.paletteStrip.swatchCopyTitle", {
+                        hex: swatch.hex,
+                        percent: swatch.percent,
+                      })
+                }
+                aria-label={t("editor.paletteStrip.swatchAria", { hex: swatch.hex })}
                 data-hex={swatch.hex}
                 onClick={() => select(swatch.hex)}
               >
@@ -73,17 +86,17 @@ export default function PaletteStrip({
       {showRecent && recent.length > 0 && (
         <div className="palette-recent">
           <div className="palette-head">
-            <span>Vừa hút</span>
+            <span>{t("editor.paletteStrip.recentLabel")}</span>
           </div>
-          <div className="palette-swatches" role="list" aria-label="Màu vừa hút">
+          <div className="palette-swatches" role="list" aria-label={t("editor.paletteStrip.recentAria")}>
             {recent.map((hex) => (
               <button
                 key={hex}
                 type="button"
                 className="palette-swatch"
                 style={{ background: hex }}
-                title={`${hex} — Bấm để dùng & copy`}
-                aria-label={`Màu vừa hút ${hex}`}
+                title={t("editor.paletteStrip.recentTitle", { hex })}
+                aria-label={t("editor.paletteStrip.recentSwatchAria", { hex })}
                 data-hex={hex}
                 onClick={() => select(hex)}
               >

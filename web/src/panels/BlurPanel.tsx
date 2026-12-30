@@ -7,6 +7,7 @@ import { ctx2d, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
 import { ClientToolbar, toFilmItems, useActiveImage, useFilePicker } from "./common";
 import { reportError } from "../api";
 import { usePanelStatus } from "../status-context";
+import { useI18n } from "../i18n/I18nProvider";
 
 interface Box {
   x: number;
@@ -20,6 +21,7 @@ const PADDING = 0.15;
 const MIN_TEXT_CONFIDENCE = 55;
 
 export default function BlurPanel() {
+  const { t } = useI18n();
   const image = useActiveImage({ layerTarget: true });
   const [boxes, setBoxes] = useState<Box[] | null>(null);
   const [blurText, setBlurText] = useState(false);
@@ -66,7 +68,7 @@ export default function BlurPanel() {
       const bitmap = await loadBitmap(source);
       const found: Box[] = [];
 
-      setStatus("Đang phát hiện khuôn mặt…");
+      setStatus(t("panels.blur.detectingFaces"));
       const { FaceDetector, FilesetResolver } = await import("@mediapipe/tasks-vision");
       const fileset = await FilesetResolver.forVisionTasks(
         "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm",
@@ -93,7 +95,7 @@ export default function BlurPanel() {
       detector.close();
 
       if (blurText) {
-        setStatus("Đang đọc chữ (10–30 giây)…");
+        setStatus(t("panels.blur.readingText"));
         const { createWorker } = await import("tesseract.js");
         const worker = await createWorker("vie", 1);
         const { data } = await worker.recognize(image.active.file, {}, { blocks: true, tsv: true, text: true });
@@ -121,7 +123,7 @@ export default function BlurPanel() {
       setStatus(null);
     } catch (err) {
       reportError("blur", err);
-      setError(err instanceof Error ? err.message : "Không phát hiện được.");
+      setError(err instanceof Error ? err.message : t("panels.blur.detectError"));
       setStatus(null);
     } finally {
       setBusy(false);
@@ -169,12 +171,12 @@ export default function BlurPanel() {
         type: "image/png",
         lastModified: Date.now(),
       });
-      image.commitTarget(file, undefined, "Làm mờ");
+      image.commitTarget(file, undefined, t("panels.blur.historyLabel"));
       setBoxes(null);
       setDone(true);
     } catch (err) {
       reportError("blur-apply", err);
-      setError(err instanceof Error ? err.message : "Không làm mờ được.");
+      setError(err instanceof Error ? err.message : t("panels.blur.applyError"));
     } finally {
       setBusy(false);
     }
@@ -189,16 +191,14 @@ export default function BlurPanel() {
     error,
     message:
       boxes && boxes.length === 0
-        ? "Không tìm thấy gì để làm mờ."
+        ? t("panels.blur.nothingFound")
         : boxes
-          ? `Đã phát hiện ${faces} khuôn mặt, ${texts} vùng chữ.`
+          ? t("panels.blur.detectedSummary", { faces, texts })
           : done
-            ? "Đã làm mờ và áp dụng vào ảnh đang chọn."
+            ? t("panels.blur.appliedStatus")
             : null,
     warning:
-      boxes && boxes.length > 0
-        ? "AI có thể bỏ sót — kiểm tra lại trước khi chia sẻ."
-        : null,
+      boxes && boxes.length > 0 ? t("panels.blur.aiMissWarning") : null,
   });
 
   return (
@@ -225,11 +225,11 @@ src={image.targetImage?.url ?? image.active?.url ?? null}
           onSelect={image.setActiveId}
           onRemove={image.removePending}
           onAdd={picker.open}
-          left={`${image.pending.length} ảnh`}
+          left={t("panels.common.imagesCount", { count: image.pending.length })}
           footer={
             done ? (
               <div className="film-meta">
-                <span className="delta good">Đã áp dụng làm mờ</span>
+                <span className="delta good">{t("panels.blur.appliedBadge")}</span>
               </div>
             ) : null
           }
@@ -240,7 +240,7 @@ src={image.targetImage?.url ?? image.active?.url ?? null}
           <ToolGroupTabs />
 
           <div className="inspector-body">
-            <p className="inspector-desc">Phát hiện và làm mờ khuôn mặt hoặc chữ trước khi chia sẻ ảnh.</p>
+            <p className="inspector-desc">{t("panels.blur.desc")}</p>
             <label className="checkbox">
               <input
                 type="checkbox"
@@ -249,31 +249,31 @@ src={image.targetImage?.url ?? image.active?.url ?? null}
                 disabled={busy}
               />
               <span>
-                Làm mờ cả chữ (OCR)
+                {t("panels.blur.blurTextLabel")}
                 <span className="hint" style={{ display: "block" }}>
-                  Đọc chữ rồi làm mờ từng từ. Chậm hơn.
+                  {t("panels.blur.blurTextHint")}
                 </span>
               </span>
             </label>
 
             <div className="field">
-              <label htmlFor="blur-strength">Độ mờ</label>
+              <label htmlFor="blur-strength">{t("panels.blur.strengthLabel")}</label>
               <select
                 id="blur-strength"
                 className="select"
                 value={strength}
                 onChange={(e) => setStrength(Number(e.target.value))}
               >
-                <option value={8}>Nhẹ</option>
-                <option value={14}>Vừa</option>
-                <option value={22}>Mạnh</option>
+                <option value={8}>{t("panels.blur.strengthLight")}</option>
+                <option value={14}>{t("panels.blur.strengthMedium")}</option>
+                <option value={22}>{t("panels.blur.strengthStrong")}</option>
               </select>
             </div>
           </div>
 
           <div className="inspector-actions">
             <button type="button" className="btn btn-primary btn-block" onClick={detect} disabled={busy || !image.active}>
-              {busy ? "Đang xử lý…" : "Phát hiện"}
+              {busy ? t("panels.common.processing") : t("panels.blur.detectBtn")}
             </button>
             <button
               type="button"
@@ -281,7 +281,7 @@ src={image.targetImage?.url ?? image.active?.url ?? null}
               onClick={apply}
               disabled={busy || !boxes || boxes.length === 0}
             >
-              Làm mờ
+              {t("panels.blur.applyBtn")}
             </button>
             {picker.input}
           </div>

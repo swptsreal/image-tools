@@ -11,13 +11,22 @@ import {
 import { encodeToTarget } from '../lib/encode';
 import { formatBytes } from '../api';
 import { usePanelStatus } from '../status-context';
+import { useI18n } from '../i18n/I18nProvider';
 
 type Fit = 'contain' | 'cover';
 
+type PresetId =
+  | 'id-34'
+  | 'id-46'
+  | 'id-23'
+  | 'passport'
+  | 'product'
+  | 'social-45'
+  | 'story'
+  | 'web';
+
 interface Preset {
-  id: string;
-  label: string;
-  description: string;
+  id: PresetId;
   width: number;
   height: number;
   fit: Fit;
@@ -29,8 +38,6 @@ interface Preset {
 const PRESETS: Preset[] = [
   {
     id: 'id-34',
-    label: 'Ảnh thẻ 3×4',
-    description: '354×472, nền trắng.',
     width: 354,
     height: 472,
     fit: 'contain',
@@ -38,8 +45,6 @@ const PRESETS: Preset[] = [
   },
   {
     id: 'id-46',
-    label: 'Ảnh thẻ 4×6',
-    description: '472×709, nền trắng.',
     width: 472,
     height: 709,
     fit: 'contain',
@@ -47,8 +52,6 @@ const PRESETS: Preset[] = [
   },
   {
     id: 'id-23',
-    label: 'Ảnh thẻ 2×3',
-    description: '236×354, nền trắng.',
     width: 236,
     height: 354,
     fit: 'contain',
@@ -56,8 +59,6 @@ const PRESETS: Preset[] = [
   },
   {
     id: 'passport',
-    label: 'Hộ chiếu',
-    description: '413×531, nền trắng.',
     width: 413,
     height: 531,
     fit: 'contain',
@@ -65,8 +66,6 @@ const PRESETS: Preset[] = [
   },
   {
     id: 'product',
-    label: 'Sản phẩm 1:1',
-    description: '1200×1200, nền trắng.',
     width: 1200,
     height: 1200,
     fit: 'contain',
@@ -74,8 +73,6 @@ const PRESETS: Preset[] = [
   },
   {
     id: 'social-45',
-    label: 'Social 4:5',
-    description: '1080×1350, phủ kín.',
     width: 1080,
     height: 1350,
     fit: 'cover',
@@ -83,8 +80,6 @@ const PRESETS: Preset[] = [
   },
   {
     id: 'story',
-    label: 'Story 9:16',
-    description: '1080×1920, phủ kín.',
     width: 1080,
     height: 1920,
     fit: 'cover',
@@ -92,8 +87,6 @@ const PRESETS: Preset[] = [
   },
   {
     id: 'web',
-    label: 'Web nhẹ',
-    description: 'Tối đa 1600px, JPEG ~200KB.',
     width: 1600,
     height: 1600,
     fit: 'contain',
@@ -116,16 +109,21 @@ interface Applied {
  * đã qua preset trước đó — đổi qua lại kích thước không bị cộng dồn.
  */
 export default function IdPhotoQuick() {
+  const { t } = useI18n();
   const { active, replacePending, setActiveLayerId } = useFiles();
   const [busy, setBusy] = useState<string | null>(null);
   const [applied, setApplied] = useState<Applied | null>(null);
   const [error, setError] = useState<string | null>(null);
   usePanelStatus({
     busy: Boolean(busy),
-    busyMessage: 'Đang cắt ảnh thẻ…',
+    busyMessage: t('panels.idQuick.busyMessage'),
     error,
     message: applied
-      ? `Đã áp dụng ${applied.label} ${applied.width}×${applied.height}.`
+      ? t('panels.idQuick.appliedStatus', {
+          label: applied.label,
+          w: applied.width,
+          h: applied.height,
+        })
       : null,
   });
   const token = useRef(0);
@@ -133,6 +131,7 @@ export default function IdPhotoQuick() {
   async function run(preset: Preset) {
     if (!active || busy) return;
     const current = ++token.current;
+    const presetLabel = t(`panels.idQuick.presets.${preset.id}.label`);
     setBusy(preset.id);
     setError(null);
     try {
@@ -187,19 +186,19 @@ export default function IdPhotoQuick() {
       });
       if (token.current !== current || !active) return;
       const key = active.key;
-      replacePending(key, file, true, preset.label);
+      replacePending(key, file, true, presetLabel);
       setActiveLayerId(key, null);
       setApplied({
         name: file.name,
         size: file.size,
         width: canvas.width,
         height: canvas.height,
-        label: preset.label,
+        label: presetLabel,
       });
     } catch (err) {
       if (token.current === current) {
         setError(
-          err instanceof Error ? err.message : 'Không chạy được preset.'
+          err instanceof Error ? err.message : t('panels.idQuick.runError')
         );
       }
     } finally {
@@ -218,10 +217,14 @@ export default function IdPhotoQuick() {
             onClick={() => void run(preset)}
             disabled={Boolean(busy) || !active}
           >
-            <span className="pipeline-card-title">{preset.label}</span>
-            <span className="pipeline-card-sub">{preset.description}</span>
+            <span className="pipeline-card-title">
+              {t(`panels.idQuick.presets.${preset.id}.label`)}
+            </span>
+            <span className="pipeline-card-sub">
+              {t(`panels.idQuick.presets.${preset.id}.desc`)}
+            </span>
             {busy === preset.id && (
-              <span className="pipeline-card-busy">Đang xử lý…</span>
+              <span className="pipeline-card-busy">{t('panels.common.processing')}</span>
             )}
           </button>
         ))}

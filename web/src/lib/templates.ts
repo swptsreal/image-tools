@@ -7,25 +7,38 @@ import {
 } from "./pages";
 import { externalizeLayersJson, hydrateLayersJson, loadBlob, storeBlob } from "./blob-store";
 import { isBackground, serializeLayers } from "./layers";
+import { wt } from "../i18n/locale";
 
 export const TEMPLATE_FORMAT = "image-tools-template";
 
-export type TemplateCategory =
-  | "Mạng xã hội"
-  | "Bán hàng"
-  | "Sự kiện"
-  | "Giáo dục"
-  | "Doanh nghiệp"
-  | "Video";
+const TEMPLATE_CATEGORY_KEYS = [
+  "social",
+  "sales",
+  "events",
+  "education",
+  "business",
+  "video",
+] as const;
 
-export const TEMPLATE_CATEGORIES: TemplateCategory[] = [
-  "Mạng xã hội",
-  "Bán hàng",
-  "Sự kiện",
-  "Giáo dục",
-  "Doanh nghiệp",
-  "Video",
-];
+export type TemplateCategoryKey = (typeof TEMPLATE_CATEGORY_KEYS)[number];
+export type TemplateCategory = string;
+
+function categoryLabel(key: TemplateCategoryKey): string {
+  return wt(`builtin.templates.categories.${key}`);
+}
+
+export const TEMPLATE_CATEGORIES: TemplateCategory[] = new Proxy(
+  [...TEMPLATE_CATEGORY_KEYS] as string[],
+  {
+    get(target, prop, receiver) {
+      if (typeof prop === "string" && /^\d+$/.test(prop)) {
+        const key = target[Number(prop)] as TemplateCategoryKey | undefined;
+        return key ? categoryLabel(key) : undefined;
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  },
+);
 
 export interface TemplatePlaceholder {
   key: string;
@@ -90,14 +103,13 @@ type Variant =
 
 interface Seed {
   id: string;
-  name: string;
-  category: TemplateCategory;
+  categoryKey: TemplateCategoryKey;
   tags: string[];
   width: number;
   height: number;
   variant: Variant;
   palette: Palette;
-  texts: string[];
+  placeholderKeys: string[];
 }
 
 const PALETTES: Palette[] = [
@@ -115,272 +127,248 @@ const SEEDS: Seed[] = [
   // Mạng xã hội
   {
     id: "ig-post",
-    name: "Instagram Vuông",
-    category: "Mạng xã hội",
-    tags: ["instagram", "post", "vuong", "social", "1:1"],
+    categoryKey: "social",
+    tags: ["instagram", "post", "square", "vuong", "social", "1:1"],
     width: 1080,
     height: 1080,
     variant: "post",
     palette: PALETTES[0]!,
-    texts: ["{{Tiêu đề}}", "{{Mô tả}}", "{{Tài khoản}}"],
+    placeholderKeys: ["title", "description", "handle"],
   },
   {
     id: "ig-story",
-    name: "Instagram Story",
-    category: "Mạng xã hội",
+    categoryKey: "social",
     tags: ["instagram", "story", "reel", "9:16", "social"],
     width: 1080,
     height: 1920,
     variant: "story",
     palette: PALETTES[1]!,
-    texts: ["{{Tiêu đề}}", "{{Mô tả}}", "{{Kêu gọi hành động}}"],
+    placeholderKeys: ["title", "description", "cta"],
   },
   {
     id: "fb-banner",
-    name: "Banner Facebook",
-    category: "Mạng xã hội",
+    categoryKey: "social",
     tags: ["facebook", "banner", "cover", "social"],
     width: 1200,
     height: 630,
     variant: "banner",
     palette: PALETTES[5]!,
-    texts: ["{{Tiêu đề}}", "{{Mô tả}}"],
+    placeholderKeys: ["title", "description"],
   },
   {
     id: "quote-noi-bat",
-    name: "Quote nổi bật",
-    category: "Mạng xã hội",
-    tags: ["quote", "trich dan", "cau noi", "social"],
+    categoryKey: "social",
+    tags: ["quote", "featured", "trich dan", "cau noi", "social"],
     width: 1080,
     height: 1080,
     variant: "quote",
     palette: PALETTES[2]!,
-    texts: ["{{Nội dung}}", "{{Tác giả}}"],
+    placeholderKeys: ["content", "author"],
   },
   // Bán hàng
   {
     id: "sale-50",
-    name: "Sale 50%",
-    category: "Bán hàng",
-    tags: ["sale", "giam gia", "khuyen mai", "ban hang"],
+    categoryKey: "sales",
+    tags: ["sale", "discount", "promo", "giam gia", "khuyen mai", "ban hang"],
     width: 1080,
     height: 1080,
     variant: "post",
     palette: PALETTES[3]!,
-    texts: ["{{Tiêu đề}}", "{{Mô tả}}", "{{Tài khoản}}"],
+    placeholderKeys: ["title", "description", "handle"],
   },
   {
     id: "san-pham-moi",
-    name: "Sản phẩm mới",
-    category: "Bán hàng",
-    tags: ["san pham", "product", "ban hang", "shopee"],
+    categoryKey: "sales",
+    tags: ["product", "new", "ecommerce", "san pham", "ban hang", "shopee"],
     width: 1080,
     height: 1350,
     variant: "product",
     palette: PALETTES[1]!,
-    texts: ["{{Tên sản phẩm}}", "{{Giá}}", "{{Mô tả}}"],
+    placeholderKeys: ["productName", "price", "description"],
   },
   {
     id: "bang-gia",
-    name: "Bảng giá",
-    category: "Bán hàng",
-    tags: ["bang gia", "price", "menu", "ban hang"],
+    categoryKey: "sales",
+    tags: ["price", "list", "bang gia", "menu", "ban hang"],
     width: 1080,
     height: 1350,
     variant: "menu",
     palette: PALETTES[7]!,
-    texts: ["{{Tiêu đề}}", "{{Món 1}}", "{{Giá 1}}", "{{Món 2}}", "{{Giá 2}}", "{{Món 3}}", "{{Giá 3}}"],
+    placeholderKeys: ["title", "item1", "price1", "item2", "price2", "item3", "price3"],
   },
   {
     id: "menu-quan",
-    name: "Menu quán",
-    category: "Bán hàng",
-    tags: ["menu", "quan an", "do uong", "ban hang"],
+    categoryKey: "sales",
+    tags: ["menu", "cafe", "restaurant", "quan an", "do uong", "ban hang"],
     width: 1080,
     height: 1350,
     variant: "menu",
     palette: PALETTES[2]!,
-    texts: ["{{Tên quán}}", "{{Món 1}}", "{{Giá 1}}", "{{Món 2}}", "{{Giá 2}}"],
+    placeholderKeys: ["shopName", "item1", "price1", "item2", "price2"],
   },
   // Sự kiện
   {
     id: "thiep-moi",
-    name: "Thiệp mời",
-    category: "Sự kiện",
-    tags: ["thiep moi", "invitation", "su kien", "wedding"],
+    categoryKey: "events",
+    tags: ["invitation", "card", "event", "thiep moi", "su kien", "wedding"],
     width: 1080,
     height: 1350,
     variant: "invitation",
     palette: PALETTES[4]!,
-    texts: ["{{Sự kiện}}", "{{Thời gian}}", "{{Địa điểm}}", "{{Tên khách}}"],
+    placeholderKeys: ["event", "time", "location", "guestName"],
   },
   {
     id: "poster-su-kien",
-    name: "Poster sự kiện",
-    category: "Sự kiện",
-    tags: ["poster", "su kien", "event", "9:16"],
+    categoryKey: "events",
+    tags: ["poster", "event", "su kien", "9:16"],
     width: 1080,
     height: 1920,
     variant: "poster",
     palette: PALETTES[6]!,
-    texts: ["{{Sự kiện}}", "{{Thời gian}}", "{{Địa điểm}}"],
+    placeholderKeys: ["event", "time", "location"],
   },
   {
     id: "khai-truong",
-    name: "Khai trương",
-    category: "Sự kiện",
-    tags: ["khai truong", "opening", "su kien", "giam gia"],
+    categoryKey: "events",
+    tags: ["opening", "grand opening", "khai truong", "su kien", "giam gia"],
     width: 1080,
     height: 1080,
     variant: "post",
     palette: PALETTES[3]!,
-    texts: ["{{Tên cửa hàng}}", "{{Ngày giờ}}", "{{Địa chỉ}}"],
+    placeholderKeys: ["storeName", "dateTime", "address"],
   },
   {
     id: "workshop",
-    name: "Workshop",
-    category: "Sự kiện",
-    tags: ["workshop", "su kien", "chia se", "poster"],
+    categoryKey: "events",
+    tags: ["workshop", "event", "su kien", "chia se", "poster"],
     width: 1080,
     height: 1080,
     variant: "poster",
     palette: PALETTES[5]!,
-    texts: ["{{Chủ đề}}", "{{Diễn giả}}", "{{Thời gian}}"],
+    placeholderKeys: ["topic", "speaker", "time"],
   },
   // Giáo dục
   {
     id: "thong-bao-lop",
-    name: "Thông báo lớp",
-    category: "Giáo dục",
-    tags: ["thong bao", "lop hoc", "giao duc", "school"],
+    categoryKey: "education",
+    tags: ["announcement", "class", "education", "thong bao", "lop hoc", "giao duc", "school"],
     width: 1080,
     height: 1350,
     variant: "flyer",
     palette: PALETTES[5]!,
-    texts: ["{{Tiêu đề}}", "{{Nội dung}}", "{{Thời gian}}"],
+    placeholderKeys: ["title", "content", "time"],
   },
   {
     id: "tuyen-sinh",
-    name: "Tuyển sinh",
-    category: "Giáo dục",
-    tags: ["tuyen sinh", "enrollment", "giao duc", "truong hoc"],
+    categoryKey: "education",
+    tags: ["admissions", "enrollment", "education", "tuyen sinh", "giao duc", "truong hoc"],
     width: 1080,
     height: 1350,
     variant: "poster",
     palette: PALETTES[3]!,
-    texts: ["{{Trường}}", "{{Khóa học}}", "{{Hạn nộp}}"],
+    placeholderKeys: ["school", "course", "deadline"],
   },
   {
     id: "tom-tat-bai-hoc",
-    name: "Tóm tắt bài học",
-    category: "Giáo dục",
-    tags: ["tom tat", "bai hoc", "summary", "giao duc"],
+    categoryKey: "education",
+    tags: ["summary", "lesson", "education", "tom tat", "bai hoc", "giao duc"],
     width: 1080,
     height: 1350,
     variant: "summary",
     palette: PALETTES[7]!,
-    texts: ["{{Tiêu đề}}", "{{Ý 1}}", "{{Ý 2}}", "{{Ý 3}}"],
+    placeholderKeys: ["title", "point1", "point2", "point3"],
   },
   {
     id: "chung-nhan",
-    name: "Chứng nhận",
-    category: "Giáo dục",
-    tags: ["chung nhan", "certificate", "giao duc", "khen thuong"],
+    categoryKey: "education",
+    tags: ["certificate", "award", "education", "chung nhan", "giao duc", "khen thuong"],
     width: 1600,
     height: 1200,
     variant: "certificate",
     palette: PALETTES[4]!,
-    texts: ["{{Họ tên}}", "{{Thành tích}}", "{{Ngày}}"],
+    placeholderKeys: ["fullName", "achievement", "date"],
   },
   // Doanh nghiệp
   {
     id: "danh-thiep",
-    name: "Danh thiếp",
-    category: "Doanh nghiệp",
-    tags: ["danh thiep", "business card", "doanh nghiep"],
+    categoryKey: "business",
+    tags: ["business card", "card", "business", "danh thiep", "doanh nghiep"],
     width: 1050,
     height: 600,
     variant: "card",
     palette: PALETTES[0]!,
-    texts: ["{{Họ tên}}", "{{Chức danh}}", "{{Điện thoại}}", "{{Email}}"],
+    placeholderKeys: ["fullName", "jobTitle", "phone", "email"],
   },
   {
     id: "to-roi-dich-vu",
-    name: "Tờ rơi dịch vụ",
-    category: "Doanh nghiệp",
-    tags: ["to roi", "flyer", "dich vu", "doanh nghiep"],
+    categoryKey: "business",
+    tags: ["flyer", "service", "business", "to roi", "dich vu", "doanh nghiep"],
     width: 1080,
     height: 1350,
     variant: "flyer",
     palette: PALETTES[5]!,
-    texts: ["{{Tên dịch vụ}}", "{{Mô tả}}", "{{Liên hệ}}"],
+    placeholderKeys: ["serviceName", "description", "contact"],
   },
   {
     id: "bia-bao-cao",
-    name: "Bìa báo cáo",
-    category: "Doanh nghiệp",
-    tags: ["bia bao cao", "report", "cover", "doanh nghiep"],
+    categoryKey: "business",
+    tags: ["report", "cover", "business", "bia bao cao", "doanh nghiep"],
     width: 1240,
     height: 1754,
     variant: "report",
     palette: PALETTES[4]!,
-    texts: ["{{Tên báo cáo}}", "{{Nhóm}}", "{{Năm}}"],
+    placeholderKeys: ["reportTitle", "team", "year"],
   },
   {
     id: "tuyen-dung",
-    name: "Tuyển dụng",
-    category: "Doanh nghiệp",
-    tags: ["tuyen dung", "hiring", "recruitment", "doanh nghiep"],
+    categoryKey: "business",
+    tags: ["hiring", "recruitment", "jobs", "business", "tuyen dung", "doanh nghiep"],
     width: 1080,
     height: 1350,
     variant: "poster",
     palette: PALETTES[2]!,
-    texts: ["{{Vị trí}}", "{{Mô tả}}", "{{Liên hệ}}"],
+    placeholderKeys: ["role", "description", "contact"],
   },
   // Video
   {
     id: "youtube-thumbnail",
-    name: "YouTube Thumbnail",
-    category: "Video",
+    categoryKey: "video",
     tags: ["youtube", "thumbnail", "video", "16:9"],
     width: 1280,
     height: 720,
     variant: "thumb",
     palette: PALETTES[0]!,
-    texts: ["{{Tiêu đề}}", "{{Tập}}"],
+    placeholderKeys: ["title", "episode"],
   },
   {
     id: "tiktok-cover",
-    name: "TikTok Cover",
-    category: "Video",
+    categoryKey: "video",
     tags: ["tiktok", "cover", "video", "9:16"],
     width: 1080,
     height: 1920,
     variant: "story",
     palette: PALETTES[6]!,
-    texts: ["{{Tiêu đề}}", "{{Tên kênh}}"],
+    placeholderKeys: ["title", "channelName"],
   },
   {
     id: "podcast-cover",
-    name: "Podcast Cover",
-    category: "Video",
-    tags: ["podcast", "cover", "video", "am thanh"],
+    categoryKey: "video",
+    tags: ["podcast", "cover", "video", "audio", "am thanh"],
     width: 1080,
     height: 1080,
     variant: "quote",
     palette: PALETTES[0]!,
-    texts: ["{{Tập}}", "{{Tên podcast}}"],
+    placeholderKeys: ["episode", "podcastName"],
   },
   {
     id: "livestream",
-    name: "Livestream",
-    category: "Video",
-    tags: ["livestream", "video", "truc tiep", "social"],
+    categoryKey: "video",
+    tags: ["livestream", "live", "video", "truc tiep", "social"],
     width: 1080,
     height: 1920,
     variant: "story",
     palette: PALETTES[3]!,
-    texts: ["{{Tiêu đề}}", "{{Giờ phát sóng}}", "{{Kênh}}"],
+    placeholderKeys: ["title", "airTime", "channel"],
   },
 ];
 
@@ -446,9 +434,14 @@ function shapeLayer(
   };
 }
 
+function ph(key: string): string {
+  return `{{${wt(`builtin.templates.placeholders.${key}`)}}}`;
+}
+
 function buildLayers(seed: Seed): Record<string, unknown>[] {
   const { width: W, height: H, palette: p, variant, id } = seed;
   const prefix = `tpl-${id}`;
+  const texts = seed.placeholderKeys.map(ph);
   const layers: Record<string, unknown>[] = [];
   const push = (layer: Record<string, unknown>) => layers.push(layer);
   const text = (index: number, value: string, x: number, y: number, size: number, color: string, opts = {}) =>
@@ -460,19 +453,19 @@ function buildLayers(seed: Seed): Record<string, unknown>[] {
     case "post": {
       rect(1, W * 0.72, -H * 0.1, W * 0.42, W * 0.42, p.accent, { shape: "circle", opacity: 0.9 });
       rect(2, W * 0.06, H * 0.08, W * 0.42, H * 0.095, p.accent, { radius: W * 0.012 });
-      text(0, "KHUYẾN MÃI", W * 0.085, H * 0.103, W * 0.034, p.ink, { bold: true });
-      text(1, seed.texts[0] ?? "{{Tiêu đề}}", W * 0.06, H * 0.24, W * 0.085, p.paper, {
+      text(0, wt("builtin.templates.copy.promoBadge"), W * 0.085, H * 0.103, W * 0.034, p.ink, { bold: true });
+      text(1, texts[0] ?? ph("title"), W * 0.06, H * 0.24, W * 0.085, p.paper, {
         bold: true,
         boxWidth: W * 0.86,
         lineHeight: 1.1,
       });
-      text(2, seed.texts[1] ?? "{{Mô tả}}", W * 0.06, H * 0.48, W * 0.034, p.paper, {
+      text(2, texts[1] ?? ph("description"), W * 0.06, H * 0.48, W * 0.034, p.paper, {
         boxWidth: W * 0.76,
         fontWeight: 400,
         lineHeight: 1.35,
       });
       rect(3, W * 0.06, H * 0.8, W * 0.3, H * 0.018, p.accent, { radius: 99 });
-      text(3, seed.texts[2] ?? "{{Tài khoản}}", W * 0.06, H * 0.85, W * 0.03, p.paper, {
+      text(3, texts[2] ?? ph("handle"), W * 0.06, H * 0.85, W * 0.03, p.paper, {
         fontWeight: 600,
       });
       break;
@@ -485,17 +478,17 @@ function buildLayers(seed: Seed): Record<string, unknown>[] {
         opacity: 0.35,
       });
       rect(2, W * 0.1, H * 0.78, W * 0.8, H * 0.11, p.accent, { radius: W * 0.05 });
-      text(0, seed.texts[0] ?? "{{Tiêu đề}}", W * 0.1, H * 0.16, W * 0.095, p.ink, {
+      text(0, texts[0] ?? ph("title"), W * 0.1, H * 0.16, W * 0.095, p.ink, {
         bold: true,
         boxWidth: W * 0.8,
         lineHeight: 1.08,
       });
-      text(1, seed.texts[1] ?? "{{Mô tả}}", W * 0.1, H * 0.44, W * 0.04, p.ink, {
+      text(1, texts[1] ?? ph("description"), W * 0.1, H * 0.44, W * 0.04, p.ink, {
         boxWidth: W * 0.78,
         fontWeight: 400,
         lineHeight: 1.35,
       });
-      text(2, seed.texts[2] ?? "{{Kêu gọi hành động}}", W * 0.14, H * 0.81, W * 0.04, p.ink, {
+      text(2, texts[2] ?? ph("cta"), W * 0.14, H * 0.81, W * 0.04, p.ink, {
         bold: true,
       });
       break;
@@ -505,12 +498,12 @@ function buildLayers(seed: Seed): Record<string, unknown>[] {
       rect(2, W * 0.1, H * 0.28, W * 0.14, H * 0.045, p.paper, { radius: 99 });
       rect(3, W * 0.1, H * 0.36, W * 0.14, H * 0.045, p.paper, { radius: 99, opacity: 0.7 });
       rect(4, W * 0.1, H * 0.44, W * 0.1, H * 0.045, p.paper, { radius: 99, opacity: 0.45 });
-      text(0, seed.texts[0] ?? "{{Tiêu đề}}", W * 0.4, H * 0.24, W * 0.052, p.ink, {
+      text(0, texts[0] ?? ph("title"), W * 0.4, H * 0.24, W * 0.052, p.ink, {
         bold: true,
         boxWidth: W * 0.54,
         lineHeight: 1.1,
       });
-      text(1, seed.texts[1] ?? "{{Mô tả}}", W * 0.4, H * 0.48, W * 0.024, p.ink, {
+      text(1, texts[1] ?? ph("description"), W * 0.4, H * 0.48, W * 0.024, p.ink, {
         boxWidth: W * 0.5,
         fontWeight: 400,
         lineHeight: 1.35,
@@ -519,13 +512,13 @@ function buildLayers(seed: Seed): Record<string, unknown>[] {
     }
     case "quote": {
       text(0, "“", W * 0.07, H * 0.08, W * 0.18, p.accent, { bold: true });
-      text(1, seed.texts[0] ?? "{{Nội dung}}", W * 0.12, H * 0.3, W * 0.07, p.paper, {
+      text(1, texts[0] ?? ph("content"), W * 0.12, H * 0.3, W * 0.07, p.paper, {
         bold: true,
         textAlign: "center",
         boxWidth: W * 0.76,
         lineHeight: 1.22,
       });
-      text(2, `— ${seed.texts[1] ?? "{{Tác giả}}"}`.replace("— {{", "— {{"), W * 0.12, H * 0.72, W * 0.036, p.accent, {
+      text(2, `— ${texts[1] ?? ph("author")}`, W * 0.12, H * 0.72, W * 0.036, p.accent, {
         fontWeight: 600,
         textAlign: "center",
         boxWidth: W * 0.76,
@@ -534,15 +527,17 @@ function buildLayers(seed: Seed): Record<string, unknown>[] {
     }
     case "menu": {
       rect(1, 0, 0, W, H * 0.2, p.accent, { opacity: 0.9 });
-      text(0, seed.texts[0] ?? "{{Tiêu đề}}", W * 0.07, H * 0.065, W * 0.07, p.ink, {
+      text(0, texts[0] ?? ph("title"), W * 0.07, H * 0.065, W * 0.07, p.ink, {
         bold: true,
         boxWidth: W * 0.86,
       });
       const rows = 3;
+      const itemFallbacks = ["item1", "item2", "item3"];
+      const priceFallbacks = ["price1", "price2", "price3"];
       for (let i = 0; i < rows; i++) {
         const y = H * (0.27 + i * 0.18);
-        const item = seed.texts[1 + i * 2] ?? `{{Món ${i + 1}}}`;
-        const price = seed.texts[2 + i * 2] ?? `{{Giá ${i + 1}}}`;
+        const item = texts[1 + i * 2] ?? ph(itemFallbacks[i]!);
+        const price = texts[2 + i * 2] ?? ph(priceFallbacks[i]!);
         rect(4 + i, W * 0.07, y + H * 0.05, W * 0.86, 2, p.ink, { opacity: 0.18 });
         text(3 + i * 2, item, W * 0.08, y, W * 0.04, p.ink, { bold: true });
         text(4 + i * 2, price, W * 0.62, y, W * 0.038, p.accent, {
@@ -560,18 +555,18 @@ function buildLayers(seed: Seed): Record<string, unknown>[] {
         strokeWidth: W * 0.008,
         strokeDash: [W * 0.025, W * 0.02],
       });
-      text(0, seed.texts[0] ?? "{{Tên sản phẩm}}", W * 0.13, H * 0.29, W * 0.07, p.ink, {
+      text(0, texts[0] ?? ph("productName"), W * 0.13, H * 0.29, W * 0.07, p.ink, {
         bold: true,
         textAlign: "center",
         boxWidth: W * 0.74,
       });
-      text(1, seed.texts[2] ?? "{{Mô tả}}", W * 0.1, H * 0.61, W * 0.034, p.ink, {
+      text(1, texts[2] ?? ph("description"), W * 0.1, H * 0.61, W * 0.034, p.ink, {
         fontWeight: 400,
         boxWidth: W * 0.8,
         lineHeight: 1.35,
       });
       rect(2, W * 0.08, H * 0.79, W * 0.46, H * 0.11, p.accent, { radius: W * 0.04 });
-      text(2, seed.texts[1] ?? "{{Giá}}", W * 0.13, H * 0.815, W * 0.05, p.paper, { bold: true });
+      text(2, texts[1] ?? ph("price"), W * 0.13, H * 0.815, W * 0.05, p.paper, { bold: true });
       break;
     }
     case "poster": {
@@ -582,13 +577,13 @@ function buildLayers(seed: Seed): Record<string, unknown>[] {
         opacity: 0.7,
       });
       rect(2, W * 0.08, H * 0.78, W * 0.84, H * 0.13, p.accent, { radius: W * 0.035 });
-      text(0, seed.texts[0] ?? "{{Sự kiện}}", W * 0.09, H * 0.16, Math.min(W * 0.095, H * 0.055), p.ink, {
+      text(0, texts[0] ?? ph("event"), W * 0.09, H * 0.16, Math.min(W * 0.095, H * 0.055), p.ink, {
         bold: true,
         boxWidth: W * 0.82,
         lineHeight: 1.08,
       });
-      text(1, seed.texts[1] ?? "{{Thời gian}}", W * 0.13, H * 0.81, W * 0.04, p.paper, { bold: true });
-      text(2, seed.texts[2] ?? "{{Địa điểm}}", W * 0.13, H * 0.855, W * 0.032, p.paper, {
+      text(1, texts[1] ?? ph("time"), W * 0.13, H * 0.81, W * 0.04, p.paper, { bold: true });
+      text(2, texts[2] ?? ph("location"), W * 0.13, H * 0.855, W * 0.032, p.paper, {
         fontWeight: 400,
       });
       break;
@@ -600,58 +595,66 @@ function buildLayers(seed: Seed): Record<string, unknown>[] {
         radius: W * 0.02,
       });
       rect(2, W * 0.12, H * 0.11, W * 0.76, H * 0.12, p.accent, { radius: W * 0.03 });
-      text(0, seed.texts[0] ?? "{{Sự kiện}}", W * 0.14, H * 0.13, W * 0.05, p.ink, {
+      text(0, texts[0] ?? ph("event"), W * 0.14, H * 0.13, W * 0.05, p.ink, {
         bold: true,
         boxWidth: W * 0.72,
         textAlign: "center",
       });
-      text(1, seed.texts[1] ?? "{{Thời gian}}", W * 0.15, H * 0.36, W * 0.05, p.paper, {
+      text(1, texts[1] ?? ph("time"), W * 0.15, H * 0.36, W * 0.05, p.paper, {
         bold: true,
         boxWidth: W * 0.7,
         textAlign: "center",
       });
-      text(2, seed.texts[2] ?? "{{Địa điểm}}", W * 0.15, H * 0.52, W * 0.036, p.paper, {
+      text(2, texts[2] ?? ph("location"), W * 0.15, H * 0.52, W * 0.036, p.paper, {
         fontWeight: 400,
         boxWidth: W * 0.7,
         textAlign: "center",
       });
-      text(3, `Kính mời: ${seed.texts[3] ?? "{{Tên khách}}"}`, W * 0.15, H * 0.75, W * 0.038, p.accent, {
-        bold: true,
-        boxWidth: W * 0.7,
-        textAlign: "center",
-      });
+      text(
+        3,
+        wt("builtin.templates.copy.invitedPrefix", { guest: texts[3] ?? ph("guestName") }),
+        W * 0.15,
+        H * 0.75,
+        W * 0.038,
+        p.accent,
+        {
+          bold: true,
+          boxWidth: W * 0.7,
+          textAlign: "center",
+        },
+      );
       break;
     }
     case "card": {
       rect(1, W * 0.68, 0, W * 0.32, H, p.accent, { opacity: 0.95 });
       rect(2, W * 0.72, H * 0.2, W * 0.06, W * 0.06, p.paper, { shape: "circle" });
       rect(3, W * 0.72, H * 0.36, W * 0.18, H * 0.05, p.paper, { radius: 99, opacity: 0.8 });
-      text(0, seed.texts[0] ?? "{{Họ tên}}", W * 0.07, H * 0.2, W * 0.05, p.paper, { bold: true });
-      text(1, seed.texts[1] ?? "{{Chức danh}}", W * 0.07, H * 0.34, W * 0.026, p.accent, {
+      text(0, texts[0] ?? ph("fullName"), W * 0.07, H * 0.2, W * 0.05, p.paper, { bold: true });
+      text(1, texts[1] ?? ph("jobTitle"), W * 0.07, H * 0.34, W * 0.026, p.accent, {
         fontWeight: 600,
       });
-      text(2, seed.texts[2] ?? "{{Điện thoại}}", W * 0.07, H * 0.62, W * 0.024, p.paper, {
+      text(2, texts[2] ?? ph("phone"), W * 0.07, H * 0.62, W * 0.024, p.paper, {
         fontWeight: 400,
       });
-      text(3, seed.texts[3] ?? "{{Email}}", W * 0.07, H * 0.72, W * 0.024, p.paper, {
+      text(3, texts[3] ?? ph("email"), W * 0.07, H * 0.72, W * 0.024, p.paper, {
         fontWeight: 400,
       });
       break;
     }
     case "flyer": {
       rect(1, 0, 0, W, H * 0.28, p.accent, { opacity: 0.92 });
-      text(0, seed.texts[0] ?? "{{Tiêu đề}}", W * 0.07, H * 0.085, W * 0.075, p.ink, {
+      text(0, texts[0] ?? ph("title"), W * 0.07, H * 0.085, W * 0.075, p.ink, {
         bold: true,
         boxWidth: W * 0.86,
         lineHeight: 1.08,
       });
-      text(1, seed.texts[1] ?? "{{Mô tả}}", W * 0.07, H * 0.36, W * 0.04, p.ink, {
+      text(1, texts[1] ?? ph("description"), W * 0.07, H * 0.36, W * 0.04, p.ink, {
         fontWeight: 400,
         boxWidth: W * 0.82,
         lineHeight: 1.4,
       });
       rect(2, W * 0.07, H * 0.84, W * 0.86, H * 0.09, p.ink, { radius: W * 0.03 });
-      text(2, seed.texts[2] ?? "{{Liên hệ}}", W * 0.11, H * 0.855, W * 0.036, p.paper, {
+      text(2, texts[2] ?? ph("contact"), W * 0.11, H * 0.855, W * 0.036, p.paper, {
         bold: true,
       });
       break;
@@ -659,25 +662,26 @@ function buildLayers(seed: Seed): Record<string, unknown>[] {
     case "report": {
       rect(1, 0, 0, W * 0.055, H, p.accent);
       rect(2, W * 0.12, H * 0.1, W * 0.2, H * 0.012, p.accent);
-      text(0, seed.texts[0] ?? "{{Tên báo cáo}}", W * 0.12, H * 0.24, W * 0.075, p.ink, {
+      text(0, texts[0] ?? ph("reportTitle"), W * 0.12, H * 0.24, W * 0.075, p.ink, {
         bold: true,
         boxWidth: W * 0.76,
         lineHeight: 1.12,
       });
-      text(1, seed.texts[1] ?? "{{Nhóm}}", W * 0.12, H * 0.68, W * 0.036, p.ink, { fontWeight: 600 });
-      text(2, seed.texts[2] ?? "{{Năm}}", W * 0.12, H * 0.75, W * 0.032, p.accent, {
+      text(1, texts[1] ?? ph("team"), W * 0.12, H * 0.68, W * 0.036, p.ink, { fontWeight: 600 });
+      text(2, texts[2] ?? ph("year"), W * 0.12, H * 0.75, W * 0.032, p.accent, {
         fontWeight: 600,
       });
       break;
     }
     case "summary": {
       rect(1, W * 0.07, H * 0.07, W * 0.86, H * 0.13, p.accent, { radius: W * 0.03 });
-      text(0, seed.texts[0] ?? "{{Tiêu đề}}", W * 0.1, H * 0.095, W * 0.06, p.ink, { bold: true });
+      text(0, texts[0] ?? ph("title"), W * 0.1, H * 0.095, W * 0.06, p.ink, { bold: true });
+      const pointFallbacks = ["point1", "point2", "point3"];
       for (let i = 0; i < 3; i++) {
         const y = H * (0.26 + i * 0.19);
         rect(2 + i, W * 0.07, y, W * 0.1, W * 0.1, p.accent, { shape: "circle", opacity: 0.92 });
         text(1 + i, String(i + 1), W * 0.108, y + W * 0.025, W * 0.05, p.paper, { bold: true });
-        text(4 + i, seed.texts[1 + i] ?? `{{Ý ${i + 1}}}`, W * 0.21, y + W * 0.022, W * 0.038, p.ink, {
+        text(4 + i, texts[1 + i] ?? ph(pointFallbacks[i]!), W * 0.21, y + W * 0.022, W * 0.038, p.ink, {
           fontWeight: 400,
           boxWidth: W * 0.7,
         });
@@ -695,23 +699,23 @@ function buildLayers(seed: Seed): Record<string, unknown>[] {
         strokeWidth: 2,
         opacity: 0.5,
       });
-      text(0, "CHỨNG NHẬN", W * 0.1, H * 0.2, W * 0.05, p.accent, {
+      text(0, wt("builtin.templates.copy.certificateHeading"), W * 0.1, H * 0.2, W * 0.05, p.accent, {
         bold: true,
         textAlign: "center",
         boxWidth: W * 0.8,
       });
-      text(1, seed.texts[0] ?? "{{Họ tên}}", W * 0.1, H * 0.34, W * 0.065, p.paper, {
+      text(1, texts[0] ?? ph("fullName"), W * 0.1, H * 0.34, W * 0.065, p.paper, {
         bold: true,
         textAlign: "center",
         boxWidth: W * 0.8,
       });
-      text(2, seed.texts[1] ?? "{{Thành tích}}", W * 0.15, H * 0.52, W * 0.034, p.paper, {
+      text(2, texts[1] ?? ph("achievement"), W * 0.15, H * 0.52, W * 0.034, p.paper, {
         fontWeight: 400,
         textAlign: "center",
         boxWidth: W * 0.7,
         lineHeight: 1.35,
       });
-      text(3, seed.texts[2] ?? "{{Ngày}}", W * 0.1, H * 0.78, W * 0.028, p.accent, {
+      text(3, texts[2] ?? ph("date"), W * 0.1, H * 0.78, W * 0.028, p.accent, {
         fontWeight: 600,
         textAlign: "center",
         boxWidth: W * 0.8,
@@ -721,7 +725,7 @@ function buildLayers(seed: Seed): Record<string, unknown>[] {
     case "thumb": {
       rect(1, -W * 0.05, H * 0.56, W * 1.1, H * 0.1, p.accent, { opacity: 0.95 });
       rect(2, W * 0.75, -H * 0.2, W * 0.45, W * 0.45, p.accent, { shape: "circle", opacity: 0.3 });
-      text(0, seed.texts[0] ?? "{{Tiêu đề}}", W * 0.06, H * 0.18, W * 0.078, p.paper, {
+      text(0, texts[0] ?? ph("title"), W * 0.06, H * 0.18, W * 0.078, p.paper, {
         bold: true,
         outline: p.ink,
         outlineWidth: W * 0.008,
@@ -729,7 +733,7 @@ function buildLayers(seed: Seed): Record<string, unknown>[] {
         lineHeight: 1.06,
       });
       rect(3, W * 0.06, H * 0.82, W * 0.22, H * 0.09, p.paper, { radius: W * 0.02 });
-      text(1, seed.texts[1] ?? "{{Tập}}", W * 0.09, H * 0.842, W * 0.032, p.ink, { bold: true });
+      text(1, texts[1] ?? ph("episode"), W * 0.09, H * 0.842, W * 0.032, p.ink, { bold: true });
       break;
     }
   }
@@ -752,30 +756,42 @@ function extractPlaceholders(layers: Record<string, unknown>[]): TemplatePlaceho
 }
 
 function buildBuiltin(seed: Seed): TemplateDef {
-  const layers = buildLayers(seed);
   const palette = seed.palette;
-  const page: TemplatePage = {
-    name: "Trang 1",
-    width: seed.width,
-    height: seed.height,
-    background: {
-      kind: "gradient",
-      colors: [palette.bg1, palette.bg2],
-      angle: seed.variant === "story" || seed.variant === "poster" ? 160 : 135,
-    },
-    layersJson: JSON.stringify(layers),
-    groupsJson: "[]",
+  const buildPages = (): TemplatePage[] => {
+    const layers = buildLayers(seed);
+    return [
+      {
+        name: wt("builtin.files.pageName", { n: 1 }),
+        width: seed.width,
+        height: seed.height,
+        background: {
+          kind: "gradient",
+          colors: [palette.bg1, palette.bg2],
+          angle: seed.variant === "story" || seed.variant === "poster" ? 160 : 135,
+        },
+        layersJson: JSON.stringify(layers),
+        groupsJson: "[]",
+      },
+    ];
   };
   return {
     format: TEMPLATE_FORMAT,
     version: 1,
     id: `builtin-${seed.id}`,
-    name: seed.name,
-    category: seed.category,
+    get name() {
+      return wt(`builtin.templates.items.${seed.id}`);
+    },
+    get category() {
+      return categoryLabel(seed.categoryKey);
+    },
     tags: seed.tags,
     size: { width: seed.width, height: seed.height },
-    pages: [page],
-    placeholders: extractPlaceholders(layers),
+    get pages() {
+      return buildPages();
+    },
+    get placeholders() {
+      return extractPlaceholders(buildLayers(seed));
+    },
     source: "builtin",
   };
 }
@@ -786,8 +802,8 @@ export function normalizeSearch(value: string): string {
   return value
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d")
-    .replace(/Đ/g, "D")
+    .replace(/\u0111/g, "d")
+    .replace(/\u0110/g, "D")
     .toLowerCase()
     .trim();
 }
@@ -831,7 +847,7 @@ export async function instantiateTemplatePages(
     const { cloneLayersWithNewIds } = await import("./pages");
     const cloned = cloneLayersWithNewIds(rawLayers, groups, true);
     out.push({
-      name: page.name ?? `Trang ${index + 1}`,
+      name: page.name ?? wt("builtin.files.pageName", { n: index + 1 }),
       width: page.width || template.size.width,
       height: page.height || template.size.height,
       background: page.background,
@@ -858,7 +874,7 @@ export async function materializeTemplatePages(
     if (bg.kind === "image") {
       const hash = bg.ref.startsWith("blob-ref://") ? bg.ref.slice("blob-ref://".length) : bg.ref;
       const blob = await loadBlob(hash);
-      if (!blob) throw new Error("Thiếu ảnh nền của mẫu.");
+      if (!blob) throw new Error(wt("builtin.templates.missingBg"));
       file = new File([blob], `${template.name}-${options.name ?? "page"}.png`, {
         type: blob.type || "image/png",
       });
@@ -950,8 +966,8 @@ export async function templateFromPages(
     format: TEMPLATE_FORMAT,
     version: 1,
     id: meta.id ?? `user-${now}-${Math.random().toString(36).slice(2, 8)}`,
-    name: meta.name.trim().slice(0, 80) || "Mẫu của tôi",
-    category: meta.category || "Mạng xã hội",
+    name: meta.name.trim().slice(0, 80) || wt("builtin.templates.defaultName"),
+    category: meta.category || categoryLabel("social"),
     tags: meta.tags ?? [],
     size: { width: pages[0]?.width ?? 1080, height: pages[0]?.height ?? 1080 },
     pages: templatePages,

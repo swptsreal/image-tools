@@ -18,6 +18,7 @@ import { runServerTool } from '../lib/run-tool';
 import EditorCanvas from '../components/EditorCanvas';
 import QuickToolbar from '../components/QuickToolbar';
 import LayerDock from '../components/LayerDock';
+import StatusFooter from '../components/StatusFooter';
 import InspectorTabs from '../components/InspectorTabs';
 import ToolGroupTabs from '../components/ToolGroupTabs';
 import IdPhotoQuick from '../panels/IdPhotoQuick';
@@ -30,7 +31,7 @@ const WORK_KEY = 'it_editor_work';
 
 export default function EditorPage() {
   const { toolId } = useEditor();
-  const { t } = useI18n();
+  const { t, path } = useI18n();
   const tools = useTools();
   const tool =
     tools.find((item) => item.id === toolId) ??
@@ -211,12 +212,12 @@ export default function EditorPage() {
   useEffect(() => {
     if (exhausted) {
       notify(
-        `Đã dùng hết ${state.usage.limit} lượt miễn phí hôm nay. Lượt đặt lại lúc 00:00 UTC.`,
+        t('editor.page.limitExhausted', { limit: state.usage.limit }),
         "warn",
         0,
       );
     }
-  }, [exhausted, state.usage.limit, notify]);
+  }, [exhausted, state.usage.limit, notify, t]);
 
   function setParam(name: string, value: unknown) {
     setParams((prev) => ({ ...prev, [name]: value }));
@@ -271,8 +272,12 @@ export default function EditorPage() {
     setBusyKey(item.key);
     setProgress(
       total > 1
-        ? `Đang xử lý ${index + 1}/${total} — ${item.file.name}`
-        : `Đang xử lý — ${item.file.name}`
+        ? t('editor.page.processingMulti', {
+            index: index + 1,
+            total,
+            name: item.file.name,
+          })
+        : t('editor.page.processingSingle', { name: item.file.name })
     );
 
     const job = await runServerTool({
@@ -306,7 +311,7 @@ export default function EditorPage() {
       if (job && job.warnings.length > 0) {
         notify(job.warnings[0]!, 'warn', 7000);
       } else {
-        notify('Đã xử lý ảnh.', 'success');
+        notify(t('editor.page.processedSuccess'), 'success');
       }
       return true;
     } catch (err) {
@@ -316,10 +321,12 @@ export default function EditorPage() {
         try {
           applyUsage((await api.state()).usage);
         } catch {
-          /* bỏ qua */
+          /* ignore */
         }
       } else {
-        setError(err instanceof Error ? err.message : 'Xử lý thất bại.');
+        setError(
+          err instanceof Error ? err.message : t('editor.page.processingFailed')
+        );
       }
       return false;
     } finally {
@@ -366,11 +373,11 @@ export default function EditorPage() {
         try {
           applyUsage((await api.state()).usage);
         } catch {
-          /* bỏ qua */
+          /* ignore */
         }
       } else {
         setError(
-          err instanceof Error ? err.message : 'Xử lý hàng loạt thất bại.'
+          err instanceof Error ? err.message : t('editor.page.batchFailed')
         );
       }
     } finally {
@@ -399,15 +406,23 @@ export default function EditorPage() {
   async function quickEdit(kind: 'rotL' | 'rotR' | 'flipH' | 'flipV') {
     if (!active || busy) return;
 
-    setGlobalProgress('Đang xoay/lật ảnh…');
+    setGlobalProgress(t('editor.page.rotatingProgress'));
     try {
       const { rotateDocument } = await import('../lib/rotate');
       const { file, transform } = await rotateDocument(active, kind);
-      replacePending(active.key, file, false, 'Xoay/Lật', transform);
+      replacePending(
+        active.key,
+        file,
+        false,
+        t('editor.actions.rotateFlipHistory'),
+        transform
+      );
       setDirty(true);
-      notify('Đã xoay/lật ảnh.', 'success');
+      notify(t('editor.page.rotatedSuccess'), 'success');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không chỉnh được ảnh.');
+      setError(
+        err instanceof Error ? err.message : t('editor.page.editFailed')
+      );
     } finally {
       clearProgress();
     }
@@ -418,7 +433,7 @@ export default function EditorPage() {
 
     setZipping(true);
     setError(null);
-    setGlobalProgress('Đang tạo ZIP…');
+    setGlobalProgress(t('download.creatingZip'));
     try {
       const { buildZip, downloadBytes } = await import('../lib/zip');
       const bytes = await buildZip(
@@ -426,9 +441,11 @@ export default function EditorPage() {
         (url) => api.fetchBytes(url)
       );
       downloadBytes(bytes, `image-tools-${Date.now()}.zip`);
-      notify(`Đã tạo ZIP ${pending.length} ảnh.`, 'success');
+      notify(t('download.zipReady', { count: pending.length }), 'success');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không tạo được ZIP.');
+      setError(
+        err instanceof Error ? err.message : t('download.exportError')
+      );
     } finally {
       setZipping(false);
       clearProgress();
@@ -439,7 +456,7 @@ export default function EditorPage() {
     if (!active) return;
     setSheetBusy(true);
     setError(null);
-    setGlobalProgress('Đang tạo khổ in PDF…');
+    setGlobalProgress(t('editor.page.creatingSheet'));
     try {
       const [{ photoSheet }, { downloadBytes }] = await Promise.all([
         import('../lib/pdf'),
@@ -451,10 +468,15 @@ export default function EditorPage() {
         photoHeightPx: meta?.height ?? 472,
       });
 
-      downloadBytes(sheet.bytes, `kho-in-${Date.now()}.pdf`);
-      notify('Đã tạo khổ in PDF.', 'success');
+      downloadBytes(
+        sheet.bytes,
+        `${t('editor.page.sheetFilePrefix')}-${Date.now()}.pdf`
+      );
+      notify(t('editor.page.sheetCreated'), 'success');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không tạo được khổ in.');
+      setError(
+        err instanceof Error ? err.message : t('editor.page.sheetFailed')
+      );
     } finally {
       setSheetBusy(false);
       clearProgress();
@@ -470,7 +492,10 @@ export default function EditorPage() {
         if (available.length === 0) {
           return (
             <div className="notice warn" key={control.name}>
-              Ảnh hiện tại ({activeSize?.w}×{activeSize?.h}px) vượt giới hạn tăng độ nét AI — không còn mức phóng khả dụng.
+              {t('editor.page.upscaleExceeded', {
+                width: activeSize?.w ?? 0,
+                height: activeSize?.h ?? 0,
+              })}
             </div>
           );
         }
@@ -482,11 +507,21 @@ export default function EditorPage() {
         const tip =
           factorNum === 4
             ? activeSize
-              ? `Chi tiết hơn, chậm hơn — phóng ${activeSize.w}×${activeSize.h} → ${activeSize.w * 4}×${activeSize.h * 4}px.`
-              : 'Chi tiết hơn, chậm hơn — phóng to 4× bằng AI (cho ảnh nhỏ ≤ 640×640).'
+              ? t('editor.page.upscaleTip4xSized', {
+                  width: activeSize.w,
+                  height: activeSize.h,
+                  outWidth: activeSize.w * 4,
+                  outHeight: activeSize.h * 4,
+                })
+              : t('editor.page.upscaleTip4x')
             : activeSize
-              ? `Nhanh — phóng ${activeSize.w}×${activeSize.h} → ${activeSize.w * 2}×${activeSize.h * 2}px.`
-              : 'Nhanh — phóng to 2× bằng AI.';
+              ? t('editor.page.upscaleTip2xSized', {
+                  width: activeSize.w,
+                  height: activeSize.h,
+                  outWidth: activeSize.w * 2,
+                  outHeight: activeSize.h * 2,
+                })
+              : t('editor.page.upscaleTip2x');
         return (
           <div className="field" key={control.name}>
             <label htmlFor={`c-${control.name}`}>{control.label}</label>
@@ -656,9 +691,8 @@ export default function EditorPage() {
             {batchConfirm && (
               <div className="notice batch-confirm">
                 <span>
-                  Đã áp dụng thử cho ảnh đang chọn. Áp dụng cho{' '}
-                  {batchConfirm.length} ảnh còn lại?{' '}
-                  <b>{batchConfirm.length} lượt</b>.
+                  {t('editor.page.batchConfirmPrompt', { count: batchConfirm.length })}{' '}
+                  <b>{t('editor.page.batchConfirmCredits', { count: batchConfirm.length })}</b>.
                 </span>
                 <span style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
                   <button
@@ -666,14 +700,14 @@ export default function EditorPage() {
                     className="btn btn-sm"
                     onClick={() => setBatchConfirm(null)}
                   >
-                    Huỷ
+                    {t('common.cancel')}
                   </button>
                   <button
                     type="button"
                     className="btn btn-sm btn-primary"
                     onClick={() => void runBatch(batchConfirm)}
                   >
-                    Chạy {batchConfirm.length} ảnh
+                    {t('editor.page.batchConfirmRun', { count: batchConfirm.length })}
                   </button>
                 </span>
               </div>
@@ -698,7 +732,9 @@ export default function EditorPage() {
         <div className="filmstrip">
           <div className="film-head">
             <span>
-              {pending.length} ảnh
+              {pending.length === 1
+                ? t('editor.page.imageCountOne')
+                : t('editor.page.imageCountMany', { count: pending.length })}
             </span>
             <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               {tool.id === 'id-photo' && active && (
@@ -708,7 +744,7 @@ export default function EditorPage() {
                   onClick={() => void downloadSheet()}
                   disabled={sheetBusy}
                 >
-                  {sheetBusy ? 'Đang tạo…' : 'Khổ in PDF'}
+                  {sheetBusy ? t('download.creating') : t('editor.page.printSheetPdf')}
                 </button>
               )}
               <button
@@ -716,8 +752,8 @@ export default function EditorPage() {
                 className="zoom-btn"
                 onClick={() => active && undoPending(active.key)}
                 disabled={!canUndo || busy}
-                title="Hoàn tác"
-                aria-label="Hoàn tác"
+                title={t('editor.actions.undo')}
+                aria-label={t('editor.actions.undo')}
               >
                 <Undo2 size={14} />
               </button>
@@ -726,8 +762,8 @@ export default function EditorPage() {
                 className="zoom-btn"
                 onClick={() => active && redoPending(active.key)}
                 disabled={!canRedo || busy}
-                title="Làm lại"
-                aria-label="Làm lại"
+                title={t('editor.actions.redo')}
+                aria-label={t('editor.actions.redo')}
               >
                 <Redo2 size={14} />
               </button>
@@ -737,8 +773,8 @@ export default function EditorPage() {
                   className="zoom-btn film-icon-danger"
                   onClick={() => setConfirmAction('clear')}
                   disabled={busy}
-                  title="Bỏ tất cả"
-                  aria-label="Bỏ tất cả"
+                  title={t('editor.page.clearAll')}
+                  aria-label={t('editor.page.clearAll')}
                 >
                   <Trash2 size={14} aria-hidden="true" />
                 </button>
@@ -749,8 +785,8 @@ export default function EditorPage() {
                   className="zoom-btn"
                   onClick={() => setConfirmAction('download')}
                   disabled={zipping}
-                  title={zipping ? 'Đang nén…' : 'Tải tất cả (.zip)'}
-                  aria-label="Tải tất cả (.zip)"
+                  title={zipping ? t('editor.page.compressing') : t('editor.page.downloadAllZip')}
+                  aria-label={t('editor.page.downloadAllZip')}
                 >
                   {zipping ? (
                     <span className="spin" aria-hidden="true" />
@@ -767,8 +803,8 @@ export default function EditorPage() {
               type="button"
               className="film-item"
               onClick={pick}
-              title="Thêm ảnh"
-              aria-label="Thêm ảnh"
+              title={t('editor.page.addImages')}
+              aria-label={t('editor.page.addImages')}
               style={{
                 display: 'grid',
                 placeItems: 'center',
@@ -799,7 +835,7 @@ export default function EditorPage() {
                     e.stopPropagation();
                     removeImage(item.key);
                   }}
-                  aria-label={`Bỏ ${item.file.name}`}
+                  aria-label={t('editor.page.removeImage', { name: item.file.name })}
                 >
                   <X size={10} aria-hidden="true" />
                 </button>
@@ -835,17 +871,18 @@ export default function EditorPage() {
             </div>
           )}
         </div>
+        <StatusFooter />
         <button
           type="button"
           className="inspector-fab"
           onClick={() => setInspectorOpen((value) => !value)}
-          aria-label={inspectorOpen ? 'Đóng bảng công cụ' : 'Mở bảng công cụ'}
+          aria-label={inspectorOpen ? t('editor.shell.closeToolsPanel') : t('editor.shell.openToolsPanel')}
           aria-expanded={inspectorOpen}
           aria-controls="editor-inspector"
-          title="Công cụ & layer"
+          title={t('editor.shell.toolsAndLayers')}
         >
           <SlidersHorizontal size={17} aria-hidden="true" />
-          <span>Công cụ</span>
+          <span>{t('editor.shell.toolsLabel')}</span>
         </button>
       </div>
 
@@ -853,7 +890,7 @@ export default function EditorPage() {
         <button
           type="button"
           className="inspector-backdrop"
-          aria-label="Đóng bảng công cụ"
+          aria-label={t('editor.shell.closeToolsPanel')}
           onClick={() => setInspectorOpen(false)}
         />
       )}
@@ -861,14 +898,14 @@ export default function EditorPage() {
       <aside
         id="editor-inspector"
         className={`inspector${inspectorOpen ? ' open' : ''}`}
-        aria-label="Bảng công cụ"
+        aria-label={t('editor.shell.toolsPanelAria')}
       >
         <button
           type="button"
           className="inspector-close"
           onClick={() => setInspectorOpen(false)}
-          aria-label="Đóng bảng công cụ"
-          title="Đóng"
+          aria-label={t('editor.shell.closeToolsPanel')}
+          title={t('common.close')}
         >
           <X size={17} aria-hidden="true" />
         </button>
@@ -877,12 +914,12 @@ export default function EditorPage() {
         ) : tool.id === 'remove-bg' ? (
           <InspectorTabs
             tabs={[
-              { id: 'remove', label: 'Xoá nền', badge: 'AI' },
-              { id: 'replace', label: 'Thay nền' },
+              { id: 'remove', label: t('editor.page.removeBgTab'), badge: 'AI' },
+              { id: 'replace', label: t('editor.page.replaceBgTab') },
             ]}
             activeId={bgTab}
             onSelect={(id) => setBgTab(id as 'remove' | 'replace')}
-            ariaLabel="Xoá nền hoặc thay nền"
+            ariaLabel={t('editor.page.bgTabsAria')}
           />
         ) : (
           <InspectorTabs
@@ -900,7 +937,7 @@ export default function EditorPage() {
             <div
               className="seg-tabs"
               role="tablist"
-              aria-label="Cách cắt ảnh thẻ"
+              aria-label={t('editor.page.idPhotoModeAria')}
             >
               <button
                 type="button"
@@ -909,7 +946,7 @@ export default function EditorPage() {
                 className={`seg-tab${idTab === 'ai' ? ' active' : ''}`}
                 onClick={() => setIdTab('ai')}
               >
-                Cắt AI
+                {t('editor.page.idPhotoAiCrop')}
               </button>
               <button
                 type="button"
@@ -918,7 +955,7 @@ export default function EditorPage() {
                 className={`seg-tab${idTab === 'quick' ? ' active' : ''}`}
                 onClick={() => setIdTab('quick')}
               >
-                Cắt nhanh
+                {t('editor.page.idPhotoQuickCrop')}
               </button>
             </div>
           )}
@@ -937,11 +974,11 @@ export default function EditorPage() {
 
               {(tool.id === 'resize' || tool.id === 'crop') && (
                 <div className="field">
-                  <label>Kích thước nhanh</label>
+                  <label>{t('editor.page.quickSizes')}</label>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {PRESETS.map((preset) => (
                       <button
-                        key={preset.label}
+                        key={preset.id}
                         type="button"
                         className="btn btn-sm btn-ghost"
                         onClick={() =>
@@ -952,7 +989,7 @@ export default function EditorPage() {
                           }))
                         }
                       >
-                        {preset.label}
+                        {t(`editor.presets.${preset.id}`)}
                       </button>
                     ))}
                   </div>
@@ -969,9 +1006,10 @@ export default function EditorPage() {
                   style={{ marginTop: 2 }}
                 />
                 <span>
-                  Ảnh gửi tới Cloudflare Images, xoá sau{' '}
-                  {state.config.fileTtlHours} giờ.{' '}
-                  <a href="/privacy">Chi tiết</a>
+                  {t('editor.page.cloudflarePrivacy', {
+                    hours: state.config.fileTtlHours,
+                  })}{' '}
+                  <a href={path('/privacy')}>{t('editor.page.privacyDetails')}</a>
                 </span>
               </div>
             </>
@@ -992,7 +1030,7 @@ export default function EditorPage() {
               {busy && !busyAll ? (
                 <>
                   <span className="spin" aria-hidden="true" />
-                  Đang xử lý…
+                  {t('common.processing')}
                 </>
               ) : (
                 tool.title
@@ -1008,7 +1046,7 @@ export default function EditorPage() {
                 onClick={() => void applyRepresentative()}
                 disabled={busy || !active || exhausted}
               >
-                {`Áp dụng tất cả (${pending.length})`}
+                {t('editor.page.applyAll', { count: pending.length })}
               </button>
             )}
           </div>
@@ -1030,9 +1068,9 @@ export default function EditorPage() {
 
       <ConfirmDialog
         open={confirmAction === 'clear'}
-        title="Bỏ tất cả ảnh?"
-        message={`Xoá toàn bộ ${pending.length} ảnh khỏi khay làm việc. Thao tác này không thể hoàn tác.`}
-        confirmLabel="Bỏ tất cả"
+        title={t('editor.page.clearConfirmTitle')}
+        message={t('editor.page.clearConfirmMessage', { count: pending.length })}
+        confirmLabel={t('editor.page.clearAll')}
         danger
         onCancel={() => setConfirmAction(null)}
         onConfirm={() => {
@@ -1043,9 +1081,9 @@ export default function EditorPage() {
 
       <ConfirmDialog
         open={confirmAction === 'download'}
-        title="Tải tất cả ảnh (.zip)?"
-        message={`Nén và tải xuống toàn bộ ${pending.length} ảnh đang có trong khay thành một file .zip.`}
-        confirmLabel="Tải xuống"
+        title={t('editor.page.downloadConfirmTitle')}
+        message={t('editor.page.downloadConfirmMessage', { count: pending.length })}
+        confirmLabel={t('editor.page.downloadConfirmAction')}
         onCancel={() => setConfirmAction(null)}
         onConfirm={() => {
           setConfirmAction(null);
@@ -1061,25 +1099,25 @@ export default function EditorPage() {
           items={[
             {
               id: 'select',
-              label: 'Chọn ảnh này',
+              label: t('editor.page.selectThisImage'),
               onSelect: () => setActiveKey(filmMenu.key),
             },
             {
               id: 'download',
-              label: 'Tải ảnh này',
+              label: t('editor.page.downloadThisImage'),
               icon: Download,
               onSelect: downloadFilm,
             },
             {
               id: 'copy',
-              label: 'Copy ảnh',
+              label: t('editor.page.copyImage'),
               icon: Copy,
               onSelect: () => void copyFilm(),
             },
             { kind: 'separator' },
             {
               id: 'remove',
-              label: 'Xoá khỏi khay',
+              label: t('editor.page.removeFromTray'),
               icon: Trash2,
               danger: true,
               onSelect: () => removeImage(filmMenu.key),

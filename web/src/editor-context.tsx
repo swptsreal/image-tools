@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { DEFAULT_TOOL_ID, TOOLS, isEditorPath, toolByPath } from "./tools";
 import { localizePath, parseLocalePath } from "../../shared/i18n";
 import { useI18n } from "./i18n/I18nProvider";
+import { wt } from "./i18n/locale";
 
 const TOOL_KEY = "it_tool";
 
@@ -76,6 +77,6 @@ export function EditorProvider({ children }: { children: ReactNode }) {
 
 export function useEditor(): EditorContextValue {
   const ctx = useContext(Ctx);
-  if (!ctx) throw new Error("EditorProvider chưa được bọc ngoài ứng dụng");
+  if (!ctx) throw new Error(wt("builtin.context.editorProvider"));
   return ctx;
 }

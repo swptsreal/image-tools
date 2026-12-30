@@ -1,6 +1,7 @@
 /** Multi-page document helpers: page seeds, background files, clone/serialize ký. */
 
 import type { GuideLine, Layer, LayerGroup } from "./layers";
+import { wt } from "../i18n/locale";
 
 export type PageBackgroundKind = "image" | "solid" | "transparent";
 
@@ -61,12 +62,12 @@ export const WARN_PAGES = 50;
 export function validatePageSize(width: number, height: number): string | null {
   const w = Math.round(width);
   const h = Math.round(height);
-  if (!Number.isFinite(w) || !Number.isFinite(h)) return "Kích thước phải là số.";
+  if (!Number.isFinite(w) || !Number.isFinite(h)) return wt("builtin.pages.sizeMustBeNumber");
   if (w < MIN_PAGE_SIDE || h < MIN_PAGE_SIDE || w > MAX_PAGE_SIDE || h > MAX_PAGE_SIDE) {
-    return `Kích thước mỗi cạnh phải từ ${MIN_PAGE_SIDE} đến ${MAX_PAGE_SIDE}px.`;
+    return wt("builtin.pages.sizeOutOfRange", { min: MIN_PAGE_SIDE, max: MAX_PAGE_SIDE });
   }
   if (w * h > MAX_PAGE_PIXELS) {
-    return "Tổng số pixel vượt 40MP. Hãy chọn kích thước nhỏ hơn.";
+    return wt("builtin.pages.pixelsExceeded");
   }
   return null;
 }
@@ -96,7 +97,7 @@ export async function createBackgroundFile(opts: BackgroundOptions): Promise<Fil
   canvas.width = Math.round(width);
   canvas.height = Math.round(height);
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Trình duyệt không hỗ trợ canvas.");
+  if (!ctx) throw new Error(wt("builtin.canvas.unsupported"));
   if (opts.gradient && opts.gradient.colors.length >= 2) {
     const angle = ((opts.gradient.angle ?? 135) * Math.PI) / 180;
     const cx = canvas.width / 2;
@@ -118,7 +119,7 @@ export async function createBackgroundFile(opts: BackgroundOptions): Promise<Fil
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
   const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((value) => (value ? resolve(value) : reject(new Error("Không tạo được nền trang."))), "image/png");
+    canvas.toBlob((value) => (value ? resolve(value) : reject(new Error(wt("builtin.pages.backgroundCreateFailed")))), "image/png");
   });
   const name = opts.name ?? `design-${canvas.width}x${canvas.height}.png`;
   return new File([blob], name, { type: "image/png" });

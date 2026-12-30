@@ -1,5 +1,7 @@
 /** Vẽ các hình dựng sẵn dùng chung cho canvas editor và khi flatten/export. */
 
+import { wt } from "../i18n/locale";
+
 export type ShapeKind =
   | "rect"
   | "square"
@@ -12,15 +14,33 @@ export type ShapeKind =
   | "star";
 
 export const SHAPE_LABELS: Record<ShapeKind, string> = {
-  rect: "Chữ nhật",
-  square: "Vuông",
-  ellipse: "Ellipse",
-  circle: "Tròn",
-  line: "Đường thẳng",
-  arrow: "Mũi tên",
-  curve: "Đường cong",
-  triangle: "Tam giác",
-  star: "Ngôi sao",
+  get rect() {
+    return wt("builtin.shapes.rect");
+  },
+  get square() {
+    return wt("builtin.shapes.square");
+  },
+  get ellipse() {
+    return wt("builtin.shapes.ellipse");
+  },
+  get circle() {
+    return wt("builtin.shapes.circle");
+  },
+  get line() {
+    return wt("builtin.shapes.line");
+  },
+  get arrow() {
+    return wt("builtin.shapes.arrow");
+  },
+  get curve() {
+    return wt("builtin.shapes.curve");
+  },
+  get triangle() {
+    return wt("builtin.shapes.triangle");
+  },
+  get star() {
+    return wt("builtin.shapes.star");
+  },
 };
 
 export const SHAPE_ORDER: ShapeKind[] = [
@@ -106,17 +126,14 @@ function starPath(
   ctx.closePath();
 }
 
-/**
- * Vẽ hình theo toạ độ ảnh gốc. `scale` chỉ nhân kích thước/độ dày,
- * giữ nguyên gốc toạ độ như cách render layer hiện tại.
- */
+/** Vẽ hình theo toạ độ ảnh gốc, nhân đồng bộ cả vị trí (x, y) lẫn kích thước theo `scale`. */
 export function drawShape(
   ctx: CanvasRenderingContext2D,
   style: ShapeStyle,
   scale = 1,
 ) {
-  const x = style.x;
-  const y = style.y;
+  const x = style.x * scale;
+  const y = style.y * scale;
   const w = style.width * scale;
   const h = style.height * scale;
   const closed = isClosedShape(style.shape);

@@ -1,6 +1,6 @@
 # PRD v2.7 — Đa ngôn ngữ en/vi (i18n)
 
-**Trạng thái:** Đang triển khai — **Phase 0 + Phase 1 đã xong** (29/12/2026): nền tảng i18n, URL EN mặc định + `/vi`, language switch, SEO/hreflang/sitemap song ngữ, API messages, tool metadata, Home/Footer/Privacy/Licenses/Download/Grid/Command Palette/Status. Phase 2–3 (dịch toàn bộ panel chuyên sâu + template/resource/recipe/Agent) là bước tiếp theo.  
+**Trạng thái:** **Đã triển khai & deploy Phase 0–4** (30/12/2026 — Cloudflare Version ID `71528fde-a443-4bdf-bd2c-e07c63935a9f`): nền tảng i18n modular (2.344 key EN/VI parity), URL EN mặc định + `/vi`, lazy-load catalog `vi` (chunk riêng ~33.8 KB gzip), toàn bộ shell/panel/ComposePanel/LayerDock/DesignDrawer/Gemini Agent/built-in templates-resources-recipes-licenses/API messages/SEO song ngữ, rail đã giữ đúng thứ tự 11 nút. Còn lại các hạng mục thủ công: review câu chữ EN & gửi lại sitemap GSC.  
 **Ngày:** 29/12/2026  
 **Liên quan:** [`V2-STATUS.md`](V2-STATUS.md) · [`PRD-v2.6.md`](PRD-v2.6.md) · [`PRD-v2.5.md`](PRD-v2.5.md)
 
@@ -438,16 +438,16 @@ Ví dụ một cặp entry:
 - Chạy lại bộ test hiện có (tối thiểu các check chính: `check-unified`, `check-download`, `check-v25-*`, `check-v26-*`, `check-number-inputs`, `check-grid-split`, `check-mobile`, `check-adjustments-style`…) ở locale `en` mặc định; bổ sung biến thể `/vi` cho các luồng chính.
 
 ### 6.2 Tiêu chí nghiệm thu
-- [ ] Tất cả URL công khai có bản EN (root) và VI (`/vi/...`), canonical/hreflang đúng, sitemap song ngữ hợp lệ.
-- [ ] Chuyển ngôn ngữ không reload mất trạng thái; không ảnh hưởng IndexedDB/document v2.3–v2.6.
-- [ ] Không còn literal tiếng Việt hardcode trong UI EN (trừ allowlist đã định nghĩa); bản VI đầy đủ.
-- [ ] Không có missing key/placeholder mismatch khi build.
-- [ ] Layout mobile/tablet/desktop không tràn ngang ở cả 2 ngôn ngữ.
-- [ ] API errors/warnings/limit messages trả đúng ngôn ngữ theo request (mặc định EN).
-- [ ] Agent Gemini + template/resource/recipe built-in hoạt động đúng cả EN/VI.
-- [ ] `npm run typecheck` + `npm --prefix web run build` pass; `en` default không phình bundle quá ngưỡng; `vi` lazy load.
-- [ ] Privacy/Licenses EN & VI được review; không dịch sai điều khoản/giấy phép.
-- [ ] Bản EN đã review thủ công trước khi phát hành/index.
+- [x] Tất cả URL công khai có bản EN (root) và VI (`/vi/...`), canonical/hreflang đúng, sitemap song ngữ hợp lệ (`check-seo-i18n.mjs` 11/11 PASS).
+- [x] Chuyển ngôn ngữ không reload mất trạng thái; không ảnh hưởng IndexedDB/document v2.3–v2.6 (`check-i18n.mjs` 13/13 PASS).
+- [x] Không còn literal tiếng Việt hardcode trong UI EN (trừ allowlist đã định nghĩa); bản VI đầy đủ (`check-i18n-parity.mjs` 2.344 key PASS).
+- [x] Không có missing key/placeholder mismatch khi build (`vi satisfies typeof en` + `check-i18n-parity.mjs`).
+- [x] Layout mobile/tablet/desktop không tràn ngang ở cả 2 ngôn ngữ (`enOverflow=0px`, `viOverflow=0px` tại `390×844`).
+- [x] API errors/warnings/limit messages trả đúng ngôn ngữ theo request (mặc định EN, `x-it-locale: vi` trả VI).
+- [x] Agent Gemini + template/resource/recipe built-in hoạt động đúng cả EN/VI.
+- [x] `npm run typecheck` + `npm --prefix web run build` pass; `en` default không phình bundle quá ngưỡng; `vi` lazy load (`dist/assets/vi-*.js` 99.54 kB / 33.80 kB gzip).
+- [ ] Privacy/Licenses EN & VI được review thủ công; không dịch sai điều khoản/giấy phép.
+- [ ] Bản EN đã review thủ công trước khi phát hành/index & gửi lại sitemap GSC sau khi deploy.
 
 ---
 

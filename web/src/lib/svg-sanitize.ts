@@ -1,5 +1,7 @@
 /** Sanitize SVG trước khi lưu/nhập: chống script, event, URL ngoài, DOCTYPE/ENTITY. */
 
+import { wt } from "../i18n/locale";
+
 const FORBIDDEN_TAGS = new Set([
   "script",
   "foreignobject",
@@ -55,7 +57,7 @@ function cleanElement(el: Element, warnings: string[]): void {
     const tag = child.localName.toLowerCase();
     if (FORBIDDEN_TAGS.has(tag)) {
       child.remove();
-      if (warnings.length < 12) warnings.push(`Đã loại bỏ <${child.localName}>.`);
+      if (warnings.length < 12) warnings.push(wt("builtin.svgSanitize.removedTag", { tag: child.localName }));
       continue;
     }
     cleanElement(child, warnings);
@@ -67,13 +69,13 @@ function cleanElement(el: Element, warnings: string[]): void {
     const value = attr.value;
     if (name.startsWith("on") || local.startsWith("on")) {
       el.removeAttribute(attr.name);
-      if (warnings.length < 12) warnings.push(`Đã loại bỏ thuộc tính ${attr.name}.`);
+      if (warnings.length < 12) warnings.push(wt("builtin.svgSanitize.removedAttr", { attr: attr.name }));
       continue;
     }
     if (local === "href" || local === "src") {
       if (!isSafeHref(value)) {
         el.removeAttribute(attr.name);
-        if (warnings.length < 12) warnings.push("Đã loại bỏ tham chiếu ảnh/URL ngoài.");
+        if (warnings.length < 12) warnings.push(wt("builtin.svgSanitize.removedExternalRef"));
       }
       continue;
     }
@@ -81,13 +83,13 @@ function cleanElement(el: Element, warnings: string[]): void {
       const clean = sanitizeStyleText(value);
       if (clean.changed) {
         el.setAttribute(attr.name, clean.value);
-        if (warnings.length < 12) warnings.push("Đã làm sạch style không an toàn.");
+        if (warnings.length < 12) warnings.push(wt("builtin.svgSanitize.cleanedStyle"));
       }
       continue;
     }
     if (/javascript:|vbscript:|data:text\/html/i.test(value)) {
       el.removeAttribute(attr.name);
-      if (warnings.length < 12) warnings.push("Đã loại bỏ giá trị thuộc tính không an toàn.");
+      if (warnings.length < 12) warnings.push(wt("builtin.svgSanitize.removedUnsafeAttr"));
     }
   }
 
@@ -105,27 +107,27 @@ export interface SanitizedSvg {
 
 export function sanitizeSvgText(raw: string): SanitizedSvg {
   if (typeof raw !== "string" || !raw.trim()) {
-    throw new Error("File SVG rỗng.");
+    throw new Error(wt("builtin.svgSanitize.empty"));
   }
   if (/<!DOCTYPE/i.test(raw) || /<!ENTITY/i.test(raw)) {
-    throw new Error("SVG chứa DOCTYPE/ENTITY không được phép.");
+    throw new Error(wt("builtin.svgSanitize.doctypeForbidden"));
   }
   const parser = new DOMParser();
   const doc = parser.parseFromString(raw, "image/svg+xml");
   const parserError = doc.getElementsByTagName("parsererror")[0];
   if (parserError) {
-    throw new Error("File SVG không hợp lệ.");
+    throw new Error(wt("builtin.svgSanitize.invalid"));
   }
   const root = doc.documentElement;
   if (!root || root.localName.toLowerCase() !== "svg") {
-    throw new Error("Nội dung không phải thẻ <svg>.");
+    throw new Error(wt("builtin.svgSanitize.notSvgRoot"));
   }
   const warnings: string[] = [];
   cleanElement(root, warnings);
   // Bỏ qua các thuộc tính xmlns thừa nhưng giữ namespace chuẩn.
   const svg = new XMLSerializer().serializeToString(root);
   if (/<script/i.test(svg) || /\son[a-z]+\s*=/i.test(svg) || /javascript:/i.test(svg)) {
-    throw new Error("Không làm sạch được SVG.");
+    throw new Error(wt("builtin.svgSanitize.cleanFailed"));
   }
   return { svg, warnings };
 }

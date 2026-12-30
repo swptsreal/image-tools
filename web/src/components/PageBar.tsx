@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Copy, Plus, Trash2, X, WandSparkles } from "lucide-react";
 import type { DocPage } from "../lib/pages";
+import { useI18n } from "../i18n/I18nProvider";
 import ContextMenu from "./ContextMenu";
 
 interface Props {
@@ -30,6 +31,7 @@ export default function PageBar({
   onExportPage,
   onExportAllPdf,
 }: Props) {
+  const { t } = useI18n();
   const [menu, setMenu] = useState<{ x: number; y: number; pageId: string } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -73,7 +75,7 @@ export default function PageBar({
           ref={inputRef}
           className="page-chip-input"
           value={draft}
-          aria-label="Tên trang"
+          aria-label={t("editor.pageBar.pageNameAria")}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commitRename}
           onKeyDown={(e) => {
@@ -93,7 +95,7 @@ export default function PageBar({
         key={page.id}
         type="button"
         className={`page-chip${isActive ? " active" : ""}`}
-        aria-label={`Trang ${index + 1}: ${page.name}`}
+        aria-label={t("editor.pageBar.pageChipAria", { index: index + 1, name: page.name })}
         aria-current={isActive ? "page" : undefined}
         draggable
         onClick={() => {
@@ -138,7 +140,7 @@ export default function PageBar({
       <div
         className={`page-bar${sheetOpen ? " open" : ""}`}
         role="navigation"
-        aria-label="Trang thiết kế"
+        aria-label={t("editor.pageBar.navAria")}
         onPointerDown={(e) => e.stopPropagation()}
         onPointerUp={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
@@ -146,28 +148,28 @@ export default function PageBar({
         <button
           type="button"
           className="page-bar-toggle"
-          aria-label={`Trang ${activeIndex + 1}/${pages.length}`}
+          aria-label={t("editor.pageBar.pageCounter", { current: activeIndex + 1, total: pages.length })}
           onClick={() => setSheetOpen((value) => !value)}
         >
-          Trang {activeIndex + 1}/{pages.length}
+          {t("editor.pageBar.pageCounter", { current: activeIndex + 1, total: pages.length })}
         </button>
         <div className="page-bar-main">
           <button
             type="button"
             className="page-nav"
-            aria-label="Trang trước"
+            aria-label={t("editor.pageBar.prevPage")}
             disabled={activeIndex <= 0}
             onClick={() => onSelect(pages[activeIndex - 1]!.id)}
           >
             ‹
           </button>
-          <div className="page-list" role="list" aria-label="Danh sách trang">
+          <div className="page-list" role="list" aria-label={t("editor.pageBar.pageListAria")}>
             {pages.map(renderChip)}
           </div>
           <button
             type="button"
             className="page-nav"
-            aria-label="Trang sau"
+            aria-label={t("editor.pageBar.nextPage")}
             disabled={activeIndex >= pages.length - 1}
             onClick={() => onSelect(pages[activeIndex + 1]!.id)}
           >
@@ -176,20 +178,20 @@ export default function PageBar({
           <button
             type="button"
             className="page-add"
-            aria-label="Thêm trang"
-            title="Thêm trang"
+            aria-label={t("editor.pageBar.addPage")}
+            title={t("editor.pageBar.addPage")}
             onClick={() => onAdd()}
           >
             <Plus size={14} aria-hidden="true" />
           </button>
         </div>
-        <div className="page-bar-sheet" role="dialog" aria-label="Danh sách trang">
+        <div className="page-bar-sheet" role="dialog" aria-label={t("editor.pageBar.pageListAria")}>
           <div className="page-bar-sheet-head">
-            <strong>{active?.name ?? "Trang"}</strong>
+            <strong>{active?.name ?? t("editor.pageBar.defaultPageTitle")}</strong>
             <button
               type="button"
               className="zoom-btn"
-              aria-label="Đóng danh sách trang"
+              aria-label={t("editor.pageBar.closeSheetAria")}
               onClick={() => setSheetOpen(false)}
             >
               <X size={14} />
@@ -213,7 +215,7 @@ export default function PageBar({
           </div>
           <div className="page-bar-sheet-actions">
             <button type="button" className="btn btn-sm" onClick={() => onAdd()}>
-              <Plus size={13} /> Thêm trang
+              <Plus size={13} /> {t("editor.pageBar.addPage")}
             </button>
             <button
               type="button"
@@ -224,20 +226,20 @@ export default function PageBar({
                 setSheetOpen(false);
               }}
             >
-              <Copy size={13} /> Nhân bản
+              <Copy size={13} /> {t("editor.pageBar.duplicate")}
             </button>
             <button
               type="button"
               className="btn btn-sm btn-danger"
               disabled={pages.length <= 1 || !active}
               onClick={() => {
-                if (active && window.confirm(`Xoá "${active.name}"?`)) {
+                if (active && window.confirm(t("editor.pageBar.deleteConfirm", { name: active.name }))) {
                   onDelete(active.id);
                   setSheetOpen(false);
                 }
               }}
             >
-              <Trash2 size={13} /> Xoá
+              <Trash2 size={13} /> {t("editor.pageBar.delete")}
             </button>
           </div>
         </div>
@@ -250,31 +252,31 @@ export default function PageBar({
           items={[
             {
               id: "dup",
-              label: "Nhân bản trang",
+              label: t("editor.pageBar.duplicatePage"),
               icon: Copy,
               onSelect: () => onDuplicate(menuPage.id),
             },
             {
               id: "rename",
-              label: "Đổi tên trang",
+              label: t("editor.pageBar.renamePage"),
               onSelect: () => beginRename(menuPage),
             },
             {
               id: "move-left",
-              label: "Di chuyển sang trái",
+              label: t("editor.pageBar.moveLeft"),
               disabled: menuIndex <= 0,
               onSelect: () => onReorder(menuPage.id, menuIndex - 1),
             },
             {
               id: "move-right",
-              label: "Di chuyển sang phải",
+              label: t("editor.pageBar.moveRight"),
               disabled: menuIndex >= pages.length - 1,
               onSelect: () => onReorder(menuPage.id, menuIndex + 1),
             },
             { kind: "separator" },
             {
               id: "resize",
-              label: "Magic Resize…",
+              label: t("editor.pageBar.magicResize"),
               icon: WandSparkles,
               onSelect: () => onOpenDesign("pages"),
             },
@@ -282,7 +284,7 @@ export default function PageBar({
               ? [
                   {
                     id: "export-page",
-                    label: "Xuất trang PNG",
+                    label: t("editor.pageBar.exportPagePng"),
                     onSelect: () => onExportPage(menuPage.id),
                   },
                 ]
@@ -291,7 +293,7 @@ export default function PageBar({
               ? [
                   {
                     id: "export-pdf",
-                    label: "Xuất tất cả PDF",
+                    label: t("editor.pageBar.exportAllPdf"),
                     onSelect: () => onExportAllPdf(),
                   },
                 ]
@@ -299,13 +301,15 @@ export default function PageBar({
             { kind: "separator" },
             {
               id: "delete",
-              label: "Xoá trang",
+              label: t("editor.pageBar.deletePage"),
               icon: Trash2,
               danger: true,
               disabled: pages.length <= 1,
               onSelect: () => {
                 if (pages.length <= 1) return;
-                if (window.confirm(`Xoá "${menuPage.name}"?`)) onDelete(menuPage.id);
+                if (window.confirm(t("editor.pageBar.deleteConfirm", { name: menuPage.name }))) {
+                  onDelete(menuPage.id);
+                }
               },
             },
           ]}

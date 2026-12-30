@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
 import LayerDock from "./LayerDock";
+import StatusFooter from "./StatusFooter";
+import { useI18n } from "../i18n/I18nProvider";
 
 interface Props {
   toolbar: ReactNode;
@@ -14,6 +16,7 @@ interface Props {
  * Trên tablet/mobile, inspector trở thành bottom sheet mở bằng nút “Công cụ”.
  */
 export default function EditorShell({ toolbar, canvas, filmstrip, inspector }: Props) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -31,17 +34,18 @@ export default function EditorShell({ toolbar, canvas, filmstrip, inspector }: P
         {toolbar}
         {canvas}
         {filmstrip}
+        <StatusFooter />
         <button
           type="button"
           className="inspector-fab"
           onClick={() => setOpen((value) => !value)}
-          aria-label={open ? "Đóng bảng công cụ" : "Mở bảng công cụ"}
+          aria-label={open ? t("editor.shell.closeToolsPanel") : t("editor.shell.openToolsPanel")}
           aria-expanded={open}
           aria-controls="editor-inspector"
-          title="Công cụ & layer"
+          title={t("editor.shell.toolsAndLayers")}
         >
           <SlidersHorizontal size={17} aria-hidden="true" />
-          <span>Công cụ</span>
+          <span>{t("editor.shell.toolsLabel")}</span>
         </button>
       </div>
 
@@ -49,7 +53,7 @@ export default function EditorShell({ toolbar, canvas, filmstrip, inspector }: P
         <button
           type="button"
           className="inspector-backdrop"
-          aria-label="Đóng bảng công cụ"
+          aria-label={t("editor.shell.closeToolsPanel")}
           onClick={() => setOpen(false)}
         />
       )}
@@ -57,14 +61,14 @@ export default function EditorShell({ toolbar, canvas, filmstrip, inspector }: P
       <aside
         id="editor-inspector"
         className={`inspector${open ? " open" : ""}`}
-        aria-label="Bảng công cụ"
+        aria-label={t("editor.shell.toolsPanelAria")}
       >
         <button
           type="button"
           className="inspector-close"
           onClick={() => setOpen(false)}
-          aria-label="Đóng bảng công cụ"
-          title="Đóng"
+          aria-label={t("editor.shell.closeToolsPanel")}
+          title={t("common.close")}
         >
           <X size={17} aria-hidden="true" />
         </button>

@@ -1,5 +1,6 @@
 /** Lưu Gemini API key mã hoá bằng passphrase (PBKDF2 + AES-GCM). */
 
+import { wt } from "../i18n/locale";
 import type { GeminiConfig } from "./types";
 import { DEFAULT_GEMINI_CONFIG } from "./types";
 
@@ -27,7 +28,7 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("Không mở được IndexedDB."));
+    request.onerror = () => reject(request.error ?? new Error(wt("agent.errors.idbOpen")));
   });
 }
 
@@ -38,7 +39,7 @@ async function readStored(): Promise<Stored | null> {
       const tx = db.transaction(STORE, "readonly");
       const request = tx.objectStore(STORE).get(KEY);
       request.onsuccess = () => resolve((request.result as Stored | undefined) ?? null);
-      request.onerror = () => reject(request.error ?? new Error("Không đọc được key."));
+      request.onerror = () => reject(request.error ?? new Error(wt("agent.errors.idbRead")));
     });
   } finally {
     db.close();
@@ -52,7 +53,7 @@ async function writeStored(value: Stored): Promise<void> {
       const tx = db.transaction(STORE, "readwrite");
       tx.objectStore(STORE).put(value, KEY);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error("Không lưu được key."));
+      tx.onerror = () => reject(tx.error ?? new Error(wt("agent.errors.idbWrite")));
     });
   } finally {
     db.close();
@@ -66,7 +67,7 @@ async function deleteStored(): Promise<void> {
       const tx = db.transaction(STORE, "readwrite");
       tx.objectStore(STORE).delete(KEY);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error("Không xoá được key."));
+      tx.onerror = () => reject(tx.error ?? new Error(wt("agent.errors.idbDelete")));
     });
   } finally {
     db.close();
@@ -146,8 +147,8 @@ export function lockConfig(): void {
 }
 
 export async function saveConfig(config: GeminiConfig, passphrase: string): Promise<void> {
-  if (!config.apiKey.trim()) throw new Error("Cần nhập Gemini API key.");
-  if (passphrase.length < 6) throw new Error("Passphrase phải có ít nhất 6 ký tự.");
+  if (!config.apiKey.trim()) throw new Error(wt("agent.errors.missingApiKey"));
+  if (passphrase.length < 6) throw new Error(wt("agent.errors.passphraseTooShort"));
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await deriveKey(passphrase, salt);
   const parts = await encrypt(config, key);
@@ -158,7 +159,7 @@ export async function saveConfig(config: GeminiConfig, passphrase: string): Prom
 
 export async function unlockConfig(passphrase: string): Promise<GeminiConfig> {
   const stored = await readStored();
-  if (!stored) throw new Error("Chưa có key nào được lưu.");
+  if (!stored) throw new Error(wt("agent.errors.noStoredKey"));
   const salt = b64ToBytes(stored.salt);
   const key = await deriveKey(passphrase, salt);
   try {
@@ -177,13 +178,13 @@ export async function unlockConfig(passphrase: string): Promise<GeminiConfig> {
     scheduleLock();
     return config;
   } catch {
-    throw new Error("Sai passphrase hoặc key đã hỏng.");
+    throw new Error(wt("agent.errors.wrongPassphrase"));
   }
 }
 
 /** Cập nhật cấu hình khi đang mở khoá (không hỏi lại passphrase). */
 export async function updateConfig(config: GeminiConfig): Promise<void> {
-  if (!session) throw new Error("Chưa mở khoá key.");
+  if (!session) throw new Error(wt("agent.errors.keyNotUnlocked"));
   const parts = await encrypt(config, session.key);
   await writeStored({ ...parts, salt: session.salt });
   session.config = { ...config };

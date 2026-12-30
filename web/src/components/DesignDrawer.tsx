@@ -67,6 +67,7 @@ import {
 } from "../lib/resources";
 import { exportSvgPage } from "../lib/svg-export";
 import { buildDesignFile, designFileName, parseDesignFile } from "../lib/design-file";
+import { useI18n } from "../i18n/I18nProvider";
 
 export type DesignDrawerTab = "templates" | "pages" | "brand" | "data" | "io";
 export type DesignResourceView = "templates" | "resources";
@@ -86,13 +87,7 @@ interface Props {
   onImportSvgFile: (file: File) => Promise<void>;
 }
 
-const TABS: { id: DesignDrawerTab; label: string }[] = [
-  { id: "templates", label: "Mẫu" },
-  { id: "pages", label: "Trang & kích thước" },
-  { id: "brand", label: "Brand" },
-  { id: "data", label: "Dữ liệu" },
-  { id: "io", label: "Nhập/Xuất" },
-];
+const TAB_IDS: DesignDrawerTab[] = ["templates", "pages", "brand", "data", "io"];
 
 const SIZE_PRESETS: { label: string; width: number; height: number }[] = [
   { label: "1:1 · 1080×1080", width: 1080, height: 1080 },
@@ -162,11 +157,12 @@ function TemplatesSection({
   selectedLayer: Record<string, unknown> | null;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const files = useFiles();
   const { notify } = useStatus();
   const active = files.active;
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState<string>("Tất cả");
+  const [category, setCategory] = useState<string>("all");
   const [view, setView] = useState<"all" | "mine">("all");
   const [selectedId, setSelectedId] = useState<string>(BUILTIN_TEMPLATES[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
@@ -180,7 +176,7 @@ function TemplatesSection({
     const tokens = q.split(/\s+/).filter(Boolean);
     return all.filter((template) => {
       if (view === "mine" && template.source !== "user") return false;
-      if (category !== "Tất cả" && template.category !== category) return false;
+      if (category !== "all" && template.category !== category) return false;
       if (tokens.length === 0) return true;
       const hay = normalizeSearch(
         `${template.name} ${template.category} ${(template.tags ?? []).join(" ")}`,
@@ -196,8 +192,10 @@ function TemplatesSection({
   }, [selected, selectedId]);
 
   useEffect(() => {
-    if (active?.title) setSaveName((prev) => prev || `${active.title} (mẫu)`);
-  }, [active?.title]);
+    if (active?.title) {
+      setSaveName((prev) => prev || t("panels.design.templates.nameSuffix", { title: active.title! }));
+    }
+  }, [active?.title, t]);
 
   async function useTemplate(template: TemplateDef) {
     if (busy) return;
@@ -210,10 +208,10 @@ function TemplatesSection({
         pages,
         activePageId: pages[0]?.id,
       });
-      notify(`Đã tạo thiết kế từ mẫu “${template.name}”.`, "success");
+      notify(t("panels.design.templates.createdToast", { name: template.name }), "success");
       onClose();
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Không dùng được mẫu.", "error");
+      notify(err instanceof Error ? err.message : t("panels.design.templates.useError"), "error");
     } finally {
       setBusy(false);
     }
@@ -221,12 +219,12 @@ function TemplatesSection({
 
   async function saveCurrentAsTemplate() {
     if (!active) {
-      notify("Chưa có thiết kế để lưu thành mẫu.", "info");
+      notify(t("panels.design.templates.noDesignToSave"), "info");
       return;
     }
     const name = saveName.trim();
     if (!name) {
-      notify("Hãy nhập tên mẫu.", "info");
+      notify(t("panels.design.templates.enterNamePrompt"), "info");
       return;
     }
     setBusy(true);
@@ -247,12 +245,12 @@ function TemplatesSection({
       const template: TemplateDef = { ...base, thumbnail };
       await saveUserTemplate(template);
       await reloadTemplates();
-      notify(`Đã lưu mẫu “${template.name}” vào Của tôi.`, "success");
+      notify(t("panels.design.templates.savedToast", { name: template.name }), "success");
       setShowSave(false);
       setView("mine");
       setSelectedId(template.id);
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Không lưu được mẫu.", "error");
+      notify(err instanceof Error ? err.message : t("panels.design.templates.saveError"), "error");
     } finally {
       setBusy(false);
     }
@@ -260,10 +258,10 @@ function TemplatesSection({
 
   async function removeTemplate(template: TemplateDef) {
     if (template.source !== "user") return;
-    if (!window.confirm(`Xoá mẫu “${template.name}”?`)) return;
+    if (!window.confirm(t("panels.design.templates.deleteConfirm", { name: template.name }))) return;
     await deleteUserTemplate(template.id);
     await reloadTemplates();
-    notify("Đã xoá mẫu.", "success");
+    notify(t("panels.design.templates.deletedToast"), "success");
   }
 
   async function exportTemplate(template: TemplateDef) {
@@ -274,9 +272,9 @@ function TemplatesSection({
         new Blob([bytes.slice().buffer as ArrayBuffer], { type: "application/zip" }),
         designFileName(template.name),
       );
-      notify("Đã xuất mẫu .itdesign.", "success");
+      notify(t("panels.design.templates.exportedToast"), "success");
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Không xuất được mẫu.", "error");
+      notify(err instanceof Error ? err.message : t("panels.design.templates.exportError"), "error");
     } finally {
       setBusy(false);
     }
@@ -285,7 +283,7 @@ function TemplatesSection({
   return (
     <div className="design-section template-section">
       <div className="design-row template-toolbar">
-        <div className="seg-tabs design-subtabs" role="tablist" aria-label="Thư viện mẫu">
+        <div className="seg-tabs design-subtabs" role="tablist" aria-label={t("panels.design.templates.libraryAria")}>
           <button
             type="button"
             role="tab"
@@ -293,7 +291,7 @@ function TemplatesSection({
             className={`seg-tab${view === "all" ? " active" : ""}`}
             onClick={() => setView("all")}
           >
-            Tất cả mẫu
+            {t("panels.design.templates.all")}
           </button>
           <button
             type="button"
@@ -302,7 +300,7 @@ function TemplatesSection({
             className={`seg-tab${view === "mine" ? " active" : ""}`}
             onClick={() => setView("mine")}
           >
-            Của tôi
+            {t("panels.design.templates.mine")}
           </button>
         </div>
         <div className="template-search">
@@ -310,8 +308,8 @@ function TemplatesSection({
           <input
             className="input"
             type="search"
-            placeholder="Tìm mẫu: sale, story, menu…"
-            aria-label="Tìm mẫu thiết kế"
+            placeholder={t("panels.design.templates.searchPlaceholder")}
+            aria-label={t("panels.design.templates.searchAria")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -322,30 +320,30 @@ function TemplatesSection({
           onClick={() => setShowSave((v) => !v)}
           disabled={!active}
         >
-          <Save size={13} /> Lưu thành mẫu
+          <Save size={13} /> {t("panels.design.templates.saveBtn")}
         </button>
       </div>
 
       {showSave && (
         <div className="design-card save-template-form">
           <div className="field">
-            <label htmlFor="tpl-save-name">Tên mẫu</label>
+            <label htmlFor="tpl-save-name">{t("panels.design.templates.saveNameLabel")}</label>
             <input
               id="tpl-save-name"
               className="input"
-              aria-label="Tên mẫu"
+              aria-label={t("panels.design.templates.saveNameLabel")}
               maxLength={80}
               value={saveName}
               onChange={(e) => setSaveName(e.target.value)}
-              placeholder="VD: Mẫu khuyến mãi của shop"
+              placeholder={t("panels.design.templates.saveNamePlaceholder")}
             />
           </div>
           <div className="field">
-            <label htmlFor="tpl-save-cat">Danh mục</label>
+            <label htmlFor="tpl-save-cat">{t("panels.design.templates.saveCategoryLabel")}</label>
             <select
               id="tpl-save-cat"
               className="select"
-              aria-label="Danh mục mẫu"
+              aria-label={t("panels.design.templates.saveCategoryAria")}
               value={saveCategory}
               onChange={(e) => setSaveCategory(e.target.value)}
             >
@@ -359,17 +357,17 @@ function TemplatesSection({
           <button
             type="button"
             className="btn btn-sm btn-primary"
-            aria-label="Xác nhận lưu mẫu"
+            aria-label={t("panels.design.templates.saveConfirmAria")}
             disabled={busy}
             onClick={() => void saveCurrentAsTemplate()}
           >
-            <Save size={13} /> Lưu mẫu
+            <Save size={13} /> {t("panels.design.templates.saveSubmit")}
           </button>
         </div>
       )}
 
-      <div className="chip-row" role="group" aria-label="Danh mục mẫu">
-        {["Tất cả", ...TEMPLATE_CATEGORIES].map((item) => (
+      <div className="chip-row" role="group" aria-label={t("panels.design.templates.categoriesAria")}>
+        {["all", ...TEMPLATE_CATEGORIES].map((item) => (
           <button
             key={item}
             type="button"
@@ -377,7 +375,7 @@ function TemplatesSection({
             aria-pressed={category === item}
             onClick={() => setCategory(item)}
           >
-            {item}
+            {item === "all" ? t("panels.design.allCategories") : item}
           </button>
         ))}
       </div>
@@ -387,8 +385,8 @@ function TemplatesSection({
           {filtered.length === 0 && (
             <div className="hint">
               {view === "mine"
-                ? "Chưa có mẫu nào trong Của tôi. Bấm “Lưu thành mẫu” để tạo."
-                : "Không tìm thấy mẫu phù hợp."}
+                ? t("panels.design.templates.emptyMine")
+                : t("panels.design.templates.emptySearch")}
             </div>
           )}
           {filtered.map((template) => (
@@ -396,7 +394,7 @@ function TemplatesSection({
               key={template.id}
               type="button"
               className={`template-card${selected?.id === template.id ? " active" : ""}`}
-              aria-label={`Mẫu ${template.name}`}
+              aria-label={t("panels.design.templates.cardAria", { name: template.name })}
               onClick={() => setSelectedId(template.id)}
               onDoubleClick={() => void useTemplate(template)}
             >
@@ -424,11 +422,16 @@ function TemplatesSection({
                 <strong>{selected.name}</strong>
                 <div className="hint">
                   {selected.category} · {selected.size.width}×{selected.size.height}px
-                  {selected.source === "builtin" ? " · Có sẵn" : " · Của tôi"}
+                  {" · "}
+                  {selected.source === "builtin"
+                    ? t("panels.design.templates.sourceBuiltin")
+                    : t("panels.design.templates.sourceMine")}
                 </div>
                 {selected.placeholders.length > 0 && (
                   <div className="hint">
-                    Placeholder: {selected.placeholders.map((p) => `{{${p.key}}}`).join(", ")}
+                    {t("panels.design.templates.placeholdersLabel", {
+                      list: selected.placeholders.map((p) => `{{${p.key}}}`).join(", "),
+                    })}
                   </div>
                 )}
               </div>
@@ -439,7 +442,7 @@ function TemplatesSection({
                   disabled={busy}
                   onClick={() => void useTemplate(selected)}
                 >
-                  <Check size={13} /> Dùng mẫu
+                  <Check size={13} /> {t("panels.design.templates.useBtn")}
                 </button>
                 {selected.source === "user" && (
                   <>
@@ -449,27 +452,27 @@ function TemplatesSection({
                       disabled={busy}
                       onClick={() => void exportTemplate(selected)}
                     >
-                      <Download size={13} /> Xuất .itdesign
+                      <Download size={13} /> {t("panels.design.templates.exportBtn")}
                     </button>
                     <button
                       type="button"
                       className="btn btn-sm btn-danger"
                       onClick={() => void removeTemplate(selected)}
                     >
-                      <Trash2 size={13} /> Xoá
+                      <Trash2 size={13} /> {t("panels.common.delete")}
                     </button>
                   </>
                 )}
               </div>
             </>
           ) : (
-            <div className="hint">Chọn một mẫu để xem trước.</div>
+            <div className="hint">{t("panels.design.templates.selectPrompt")}</div>
           )}
         </div>
       </div>
       {selectedLayer && (
         <div className="hint">
-          Mẹo: dùng mẫu sẽ tạo thiết kế mới trong khay, không ghi đè thiết kế đang mở.
+          {t("panels.design.templates.tipNonDestructive")}
         </div>
       )}
     </div>
@@ -485,10 +488,11 @@ function ResourcesSection({
   onInsertResource: (resource: ResourceDef) => Promise<void>;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const { notify } = useStatus();
   const [userResources, setUserResources] = useState<ResourceDef[]>([]);
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState<string>("Tất cả");
+  const [category, setCategory] = useState<string>("all");
   const [busy, setBusy] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -512,7 +516,7 @@ function ResourcesSection({
   const filtered = useMemo(() => {
     const q = normalizeSearch(query);
     return all.filter((resource) => {
-      if (category !== "Tất cả" && resource.category !== category) return false;
+      if (category !== "all" && resource.category !== category) return false;
       if (!q) return true;
       return normalizeSearch(`${resource.name} ${resource.tags.join(" ")} ${resource.category}`).includes(q);
     });
@@ -520,7 +524,7 @@ function ResourcesSection({
 
   async function uploadResource(file: File) {
     if (file.size > 1024 * 1024) {
-      notify("SVG vượt quá 1MB.", "error");
+      notify(t("panels.design.resources.svgTooLarge"), "error");
       return;
     }
     setBusy(true);
@@ -530,15 +534,15 @@ function ResourcesSection({
       const record = await saveUserResourceSvg({
         name: file.name.replace(/\.svg$/i, ""),
         category: "shape",
-        tags: ["cua toi"],
+        tags: ["mine"],
         svg: sanitized.svg,
       });
-      if (userResources.length >= 50) throw new Error("Chỉ lưu tối đa 50 tài nguyên.");
+      if (userResources.length >= 50) throw new Error(t("panels.design.resources.maxResourcesError"));
       await saveUserResource(record as ResourceRecord);
       setReloadTick((v) => v + 1);
-      notify(`Đã thêm tài nguyên “${record.name}”.`, "success");
+      notify(t("panels.design.resources.addedToast", { name: record.name }), "success");
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Không nhập được SVG.", "error");
+      notify(err instanceof Error ? err.message : t("panels.design.resources.importError"), "error");
     } finally {
       setBusy(false);
     }
@@ -546,10 +550,10 @@ function ResourcesSection({
 
   async function remove(resource: ResourceDef) {
     if (resource.builtin) return;
-    if (!window.confirm(`Xoá tài nguyên “${resource.name}”?`)) return;
+    if (!window.confirm(t("panels.design.resources.deleteConfirm", { name: resource.name }))) return;
     await deleteUserResource(resource.id);
     setReloadTick((v) => v + 1);
-    notify("Đã xoá tài nguyên.", "success");
+    notify(t("panels.design.resources.deletedToast"), "success");
   }
 
   return (
@@ -560,19 +564,19 @@ function ResourcesSection({
           <input
             className="input"
             type="search"
-            placeholder="Tìm icon, khung, nền…"
-            aria-label="Tìm tài nguyên"
+            placeholder={t("panels.design.resources.searchPlaceholder")}
+            aria-label={t("panels.design.resources.searchAria")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
         <label className="btn btn-sm" style={{ cursor: "pointer" }}>
-          <Upload size={13} /> Tải SVG lên
+          <Upload size={13} /> {t("panels.design.resources.uploadSvg")}
           <input
             type="file"
             accept=".svg,image/svg+xml"
             className="sr-only"
-            aria-label="Tải lên tài nguyên SVG"
+            aria-label={t("panels.design.resources.uploadSvgAria")}
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (file) void uploadResource(file);
@@ -581,15 +585,17 @@ function ResourcesSection({
           />
         </label>
       </div>
-      <div className="chip-row" role="group" aria-label="Danh mục tài nguyên">
-        {["Tất cả", ...RESOURCE_CATEGORIES.map((c) => c.id)].map((id) => (
+      <div className="chip-row" role="group" aria-label={t("panels.design.resources.categoriesAria")}>
+        {["all", ...RESOURCE_CATEGORIES.map((c) => c.id)].map((id) => (
           <button
             key={id}
             type="button"
             className={`chip${category === id ? " active" : ""}`}
             onClick={() => setCategory(id)}
           >
-            {id === "Tất cả" ? "Tất cả" : RESOURCE_CATEGORIES.find((c) => c.id === id)?.label ?? id}
+            {id === "all"
+              ? t("panels.design.allCategories")
+              : RESOURCE_CATEGORIES.find((c) => c.id === id)?.label ?? id}
           </button>
         ))}
       </div>
@@ -599,16 +605,19 @@ function ResourcesSection({
             <button
               type="button"
               className="resource-insert"
-              aria-label={`Chèn ${resource.name}`}
+              aria-label={t("panels.design.resources.insertAria", { name: resource.name })}
               disabled={busy}
               onClick={() => {
                 void (async () => {
                   try {
                     await onInsertResource(resource);
-                    notify(`Đã chèn ${resource.name}.`, "success");
+                    notify(t("panels.design.resources.insertedToast", { name: resource.name }), "success");
                     onClose();
                   } catch (err) {
-                    notify(err instanceof Error ? err.message : "Không chèn được tài nguyên.", "error");
+                    notify(
+                      err instanceof Error ? err.message : t("panels.design.resources.insertError"),
+                      "error",
+                    );
                   }
                 })();
               }}
@@ -620,7 +629,7 @@ function ResourcesSection({
               <button
                 type="button"
                 className="resource-del"
-                aria-label={`Xoá ${resource.name}`}
+                aria-label={t("panels.design.resources.deleteAria", { name: resource.name })}
                 onClick={() => void remove(resource)}
               >
                 <X size={11} />
@@ -628,10 +637,10 @@ function ResourcesSection({
             )}
           </div>
         ))}
-        {filtered.length === 0 && <div className="hint">Không tìm thấy tài nguyên phù hợp.</div>}
+        {filtered.length === 0 && <div className="hint">{t("panels.design.resources.empty")}</div>}
       </div>
       <div className="hint">
-        Icon và hình trang trí có thể đổi màu sau khi chèn (layer sticker/hình). SVG tải lên được lưu local.
+        {t("panels.design.resources.hint")}
       </div>
     </div>
   );
@@ -668,6 +677,7 @@ function BrandPanel({
   onApplyBrandFont: (fontId: string) => void;
   onInsertBrandLogo: (logo: BrandLogo) => Promise<void>;
 }) {
+  const { t } = useI18n();
   const { notify } = useStatus();
   const [colorName, setColorName] = useState("");
   const [colorHex, setColorHex] = useState("#F97316");
@@ -687,9 +697,9 @@ function BrandPanel({
       const next = addBrandColor(brandKit, colorName || colorHex, colorHex);
       await persist(next);
       setColorName("");
-      notify("Đã thêm màu thương hiệu.", "success");
+      notify(t("panels.design.brand.addedColorToast"), "success");
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Không thêm màu.", "error");
+      notify(err instanceof Error ? err.message : t("panels.design.brand.addColorError"), "error");
     }
   }
 
@@ -699,9 +709,9 @@ function BrandPanel({
       const next = addBrandFont(brandKit, fontName || font?.label || fontId, fontId, fontRole);
       await persist(next);
       setFontName("");
-      notify("Đã thêm font thương hiệu.", "success");
+      notify(t("panels.design.brand.addedFontToast"), "success");
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Không thêm font.", "error");
+      notify(err instanceof Error ? err.message : t("panels.design.brand.addFontError"), "error");
     }
   }
 
@@ -710,54 +720,60 @@ function BrandPanel({
     try {
       const next = await addBrandLogo(brandKit, file);
       await persist(next);
-      notify("Đã thêm logo thương hiệu.", "success");
+      notify(t("panels.design.brand.addedLogoToast"), "success");
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Không thêm được logo.", "error");
+      notify(err instanceof Error ? err.message : t("panels.design.brand.addLogoError"), "error");
     } finally {
       setBusy(false);
     }
   }
 
   const selectedInfo = selectedLayer
-    ? `Layer đang chọn: ${String(selectedLayer.name ?? selectedLayer.text ?? selectedLayer.type ?? "layer")}`
-    : "Chưa chọn layer nào — hãy chọn text/shape để áp màu/font.";
+    ? t("panels.design.brand.selectedLayerInfo", {
+        name: String(selectedLayer.name ?? selectedLayer.text ?? selectedLayer.type ?? "layer"),
+      })
+    : t("panels.design.brand.noLayerInfo");
 
   return (
     <div className="design-section brand-section">
       <div className="hint">{selectedInfo}</div>
 
       <div className="design-card">
-        <div className="design-card-title">Màu thương hiệu ({brandKit.colors.length}/30)</div>
+        <div className="design-card-title">
+          {t("panels.design.brand.colorsTitle", { count: brandKit.colors.length })}
+        </div>
         <div className="field">
           <div className="design-inline">
             <input
               className="input"
-              placeholder="Tên màu (VD: Cam chính)"
-              aria-label="Tên màu thương hiệu"
+              placeholder={t("panels.design.brand.colorNamePlaceholder")}
+              aria-label={t("panels.design.brand.colorNameAria")}
               value={colorName}
               onChange={(e) => setColorName(e.target.value)}
             />
             <input
               type="color"
-              aria-label="Chọn màu thương hiệu"
+              aria-label={t("panels.design.brand.colorPickerAria")}
               value={colorHex}
               onChange={(e) => setColorHex(e.target.value)}
               style={{ width: 42, height: 34, padding: 2 }}
             />
             <input
               className="input"
-              aria-label="Mã màu thương hiệu"
+              aria-label={t("panels.design.brand.colorHexAria")}
               value={colorHex}
               onChange={(e) => setColorHex(e.target.value)}
               style={{ width: 96 }}
             />
             <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleAddColor()}>
-              <Plus size={13} /> Thêm màu
+              <Plus size={13} /> {t("panels.design.brand.addColor")}
             </button>
           </div>
         </div>
         <div className="brand-swatches">
-          {brandKit.colors.length === 0 && <span className="hint">Chưa có màu thương hiệu.</span>}
+          {brandKit.colors.length === 0 && (
+            <span className="hint">{t("panels.design.brand.emptyColors")}</span>
+          )}
           {brandKit.colors.map((color) => (
             <div className="brand-swatch-wrap" key={color.id}>
               <button
@@ -765,13 +781,16 @@ function BrandPanel({
                 className="brand-swatch"
                 style={{ background: color.hex }}
                 title={`${color.name} · ${color.hex}`}
-                aria-label={`Áp màu ${color.name} ${color.hex}`}
+                aria-label={t("panels.design.brand.applyColorAria", {
+                  name: color.name,
+                  hex: color.hex,
+                })}
                 onClick={() => onApplyBrandColor(color.hex)}
               />
               <button
                 type="button"
                 className="brand-swatch-del"
-                aria-label={`Xoá màu ${color.name}`}
+                aria-label={t("panels.design.brand.deleteColorAria", { name: color.name })}
                 onClick={() => void persist(removeBrandColor(brandKit, color.id))}
               >
                 <X size={10} />
@@ -783,19 +802,21 @@ function BrandPanel({
       </div>
 
       <div className="design-card">
-        <div className="design-card-title">Font thương hiệu ({brandKit.fonts.length}/10)</div>
+        <div className="design-card-title">
+          {t("panels.design.brand.fontsTitle", { count: brandKit.fonts.length })}
+        </div>
         <div className="field">
           <div className="design-inline">
             <input
               className="input"
-              placeholder="Tên font (tuỳ chọn)"
-              aria-label="Tên font thương hiệu"
+              placeholder={t("panels.design.brand.fontNamePlaceholder")}
+              aria-label={t("panels.design.brand.fontNameAria")}
               value={fontName}
               onChange={(e) => setFontName(e.target.value)}
             />
             <select
               className="select"
-              aria-label="Chọn font thương hiệu"
+              aria-label={t("panels.design.brand.fontSelectAria")}
               value={fontId}
               onChange={(e) => setFontId(e.target.value)}
             >
@@ -807,20 +828,22 @@ function BrandPanel({
             </select>
             <select
               className="select"
-              aria-label="Vai trò font"
+              aria-label={t("panels.design.brand.fontRoleAria")}
               value={fontRole}
               onChange={(e) => setFontRole(e.target.value as "heading" | "body")}
             >
-              <option value="heading">Tiêu đề</option>
-              <option value="body">Thân bài</option>
+              <option value="heading">{t("panels.design.brand.roleHeading")}</option>
+              <option value="body">{t("panels.design.brand.roleBody")}</option>
             </select>
             <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleAddFont()}>
-              <Plus size={13} /> Thêm font
+              <Plus size={13} /> {t("panels.design.brand.addFont")}
             </button>
           </div>
         </div>
         <div className="brand-list">
-          {brandKit.fonts.length === 0 && <span className="hint">Chưa có font thương hiệu.</span>}
+          {brandKit.fonts.length === 0 && (
+            <span className="hint">{t("panels.design.brand.emptyFonts")}</span>
+          )}
           {brandKit.fonts.map((font) => (
             <div className="brand-row" key={font.id}>
               <Type size={14} aria-hidden="true" />
@@ -830,15 +853,15 @@ function BrandPanel({
               <button
                 type="button"
                 className="btn btn-sm"
-                aria-label={`Áp font ${font.name}`}
+                aria-label={t("panels.design.brand.applyFontAria", { name: font.name })}
                 onClick={() => onApplyBrandFont(font.fontId)}
               >
-                Áp
+                {t("panels.design.brand.applyFontBtn")}
               </button>
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
-                aria-label={`Xoá font ${font.name}`}
+                aria-label={t("panels.design.brand.deleteFontAria", { name: font.name })}
                 onClick={() => void persist(removeBrandFont(brandKit, font.id))}
               >
                 <Trash2 size={12} />
@@ -849,14 +872,16 @@ function BrandPanel({
       </div>
 
       <div className="design-card">
-        <div className="design-card-title">Logo thương hiệu ({brandKit.logos.length}/10)</div>
+        <div className="design-card-title">
+          {t("panels.design.brand.logosTitle", { count: brandKit.logos.length })}
+        </div>
         <label className="btn btn-sm" style={{ cursor: "pointer" }}>
-          <Upload size={13} /> Tải logo lên
+          <Upload size={13} /> {t("panels.design.brand.uploadLogo")}
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp,image/svg+xml"
             className="sr-only"
-            aria-label="Tải lên logo thương hiệu"
+            aria-label={t("panels.design.brand.uploadLogoAria")}
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (file) void handleLogoFile(file);
@@ -865,7 +890,9 @@ function BrandPanel({
           />
         </label>
         <div className="brand-logo-list">
-          {brandKit.logos.length === 0 && <span className="hint">Chưa có logo thương hiệu.</span>}
+          {brandKit.logos.length === 0 && (
+            <span className="hint">{t("panels.design.brand.emptyLogos")}</span>
+          )}
           {brandKit.logos.map((logo) => (
             <div className="brand-logo-row" key={logo.id}>
               <BrandLogoPreview logo={logo} />
@@ -873,25 +900,28 @@ function BrandPanel({
               <button
                 type="button"
                 className="btn btn-sm"
-                aria-label={`Chèn logo ${logo.name}`}
+                aria-label={t("panels.design.brand.insertLogoAria", { name: logo.name })}
                 disabled={busy}
                 onClick={() => {
                   void (async () => {
                     try {
                       await onInsertBrandLogo(logo);
-                      notify(`Đã chèn logo ${logo.name}.`, "success");
+                      notify(t("panels.design.brand.insertedLogoToast", { name: logo.name }), "success");
                     } catch (err) {
-                      notify(err instanceof Error ? err.message : "Không chèn được logo.", "error");
+                      notify(
+                        err instanceof Error ? err.message : t("panels.design.brand.insertLogoError"),
+                        "error",
+                      );
                     }
                   })();
                 }}
               >
-                <ImagePlus size={13} /> Chèn
+                <ImagePlus size={13} /> {t("panels.design.brand.insertBtn")}
               </button>
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
-                aria-label={`Xoá logo ${logo.name}`}
+                aria-label={t("panels.design.brand.deleteLogoAria", { name: logo.name })}
                 onClick={() => void persist(removeBrandLogo(brandKit, logo.id))}
               >
                 <Trash2 size={12} />
@@ -907,6 +937,7 @@ function BrandPanel({
 /* -------------------------------------------------------------------- Pages */
 
 function PagesPanel({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n();
   const files = useFiles();
   const { notify } = useStatus();
   const active = files.active;
@@ -943,21 +974,21 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
     setBusy(true);
     try {
       const seed = await createBlankPageSeed({
-        name: "Trang 1",
+        name: t("panels.design.pages.defaultPageName"),
         width: newW,
         height: newH,
         kind: bgKind,
         color: bgColor,
       });
       files.addDesignDocument({
-        name: `thiet-ke-${newW}x${newH}`,
-        title: "Thiết kế mới",
+        name: `design-${newW}x${newH}`,
+        title: t("panels.design.pages.newDesignTitle"),
         pages: [seed],
       });
-      notify(`Đã tạo thiết kế ${newW}×${newH}.`, "success");
+      notify(t("panels.design.pages.createdToast", { w: newW, h: newH }), "success");
       onClose();
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Không tạo được thiết kế.", "error");
+      notify(err instanceof Error ? err.message : t("panels.design.pages.createError"), "error");
     } finally {
       setBusy(false);
     }
@@ -981,7 +1012,7 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
       );
       setPreview(url);
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Không tạo được xem trước.", "error");
+      notify(err instanceof Error ? err.message : t("panels.design.pages.previewError"), "error");
     } finally {
       setPreviewBusy(false);
     }
@@ -1021,10 +1052,15 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
         /* bỏ qua */
       }
       setPreview(null);
-      notify(`Đã đổi kích thước ${scope === "all" ? "tất cả trang" : "trang hiện tại"}.`, "success");
+      notify(
+        scope === "all"
+          ? t("panels.design.pages.resizedToastAll")
+          : t("panels.design.pages.resizedToastCurrent"),
+        "success",
+      );
       onClose();
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Không đổi được kích thước.", "error");
+      notify(err instanceof Error ? err.message : t("panels.design.pages.resizeError"), "error");
     } finally {
       setResizing(false);
     }
@@ -1033,7 +1069,7 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
   return (
     <div className="design-section pages-section">
       <div className="design-card">
-        <div className="design-card-title">Tạo thiết kế mới</div>
+        <div className="design-card-title">{t("panels.design.pages.createTitle")}</div>
         <div className="chip-row">
           {SIZE_PRESETS.map((preset) => (
             <button
@@ -1051,7 +1087,7 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
         </div>
         <div className="design-inline">
           <div className="field">
-            <label htmlFor="new-design-w">Rộng (px)</label>
+            <label htmlFor="new-design-w">{t("panels.design.pages.widthLabel")}</label>
             <NumberInput
               id="new-design-w"
               className="input"
@@ -1062,7 +1098,7 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
             />
           </div>
           <div className="field">
-            <label htmlFor="new-design-h">Cao (px)</label>
+            <label htmlFor="new-design-h">{t("panels.design.pages.heightLabel")}</label>
             <NumberInput
               id="new-design-h"
               className="input"
@@ -1073,20 +1109,20 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
             />
           </div>
           <div className="field">
-            <label htmlFor="new-design-bg">Nền</label>
+            <label htmlFor="new-design-bg">{t("panels.design.pages.bgLabel")}</label>
             <select
               id="new-design-bg"
               className="select"
               value={bgKind}
               onChange={(e) => setBgKind(e.target.value as "solid" | "transparent")}
             >
-              <option value="solid">Màu nền</option>
-              <option value="transparent">Trong suốt</option>
+              <option value="solid">{t("panels.design.pages.bgSolid")}</option>
+              <option value="transparent">{t("panels.design.pages.bgTransparent")}</option>
             </select>
           </div>
           {bgKind === "solid" && (
             <div className="field">
-              <label htmlFor="new-design-color">Màu nền</label>
+              <label htmlFor="new-design-color">{t("panels.design.pages.bgColorLabel")}</label>
               <input
                 id="new-design-color"
                 type="color"
@@ -1102,7 +1138,7 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
             disabled={busy}
             onClick={() => void createBlank()}
           >
-            <Plus size={13} /> Tạo thiết kế
+            <Plus size={13} /> {t("panels.design.pages.createBtn")}
           </button>
         </div>
       </div>
@@ -1110,12 +1146,14 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
       {active && activePage && (
         <div className="design-card">
           <div className="design-card-title">
-            Trang hiện tại: {activePage.name} · {activePage.width || "?"}×{activePage.height || "?"}px
+            {t("panels.design.pages.currentPageTitle", {
+              name: activePage.name,
+              w: activePage.width || "?",
+              h: activePage.height || "?",
+            })}
           </div>
           {!active.isDesign && (
-            <div className="hint">
-              Ảnh thường chỉ có 1 trang — PageBar chỉ hiển thị với thiết kế được tạo từ công cụ Thiết kế. Hãy tạo thiết kế mới hoặc dùng mẫu để có nhiều trang.
-            </div>
+            <div className="hint">{t("panels.design.pages.nonDesignHint")}</div>
           )}
           {active.isDesign && (
           <div className="design-actions">
@@ -1124,35 +1162,35 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
               className="btn btn-sm"
               onClick={() => {
                 const id = files.addPage(active.key);
-                if (id) notify("Đã thêm trang trống.", "success");
-                else notify("Đã đạt giới hạn 100 trang.", "warn");
+                if (id) notify(t("panels.design.pages.addedPageToast"), "success");
+                else notify(t("panels.design.pages.maxPagesWarn"), "warn");
               }}
             >
-              <Plus size={13} /> Thêm trang
+              <Plus size={13} /> {t("panels.design.pages.addPage")}
             </button>
             <button
               type="button"
               className="btn btn-sm"
               onClick={() => {
                 const id = files.addPage(active.key, { duplicateOf: activePage.id });
-                if (id) notify("Đã nhân bản trang.", "success");
-                else notify("Đã đạt giới hạn 100 trang.", "warn");
+                if (id) notify(t("panels.design.pages.duplicatedPageToast"), "success");
+                else notify(t("panels.design.pages.maxPagesWarn"), "warn");
               }}
             >
-              <Copy size={13} /> Nhân bản trang
+              <Copy size={13} /> {t("panels.design.pages.duplicatePage")}
             </button>
             <button
               type="button"
               className="btn btn-sm btn-danger"
               disabled={active.pages.length <= 1}
               onClick={() => {
-                if (window.confirm(`Xoá trang “${activePage.name}”?`)) {
+                if (window.confirm(t("panels.design.pages.deletePageConfirm", { name: activePage.name }))) {
                   files.deletePage(active.key, activePage.id);
-                  notify("Đã xoá trang.", "success");
+                  notify(t("panels.design.pages.deletedPageToast"), "success");
                 }
               }}
             >
-              <Trash2 size={13} /> Xoá trang
+              <Trash2 size={13} /> {t("panels.design.pages.deletePage")}
             </button>
           </div>
           )}
@@ -1160,7 +1198,7 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
       )}
 
       <div className="design-card">
-        <div className="design-card-title">Magic Resize</div>
+        <div className="design-card-title">{t("panels.design.pages.magicResizeTitle")}</div>
         <div className="chip-row">
           {SIZE_PRESETS.slice(0, 5).map((preset) => (
             <button
@@ -1179,7 +1217,7 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
         </div>
         <div className="design-inline">
           <div className="field">
-            <label htmlFor="resize-w">Rộng mới</label>
+            <label htmlFor="resize-w">{t("panels.design.pages.newWidth")}</label>
             <NumberInput
               id="resize-w"
               className="input"
@@ -1193,7 +1231,7 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
             />
           </div>
           <div className="field">
-            <label htmlFor="resize-h">Cao mới</label>
+            <label htmlFor="resize-h">{t("panels.design.pages.newHeight")}</label>
             <NumberInput
               id="resize-h"
               className="input"
@@ -1207,45 +1245,45 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
             />
           </div>
           <div className="field">
-            <label htmlFor="resize-scope">Phạm vi</label>
+            <label htmlFor="resize-scope">{t("panels.design.pages.scopeLabel")}</label>
             <select
               id="resize-scope"
               className="select"
               value={scope}
               onChange={(e) => setScope(e.target.value as "page" | "all")}
             >
-              <option value="page">Trang hiện tại</option>
-              <option value="all">Tất cả trang</option>
+              <option value="page">{t("panels.design.pages.scopeCurrent")}</option>
+              <option value="all">{t("panels.design.pages.scopeAll")}</option>
             </select>
           </div>
           <div className="field">
-            <label htmlFor="resize-layout">Bố cục</label>
+            <label htmlFor="resize-layout">{t("panels.design.pages.layoutLabel")}</label>
             <select
               id="resize-layout"
               className="select"
               value={layout}
               onChange={(e) => setLayout(e.target.value as "smart" | "uniform" | "stretch")}
             >
-              <option value="smart">Thông minh (neo tỉ lệ)</option>
-              <option value="uniform">Scale đều</option>
-              <option value="stretch">Kéo giãn</option>
+              <option value="smart">{t("panels.design.pages.layoutSmart")}</option>
+              <option value="uniform">{t("panels.design.pages.layoutUniform")}</option>
+              <option value="stretch">{t("panels.design.pages.layoutStretch")}</option>
             </select>
           </div>
           <div className="field">
-            <label htmlFor="resize-bgmode">Nền</label>
+            <label htmlFor="resize-bgmode">{t("panels.design.pages.bgModeLabel")}</label>
             <select
               id="resize-bgmode"
               className="select"
               value={bgMode}
               onChange={(e) => setBgMode(e.target.value as "cover" | "contain" | "stretch")}
             >
-              <option value="cover">Phủ kín (cover)</option>
-              <option value="contain">Vừa khung (contain)</option>
-              <option value="stretch">Kéo giãn</option>
+              <option value="cover">{t("panels.design.pages.bgCover")}</option>
+              <option value="contain">{t("panels.design.pages.bgContain")}</option>
+              <option value="stretch">{t("panels.design.pages.bgStretch")}</option>
             </select>
           </div>
           <div className="field">
-            <label htmlFor="resize-fill">Màu tô (contain)</label>
+            <label htmlFor="resize-fill">{t("panels.design.pages.fillColorLabel")}</label>
             <input
               id="resize-fill"
               type="color"
@@ -1262,7 +1300,8 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
             disabled={!activePage || previewBusy}
             onClick={() => void doPreview()}
           >
-            <Sparkles size={13} /> {previewBusy ? "Đang xem trước…" : "Xem trước"}
+            <Sparkles size={13} />{" "}
+            {previewBusy ? t("panels.design.pages.previewBusy") : t("panels.design.pages.previewBtn")}
           </button>
           <button
             type="button"
@@ -1270,12 +1309,13 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
             disabled={!activePage || resizing}
             onClick={() => void applyResize()}
           >
-            <WandSparkles size={13} /> {resizing ? "Đang áp dụng…" : "Áp dụng"}
+            <WandSparkles size={13} />{" "}
+            {resizing ? t("panels.common.applying") : t("panels.common.apply")}
           </button>
         </div>
         {preview && (
           <div className="magic-preview">
-            <img src={preview} alt="Xem trước Magic Resize" />
+            <img src={preview} alt={t("panels.design.pages.previewAlt")} />
           </div>
         )}
       </div>
@@ -1286,6 +1326,7 @@ function PagesPanel({ onClose }: { onClose: () => void }) {
 /* --------------------------------------------------------------------- Data */
 
 function DataPanel({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n();
   const files = useFiles();
   const { notify } = useStatus();
   const active = files.active;
@@ -1314,7 +1355,7 @@ function DataPanel({ onClose }: { onClose: () => void }) {
     setParseError(null);
     if (text.length > 2 * 1024 * 1024) {
       setParsed(null);
-      setParseError("CSV vượt quá 2MB.");
+      setParseError(t("panels.design.data.csvTooLarge"));
       return;
     }
     if (!text.trim()) {
@@ -1325,13 +1366,13 @@ function DataPanel({ onClose }: { onClose: () => void }) {
       setParsed(parseCsv(text));
     } catch (err) {
       setParsed(null);
-      setParseError(err instanceof Error ? err.message : "CSV không hợp lệ.");
+      setParseError(err instanceof Error ? err.message : t("panels.design.data.csvInvalid"));
     }
   }
 
   async function handleFile(file: File) {
     if (file.size > 2 * 1024 * 1024) {
-      setParseError("CSV vượt quá 2MB.");
+      setParseError(t("panels.design.data.csvTooLarge"));
       return;
     }
     setFileName(file.name);
@@ -1341,11 +1382,11 @@ function DataPanel({ onClose }: { onClose: () => void }) {
 
   async function runMerge() {
     if (!active || !activePage) {
-      notify("Chưa có thiết kế để trộn dữ liệu.", "info");
+      notify(t("panels.design.data.noDesignToast"), "info");
       return;
     }
     if (!parsed) {
-      notify("Hãy chọn hoặc dán CSV hợp lệ trước.", "info");
+      notify(t("panels.design.data.needCsvToast"), "info");
       return;
     }
     const bgLayer = activePage.layers.find(isBackground);
@@ -1381,13 +1422,18 @@ function DataPanel({ onClose }: { onClose: () => void }) {
       });
       const extra =
         result.missingPlaceholders.length > 0
-          ? ` Cảnh báo: thiếu cột ${result.missingPlaceholders.join(", ")}.`
+          ? t("panels.design.data.missingColsWarn", {
+              cols: result.missingPlaceholders.join(", "),
+            })
           : "";
-      notify(`Đã trộn CSV thành ${result.rowCount} trang.${extra}`, "success");
+      notify(
+        t("panels.design.data.mergedToast", { count: result.rowCount, extra }),
+        "success",
+      );
       onClose();
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Không trộn được dữ liệu.";
-      notify(message, message.includes("huỷ") ? "info" : "error");
+      const message = err instanceof Error ? err.message : t("panels.design.data.mergeError");
+      notify(message, controller.signal.aborted ? "info" : "error");
     } finally {
       abortRef.current = null;
       setMerging(false);
@@ -1398,10 +1444,9 @@ function DataPanel({ onClose }: { onClose: () => void }) {
   return (
     <div className="design-section data-section">
       <div className="design-card">
-        <div className="design-card-title">Trộn dữ liệu (CSV) vào trang đang chọn</div>
+        <div className="design-card-title">{t("panels.design.data.title")}</div>
         <div className="hint">
-          Dùng placeholder dạng <code>{"{{Tên cột}}"}</code> trong layer chữ của trang mẫu. Mỗi dòng CSV tạo
-          một trang mới; thiết kế gốc không bị sửa.
+          {t("panels.design.data.hint", { token: t("panels.design.data.placeholderToken") })}
         </div>
         {placeholders.length > 0 ? (
           <div className="chip-row">
@@ -1416,17 +1461,19 @@ function DataPanel({ onClose }: { onClose: () => void }) {
           </div>
         ) : (
           <div className="notice">
-            Trang hiện tại chưa có placeholder. Hãy thêm chữ chứa <code>{"{{Tên cột}}"}</code>.
+            {t("panels.design.data.noPlaceholdersNotice", {
+              token: t("panels.design.data.placeholderToken"),
+            })}
           </div>
         )}
         <div className="design-inline">
           <label className="btn btn-sm" style={{ cursor: "pointer" }}>
-            <Upload size={13} /> Chọn file CSV
+            <Upload size={13} /> {t("panels.design.data.pickCsv")}
             <input
               type="file"
               accept=".csv,text/csv"
               className="sr-only"
-              aria-label="Chọn file CSV"
+              aria-label={t("panels.design.data.pickCsvAria")}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) void handleFile(file);
@@ -1434,13 +1481,13 @@ function DataPanel({ onClose }: { onClose: () => void }) {
               }}
             />
           </label>
-          <span className="hint">{fileName || "hoặc dán bên dưới"}</span>
+          <span className="hint">{fileName || t("panels.design.data.orPasteHint")}</span>
         </div>
         <textarea
           className="input csv-textarea"
           rows={5}
-          aria-label="Dữ liệu CSV"
-          placeholder={"Tên;Giá\nÁo thun;199.000đ\nQuần jean;299.000đ"}
+          aria-label={t("panels.design.data.textareaAria")}
+          placeholder={t("panels.design.data.textareaPlaceholder")}
           value={csvText}
           onChange={(e) => analyze(e.target.value)}
         />
@@ -1448,8 +1495,18 @@ function DataPanel({ onClose }: { onClose: () => void }) {
         {parsed && (
           <>
             <div className="hint">
-              {parsed.rows.length} dòng · {parsed.headers.length} cột · phân cách “{parsed.delimiter === "\t" ? "Tab" : parsed.delimiter}”
-              {missingHeaders.length > 0 && ` · Thiếu cột: ${missingHeaders.join(", ")}`}
+              {t("panels.design.data.summary", {
+                rows: parsed.rows.length,
+                cols: parsed.headers.length,
+                delimiter:
+                  parsed.delimiter === "\t"
+                    ? t("panels.design.data.delimiterTab")
+                    : parsed.delimiter,
+              })}
+              {missingHeaders.length > 0 &&
+                t("panels.design.data.missingColsInline", {
+                  cols: missingHeaders.join(", "),
+                })}
             </div>
             <div className="csv-table-wrap">
               <table className="csv-table">
@@ -1472,11 +1529,13 @@ function DataPanel({ onClose }: { onClose: () => void }) {
               </table>
             </div>
             {parsed.rows.length > 20 && (
-              <div className="hint">Đang hiển thị 20/{parsed.rows.length} dòng đầu.</div>
+              <div className="hint">
+                {t("panels.design.data.showingFirst20", { total: parsed.rows.length })}
+              </div>
             )}
             {parsed.rows.length > 200 && (
               <div className="notice">
-                {parsed.rows.length} trang sẽ được tạo — có thể mất vài giây trên thiết bị yếu.
+                {t("panels.design.data.largeNotice", { count: parsed.rows.length })}
               </div>
             )}
           </>
@@ -1484,7 +1543,10 @@ function DataPanel({ onClose }: { onClose: () => void }) {
         {merging && (
           <div className="merge-progress">
             <div className="hint">
-              Đang trộn {progress?.done ?? 0}/{progress?.total ?? 0} trang…
+              {t("panels.design.data.mergingProgress", {
+                done: progress?.done ?? 0,
+                total: progress?.total ?? 0,
+              })}
             </div>
             <progress value={progress?.done ?? 0} max={progress?.total ?? 1} />
           </div>
@@ -1497,7 +1559,7 @@ function DataPanel({ onClose }: { onClose: () => void }) {
               disabled={!parsed || !activePage}
               onClick={() => void runMerge()}
             >
-              <Sparkles size={13} /> Trộn dữ liệu
+              <Sparkles size={13} /> {t("panels.design.data.mergeBtn")}
             </button>
           )}
           {merging && (
@@ -1506,7 +1568,7 @@ function DataPanel({ onClose }: { onClose: () => void }) {
               className="btn btn-sm btn-danger"
               onClick={() => abortRef.current?.abort()}
             >
-              Huỷ
+              {t("panels.common.cancel")}
             </button>
           )}
         </div>
@@ -1524,6 +1586,7 @@ function IOPanel({
   onImportSvgFile: (file: File) => Promise<void>;
   onTemplateImported: () => Promise<void>;
 }) {
+  const { t } = useI18n();
   const files = useFiles();
   const { notify } = useStatus();
   const active = files.active;
@@ -1534,7 +1597,7 @@ function IOPanel({
   async function exportItDesign() {
     if (!active) return;
     setBusy(true);
-    setStatus("Đang đóng gói .itdesign…");
+    setStatus(t("panels.design.io.packingStatus"));
     try {
       const name = active.title ?? active.file.name.replace(/\.[^.]+$/, "");
       const bytes = await buildDesignFile({
@@ -1547,9 +1610,9 @@ function IOPanel({
         new Blob([bytes.slice().buffer as ArrayBuffer], { type: "application/zip" }),
         designFileName(name),
       );
-      notify("Đã xuất thiết kế .itdesign.", "success");
+      notify(t("panels.design.io.exportedDesignToast"), "success");
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Không xuất được thiết kế.", "error");
+      notify(err instanceof Error ? err.message : t("panels.design.io.exportDesignError"), "error");
     } finally {
       setBusy(false);
       setStatus("");
@@ -1558,9 +1621,9 @@ function IOPanel({
 
   async function importItDesign(file: File) {
     setBusy(true);
-    setStatus("Đang đọc .itdesign…");
+    setStatus(t("panels.design.io.readingStatus"));
     try {
-      if (file.size > 100 * 1024 * 1024) throw new Error("File vượt quá 100MB.");
+      if (file.size > 100 * 1024 * 1024) throw new Error(t("panels.design.io.fileTooLarge"));
       const bytes = new Uint8Array(await file.arrayBuffer());
       const imported = await parseDesignFile(bytes);
       if (imported.kind === "design" && imported.pages) {
@@ -1571,17 +1634,22 @@ function IOPanel({
           activePageId: imported.activePageId,
         });
         notify(
-          `Đã nhập thiết kế “${imported.name}” (${imported.pages.length} trang).` +
-            (imported.missingAssets ? ` Thiếu ${imported.missingAssets} ảnh.` : ""),
+          t("panels.design.io.importedDesignToast", {
+            name: imported.name,
+            count: imported.pages.length,
+          }) +
+            (imported.missingAssets
+              ? t("panels.design.io.missingAssetsSuffix", { count: imported.missingAssets })
+              : ""),
           imported.missingAssets ? "warn" : "success",
         );
       } else if (imported.kind === "template" && imported.template) {
         await saveUserTemplate(imported.template);
         await onTemplateImported();
-        notify(`Đã nhập mẫu “${imported.name}” vào Của tôi.`, "success");
+        notify(t("panels.design.io.importedTemplateToast", { name: imported.name }), "success");
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Không nhập được file.", "error");
+      notify(err instanceof Error ? err.message : t("panels.design.io.importError"), "error");
     } finally {
       setBusy(false);
       setStatus("");
@@ -1591,7 +1659,7 @@ function IOPanel({
   async function exportSvg(allPages: boolean) {
     if (!active || !activePage) return;
     setBusy(true);
-    setStatus("Đang tạo SVG…");
+    setStatus(t("panels.design.io.buildingSvgStatus"));
     try {
       const base = safeName(active.title ?? active.file.name);
       if (!allPages) {
@@ -1614,7 +1682,7 @@ function IOPanel({
             width: page.width || undefined,
             height: page.height || undefined,
           });
-          let name = `${safeName(page.name || `trang-${i + 1}`)}.svg`;
+          let name = `${safeName(page.name || `page-${i + 1}`)}.svg`;
           let n = 2;
           while (used.has(name)) {
             name = name.replace(/\.svg$/, `-${n++}.svg`);
@@ -1628,9 +1696,9 @@ function IOPanel({
           `${base}-svg.zip`,
         );
       }
-      notify("Đã xuất SVG.", "success");
+      notify(t("panels.design.io.exportedSvgToast"), "success");
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Không xuất được SVG.", "error");
+      notify(err instanceof Error ? err.message : t("panels.design.io.exportSvgError"), "error");
     } finally {
       setBusy(false);
       setStatus("");
@@ -1641,8 +1709,8 @@ function IOPanel({
     <div className="design-section io-section">
       {status && <div className="notice">{status}</div>}
       <div className="design-card">
-        <div className="design-card-title">Thiết kế .itdesign</div>
-        <div className="hint">Gói JSON + ảnh trong một file ZIP, dùng chung cho thiết kế và mẫu.</div>
+        <div className="design-card-title">{t("panels.design.io.itdesignTitle")}</div>
+        <div className="hint">{t("panels.design.io.itdesignHint")}</div>
         <div className="design-actions">
           <button
             type="button"
@@ -1650,15 +1718,15 @@ function IOPanel({
             disabled={busy || !active}
             onClick={() => void exportItDesign()}
           >
-            <Download size={13} /> Xuất thiết kế .itdesign
+            <Download size={13} /> {t("panels.design.io.exportItdesign")}
           </button>
           <label className="btn btn-sm" style={{ cursor: "pointer" }}>
-            <Upload size={13} /> Nhập .itdesign
+            <Upload size={13} /> {t("panels.design.io.importItdesign")}
             <input
               type="file"
               accept=".itdesign,application/zip"
               className="sr-only"
-              aria-label="Nhập file thiết kế .itdesign"
+              aria-label={t("panels.design.io.importItdesignAria")}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) void importItDesign(file);
@@ -1669,11 +1737,8 @@ function IOPanel({
         </div>
       </div>
       <div className="design-card">
-        <div className="design-card-title">SVG</div>
-        <div className="hint">
-          Xuất SVG dùng vector cho text/hình cơ bản; layer phức tạp (adjustment, mask, style…) được nhúng
-          raster để giữ đúng hình.
-        </div>
+        <div className="design-card-title">{t("panels.design.io.svgTitle")}</div>
+        <div className="hint">{t("panels.design.io.svgHint")}</div>
         <div className="design-actions">
           <button
             type="button"
@@ -1681,7 +1746,7 @@ function IOPanel({
             disabled={busy || !activePage}
             onClick={() => void exportSvg(false)}
           >
-            <Download size={13} /> Xuất SVG trang này
+            <Download size={13} /> {t("panels.design.io.exportSvgPage")}
           </button>
           <button
             type="button"
@@ -1689,15 +1754,15 @@ function IOPanel({
             disabled={busy || !active || active.pages.length < 1}
             onClick={() => void exportSvg(true)}
           >
-            <Download size={13} /> Xuất SVG tất cả trang (.zip)
+            <Download size={13} /> {t("panels.design.io.exportSvgAll")}
           </button>
           <label className="btn btn-sm" style={{ cursor: "pointer" }}>
-            <Upload size={13} /> Nhập SVG
+            <Upload size={13} /> {t("panels.design.io.importSvg")}
             <input
               type="file"
               accept=".svg,image/svg+xml"
               className="sr-only"
-              aria-label="Nhập file SVG"
+              aria-label={t("panels.design.io.importSvgAria")}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (!file) return;
@@ -1715,10 +1780,11 @@ function IOPanel({
         </div>
       </div>
       <div className="design-card">
-        <div className="design-card-title">Preset xuất theo kênh</div>
+        <div className="design-card-title">{t("panels.design.io.channelPresetsTitle")}</div>
         <div className="hint">
-          Mở nút <strong>Tải xuống</strong> trên thanh trên để chọn preset Instagram, TikTok, YouTube,
-          Shopee, Facebook, A4 300 DPI kèm bleed, PDF nhiều trang hoặc ZIP ảnh.
+          {t("panels.design.io.channelPresetsHintBefore")}
+          <strong>{t("panels.design.io.channelPresetsDownloadLabel")}</strong>
+          {t("panels.design.io.channelPresetsHintAfter")}
         </div>
       </div>
     </div>
@@ -1741,6 +1807,7 @@ export default function DesignDrawer({
   onInsertResource,
   onImportSvgFile,
 }: Props) {
+  const { t } = useI18n();
   const [tab, setTab] = useState<DesignDrawerTab>(initialTab);
   const [resourceView, setResourceView] = useState<DesignResourceView>(initialResourceView);
   const [userTemplates, setUserTemplates] = useState<TemplateDef[]>([]);
@@ -1783,35 +1850,40 @@ export default function DesignDrawer({
         className="design-drawer"
         role="dialog"
         aria-modal="true"
-        aria-label="Thiết kế"
+        aria-label={t("panels.design.dialogTitle")}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="design-drawer-head">
           <div className="design-drawer-title">
-            <Sparkles size={16} aria-hidden="true" /> Thiết kế
+            <Sparkles size={16} aria-hidden="true" /> {t("panels.design.dialogTitle")}
           </div>
-          <button type="button" className="zoom-btn" aria-label="Đóng bảng thiết kế" onClick={onClose}>
+          <button
+            type="button"
+            className="zoom-btn"
+            aria-label={t("panels.design.closeAria")}
+            onClick={onClose}
+          >
             <X size={16} />
           </button>
         </div>
-        <div className="seg-tabs design-tabs" role="tablist" aria-label="Nhóm thiết kế">
-          {TABS.map((item) => (
+        <div className="seg-tabs design-tabs" role="tablist" aria-label={t("panels.design.tabsAria")}>
+          {TAB_IDS.map((id) => (
             <button
-              key={item.id}
+              key={id}
               type="button"
               role="tab"
-              aria-selected={tab === item.id}
-              className={`seg-tab${tab === item.id ? " active" : ""}`}
-              onClick={() => setTab(item.id)}
+              aria-selected={tab === id}
+              className={`seg-tab${tab === id ? " active" : ""}`}
+              onClick={() => setTab(id)}
             >
-              {item.label}
+              {t(`panels.design.tabs.${id}`)}
             </button>
           ))}
         </div>
         <div className="design-drawer-body">
           {tab === "templates" && (
             <>
-              <div className="seg-tabs design-subtabs" role="tablist" aria-label="Mẫu hoặc tài nguyên">
+              <div className="seg-tabs design-subtabs" role="tablist" aria-label={t("panels.design.subtabsAria")}>
                 <button
                   type="button"
                   role="tab"
@@ -1819,7 +1891,7 @@ export default function DesignDrawer({
                   className={`seg-tab${resourceView === "templates" ? " active" : ""}`}
                   onClick={() => setResourceView("templates")}
                 >
-                  <Folder size={13} /> Mẫu thiết kế
+                  <Folder size={13} /> {t("panels.design.subtabTemplates")}
                 </button>
                 <button
                   type="button"
@@ -1828,7 +1900,7 @@ export default function DesignDrawer({
                   className={`seg-tab${resourceView === "resources" ? " active" : ""}`}
                   onClick={() => setResourceView("resources")}
                 >
-                  <ImagePlus size={13} /> Tài nguyên
+                  <ImagePlus size={13} /> {t("panels.design.subtabResources")}
                 </button>
               </div>
               {resourceView === "templates" ? (

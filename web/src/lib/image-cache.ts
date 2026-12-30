@@ -1,5 +1,7 @@
 /** Cache ảnh đã decode để đổi tool không bị nháy khung trắng. */
 
+import { wt } from "../i18n/locale";
+
 const MAX = 10;
 const cache = new Map<string, HTMLImageElement>();
 
@@ -29,7 +31,7 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
       }
       resolve(image);
     };
-    image.onerror = () => reject(new Error("Không tải được ảnh."));
+    image.onerror = () => reject(new Error(wt("builtin.imageCache.loadFailed")));
     image.src = src;
   });
 }

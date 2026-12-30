@@ -1,11 +1,8 @@
 import { X } from "lucide-react";
 import { displayKeys, useShortcutsContext } from "../shortcuts-context";
+import { useI18n } from "../i18n/I18nProvider";
 
-const SCOPE_LABELS: Record<string, string> = {
-  global: "Toàn cục",
-  Edit: "Edit",
-  canvas: "Canvas",
-};
+const KNOWN_SCOPES = new Set(["global", "Edit", "canvas"]);
 
 export default function ShortcutHelp({
   open,
@@ -14,6 +11,7 @@ export default function ShortcutHelp({
   open: boolean;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const { list, version } = useShortcutsContext();
   if (!open) return null;
 
@@ -26,14 +24,19 @@ export default function ShortcutHelp({
   }
 
   return (
-    <div className="shortcut-overlay" role="dialog" aria-modal="true" aria-label="Phím tắt">
+    <div
+      className="shortcut-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t("editor.shortcuts.title")}
+    >
       <div className="shortcut-card" data-version={version}>
         <div className="shortcut-head">
           <div>
-            <div className="shortcut-title">Phím tắt</div>
-            <div className="hint">Nhấn ? để mở, Esc để đóng.</div>
+            <div className="shortcut-title">{t("editor.shortcuts.title")}</div>
+            <div className="hint">{t("editor.shortcuts.hint")}</div>
           </div>
-          <button type="button" className="zoom-btn" onClick={onClose} aria-label="Đóng">
+          <button type="button" className="zoom-btn" onClick={onClose} aria-label={t("common.close")}>
             <X size={15} />
           </button>
         </div>
@@ -41,7 +44,9 @@ export default function ShortcutHelp({
         <div className="shortcut-body">
           {[...groups.entries()].map(([scope, items]) => (
             <div key={scope} className="shortcut-group">
-              <div className="shortcut-scope">{SCOPE_LABELS[scope] ?? scope}</div>
+              <div className="shortcut-scope">
+                {KNOWN_SCOPES.has(scope) ? t(`editor.shortcuts.scopes.${scope}`) : scope}
+              </div>
               {items.map((item) => (
                 <div className="shortcut-row" key={`${item.keys}-${item.label}`}>
                   <span>{item.label}</span>

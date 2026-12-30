@@ -56,6 +56,7 @@ export interface ApiJob {
 }
 
 import { localeFromPath } from "../../shared/i18n/config";
+import { wt } from "./i18n/locale";
 
 export class ApiError extends Error {
   constructor(
@@ -99,7 +100,10 @@ async function request<T>(input: string, init: RequestInit = {}): Promise<T> {
   if (!res.ok) {
     const body = (data ?? {}) as { error?: unknown; message?: unknown };
     const code = typeof body.error === "string" ? body.error : `HTTP_${res.status}`;
-    const message = typeof body.message === "string" ? body.message : `Lỗi ${res.status}`;
+    const message =
+      typeof body.message === "string"
+        ? body.message
+        : wt("editor.api.httpError", { status: res.status });
     throw new ApiError(code, message, res.status, data);
   }
 
@@ -134,7 +138,11 @@ export const api = {
   async fetchBytes(url: string): Promise<Uint8Array> {
     const res = await fetch(url, { headers: { "x-client-id": clientId() } });
     if (!res.ok) {
-      throw new ApiError("DOWNLOAD_FAILED", `Không tải được file (${res.status}).`, res.status);
+      throw new ApiError(
+        "DOWNLOAD_FAILED",
+        wt("editor.api.downloadFailed", { status: res.status }),
+        res.status,
+      );
     }
     return new Uint8Array(await res.arrayBuffer());
   },
@@ -142,7 +150,11 @@ export const api = {
   async fetchBlob(url: string): Promise<Blob> {
     const res = await fetch(url, { headers: { "x-client-id": clientId() } });
     if (!res.ok) {
-      throw new ApiError("DOWNLOAD_FAILED", `Không tải được file (${res.status}).`, res.status);
+      throw new ApiError(
+        "DOWNLOAD_FAILED",
+        wt("editor.api.downloadFailed", { status: res.status }),
+        res.status,
+      );
     }
     return res.blob();
   },

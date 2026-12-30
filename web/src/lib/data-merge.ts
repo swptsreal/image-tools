@@ -3,6 +3,7 @@
 import type { GuideLine, Layer, LayerGroup } from "./layers";
 import { cloneLayersWithNewIds, type DesignPageSeed, type PageBackground } from "./pages";
 import { extractPlaceholderKeys, replacePlaceholders, rowToValues, type ParsedCsv } from "./csv";
+import { wt } from "../i18n/locale";
 
 export interface MergeTemplatePage {
   width: number;
@@ -55,7 +56,7 @@ function pageNameForRow(headers: string[], row: string[], index: number): string
     const value = (row[idx] ?? "").trim();
     if (value) return value.slice(0, 40);
   }
-  return `Trang ${index + 1}`;
+  return wt("builtin.files.pageName", { n: index + 1 });
 }
 
 export async function mergeCsvPages(
@@ -64,9 +65,9 @@ export async function mergeCsvPages(
   options: MergeOptions = {},
 ): Promise<MergeResult> {
   const limit = options.limit ?? 500;
-  if (parsed.rows.length === 0) throw new Error("CSV không có dòng dữ liệu.");
+  if (parsed.rows.length === 0) throw new Error(wt("builtin.dataMerge.noRows"));
   if (parsed.rows.length > limit) {
-    throw new Error(`CSV có ${parsed.rows.length} dòng, vượt giới hạn ${limit} trang mỗi lần.`);
+    throw new Error(wt("builtin.dataMerge.exceedsLimit", { count: parsed.rows.length, limit }));
   }
   const placeholders = collectPlaceholders(template.layers);
   const headerSet = new Set(parsed.headers);
@@ -76,7 +77,7 @@ export async function mergeCsvPages(
   let missingFound = false;
 
   for (let index = 0; index < parsed.rows.length; index++) {
-    if (options.signal?.aborted) throw new Error("Đã huỷ trộn dữ liệu.");
+    if (options.signal?.aborted) throw new Error(wt("builtin.dataMerge.cancelled"));
     const row = parsed.rows[index]!;
     const values = rowToValues(parsed.headers, row);
     const cloned = cloneLayersWithNewIds(template.layers, template.groups, true);

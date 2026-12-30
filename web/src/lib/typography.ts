@@ -273,8 +273,8 @@ export function paintTextOverlay(
   scale = 1,
 ) {
   if (overlay.textPath && paintTextPath(ctx, overlay, scale)) return;
-  const x = Number(overlay.x ?? 0);
-  const y = Number(overlay.y ?? 0);
+  const x = Number(overlay.x ?? 0) * scale;
+  const y = Number(overlay.y ?? 0) * scale;
   const layout = layoutTextOverlay(ctx, overlay, scale);
   const fontPx = layout.fontSize;
   const bgColor = overlay.background ? String(overlay.background) : null;

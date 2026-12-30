@@ -9,6 +9,7 @@ import { loadImage } from "./image-cache";
 import { featherSelection, type SelectionMask } from "./selection";
 import { chooseImageModel, generateImage, imageCost } from "../agent/providers/gemini";
 import type { GeminiConfig } from "../agent/types";
+import { wt } from "../i18n/locale";
 
 export interface GenFillResult {
   dataUrl: string;
@@ -216,11 +217,11 @@ async function loadOrt(): Promise<OrtLike> {
     const script = document.createElement("script");
     script.src = `${ORT_CDN}ort.min.js`;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Không tải được onnxruntime từ CDN."));
+    script.onerror = () => reject(new Error(wt("builtin.genFill.ortLoadFailed")));
     document.head.appendChild(script);
   });
   const ort = (globalThis as { ort?: OrtLike }).ort;
-  if (!ort) throw new Error("onnxruntime không khởi tạo được.");
+  if (!ort) throw new Error(wt("builtin.genFill.ortInitFailed"));
   ort.env.wasm.wasmPaths = ORT_CDN;
   ort.env.wasm.numThreads = 1;
   return ort;
@@ -233,10 +234,10 @@ export async function runMiganSelectionRemove(
   featherPx: number,
   onStatus?: (msg: string) => void,
 ): Promise<GenFillResult> {
-  onStatus?.("Đang tải engine MI-GAN (0đ)…");
+  onStatus?.(wt("builtin.genFill.loadingEngine"));
   const ort = await loadOrt();
   if (!miganSessionPromise) {
-    onStatus?.("Đang tải model MI-GAN (~27 MB, lưu cache trình duyệt)…");
+    onStatus?.(wt("builtin.genFill.loadingModel"));
     miganSessionPromise = ort.InferenceSession.create(MIGAN_URL, {
       executionProviders: ["wasm"],
     }).catch((err) => {
@@ -245,7 +246,7 @@ export async function runMiganSelectionRemove(
     });
   }
   const session = await miganSessionPromise;
-  onStatus?.("Đang xoá vật thể trong vùng chọn…");
+  onStatus?.(wt("builtin.genFill.removingObject"));
 
   const docW = composite.width;
   const docH = composite.height;
@@ -309,8 +310,8 @@ export async function runMiganSelectionRemove(
   const patch = compositeMaskedPatch(outCan, bx, by, bw, bh, mask, Math.max(2, featherPx));
   return {
     ...patch,
-    label: "Xoá vùng chọn (MI-GAN)",
-    model: "MI-GAN (0đ)",
-    cost: "0đ",
+    label: wt("builtin.genFill.miganLabel"),
+    model: wt("builtin.genFill.miganModel"),
+    cost: wt("builtin.genFill.freeCost"),
   };
 }

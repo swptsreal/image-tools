@@ -9,6 +9,7 @@ import { ctx2d, makeCanvas } from "./canvas";
 import { loadImage } from "./image-cache";
 import { chooseImageModel, generateImage, imageCost } from "../agent/providers/gemini";
 import type { GeminiConfig } from "../agent/types";
+import { wt } from "../i18n/locale";
 
 export type BgReplaceMode = "solid" | "gradient" | "bokeh" | "studio" | "image" | "ai";
 
@@ -22,7 +23,9 @@ export interface StudioPreset {
 export const STUDIO_PRESETS: StudioPreset[] = [
   {
     id: "studio-light",
-    label: "Studio sáng",
+    get label() {
+      return wt("builtin.bgReplace.studios.studio-light");
+    },
     preview: "radial-gradient(circle at 50% 35%, #ffffff, #e2e8f0)",
     draw: (ctx, w, h) => {
       const g = ctx.createRadialGradient(w * 0.5, h * 0.35, w * 0.05, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
@@ -35,7 +38,9 @@ export const STUDIO_PRESETS: StudioPreset[] = [
   },
   {
     id: "studio-dark",
-    label: "Studio tối",
+    get label() {
+      return wt("builtin.bgReplace.studios.studio-dark");
+    },
     preview: "radial-gradient(circle at 50% 35%, #334155, #0f172a)",
     draw: (ctx, w, h) => {
       const g = ctx.createRadialGradient(w * 0.5, h * 0.35, w * 0.04, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
@@ -48,7 +53,9 @@ export const STUDIO_PRESETS: StudioPreset[] = [
   },
   {
     id: "warm-sunset",
-    label: "Nắng ấm",
+    get label() {
+      return wt("builtin.bgReplace.studios.warm-sunset");
+    },
     preview: "linear-gradient(135deg, #fde68a, #fb7185)",
     draw: (ctx, w, h) => {
       const g = ctx.createLinearGradient(0, 0, w, h);
@@ -61,7 +68,9 @@ export const STUDIO_PRESETS: StudioPreset[] = [
   },
   {
     id: "pastel-sky",
-    label: "Pastel xanh",
+    get label() {
+      return wt("builtin.bgReplace.studios.pastel-sky");
+    },
     preview: "linear-gradient(135deg, #e0f2fe, #c7d2fe)",
     draw: (ctx, w, h) => {
       const g = ctx.createLinearGradient(0, 0, w, h);
@@ -74,7 +83,9 @@ export const STUDIO_PRESETS: StudioPreset[] = [
   },
   {
     id: "wood-desk",
-    label: "Bàn gỗ ấm",
+    get label() {
+      return wt("builtin.bgReplace.studios.wood-desk");
+    },
     preview: "linear-gradient(180deg, #f5e6d3 0%, #f5e6d3 68%, #b08968 68%, #7f5539 100%)",
     draw: (ctx, w, h) => {
       const wall = ctx.createLinearGradient(0, 0, 0, h * 0.68);
@@ -95,7 +106,9 @@ export const STUDIO_PRESETS: StudioPreset[] = [
   },
   {
     id: "spotlight",
-    label: "Spotlight",
+    get label() {
+      return wt("builtin.bgReplace.studios.spotlight");
+    },
     preview: "radial-gradient(circle at 50% 20%, #6366f1, #0f172a 70%)",
     draw: (ctx, w, h) => {
       ctx.fillStyle = "#090b12";

@@ -1,6 +1,7 @@
 /** Kho font cho text layer: font self-host + Google Fonts lazy + font người dùng tải lên. */
 
 import { loadBlob, storeBlob } from "./blob-store";
+import { wt } from "../i18n/locale";
 
 export type FontSource = "local" | "google" | "custom";
 
@@ -280,10 +281,10 @@ export function fontFamilyCss(fontId: string | undefined | null, fallback?: stri
 export async function registerCustomFontFile(file: File): Promise<FontDef> {
   const lower = file.name.toLowerCase();
   if (!/\.(ttf|otf|woff2?|ttc)$/.test(lower)) {
-    throw new Error("Chỉ hỗ trợ font .ttf, .otf, .woff, .woff2.");
+    throw new Error(wt("builtin.fonts.unsupportedFormat"));
   }
   if (file.size > 5 * 1024 * 1024) {
-    throw new Error("Font tối đa 5MB.");
+    throw new Error(wt("builtin.fonts.tooLarge"));
   }
   const rawName = file.name.replace(/\.[^.]+$/, "").trim() || "Font";
   const id = `custom-${crypto.randomUUID()}`;
@@ -296,7 +297,7 @@ export async function registerCustomFontFile(file: File): Promise<FontDef> {
     await face.load();
     document.fonts.add(face);
   } catch {
-    throw new Error("Không đọc được file font (font lỗi hoặc trình duyệt không hỗ trợ).");
+    throw new Error(wt("builtin.fonts.unreadable"));
   }
   const stored = await storeBlob(new File([buffer], file.name, { type: file.type || "font/ttf" }));
   def.hash = stored.hash;

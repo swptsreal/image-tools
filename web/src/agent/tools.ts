@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { ApiJob, Usage } from "../api";
 import type { FilesContextValue, PendingFile } from "../files";
+import { wt } from "../i18n/locale";
 import { ctx2d, drawCover, loadBitmap, makeCanvas, toBlob } from "../lib/canvas";
 import { fileToDataUrl } from "../lib/data-url";
 import { loadImage } from "../lib/image-cache";
@@ -133,19 +134,19 @@ export interface ToolContext {
 /* ---------------------------------------------------------------- schema */
 
 const TEXT_FIELDS = {
-  text: { type: "STRING", description: "Nội dung chữ" },
-  x: { type: "NUMBER", description: "Toạ độ X (pixel, gốc trên-trái)" },
-  y: { type: "NUMBER", description: "Toạ độ Y (pixel, gốc trên-trái)" },
-  fontSize: { type: "NUMBER", description: "Cỡ chữ pixel (6–400)" },
-  color: { type: "STRING", description: "Màu chữ CSS" },
+  text: { type: "STRING", description: "Text content" },
+  x: { type: "NUMBER", description: "X coordinate in pixels (top-left origin)" },
+  y: { type: "NUMBER", description: "Y coordinate in pixels (top-left origin)" },
+  fontSize: { type: "NUMBER", description: "Font size in pixels (6–400)" },
+  color: { type: "STRING", description: "CSS text color" },
   bold: { type: "BOOLEAN" },
   italic: { type: "BOOLEAN" },
   shadow: { type: "BOOLEAN" },
-  background: { type: "STRING", description: "Màu nền chữ CSS hoặc rỗng" },
-  outline: { type: "STRING", description: "Màu viền chữ hoặc rỗng" },
+  background: { type: "STRING", description: "CSS text background color or empty" },
+  outline: { type: "STRING", description: "CSS text outline color or empty" },
   outlineWidth: { type: "NUMBER" },
-  rotation: { type: "NUMBER", description: "Góc xoay (độ)" },
-  opacity: { type: "NUMBER", description: "Độ mờ 0–1" },
+  rotation: { type: "NUMBER", description: "Rotation angle in degrees" },
+  opacity: { type: "NUMBER", description: "Opacity from 0 to 1" },
   blendMode: { type: "STRING" },
 };
 
@@ -175,7 +176,7 @@ const LAYER_PATCH_FIELDS = {
   shadowBlur: { type: "NUMBER" },
   shadowColor: { type: "STRING" },
   shadowOffsetY: { type: "NUMBER" },
-  fontId: { type: "STRING", description: "ID font trong thư viện" },
+  fontId: { type: "STRING", description: "Font ID from the font library" },
   fontWeight: { type: "NUMBER" },
   letterSpacing: { type: "NUMBER" },
   lineHeight: { type: "NUMBER" },
@@ -191,12 +192,12 @@ const LAYER_PATCH_FIELDS = {
 export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "get_document_state",
-    description: "Đọc kích thước, danh sách layer/nhóm và layer đang chọn.",
+    description: "Read document dimensions, layers/groups list, and the currently selected layer.",
     parameters: { type: "OBJECT", properties: {} },
   },
   {
     name: "select_layer",
-    description: "Chọn một layer làm target cho các bước sau.",
+    description: "Select a layer as the target for subsequent operations.",
     parameters: {
       type: "OBJECT",
       properties: { layerId: { type: "STRING" } },
@@ -206,7 +207,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "add_text_layer",
     description:
-      "Thêm một layer chữ. Toạ độ pixel, gốc trên-trái. Có thể thêm viền/nền/bóng.",
+      "Add a text layer using pixel coordinates (top-left origin). Supports optional outline, background, and shadow.",
     parameters: {
       type: "OBJECT",
       properties: TEXT_FIELDS,
@@ -216,7 +217,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "add_shape_layer",
     description:
-      "Thêm hình: chữ nhật/vuông/ellipse/tròn/đường thẳng/đường cong/mũi tên/tam giác/ngôi sao.",
+      "Add a shape layer: rect, square, ellipse, circle, line, arrow, curve, triangle, or star.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -251,7 +252,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "add_sticker_layer",
-    description: "Thêm sticker icon (star/heart/sparkles/flame/crown/gift/zap/pin).",
+    description: "Add an icon sticker layer (star/heart/sparkles/flame/crown/gift/zap/pin).",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -268,11 +269,11 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "add_image_from_filmstrip",
-    description: "Thêm một ảnh đang có trong filmstrip thành layer ảnh.",
+    description: "Insert an existing image from the filmstrip as an image layer.",
     parameters: {
       type: "OBJECT",
       properties: {
-        key: { type: "STRING", description: "Key ảnh trong filmstrip" },
+        key: { type: "STRING", description: "Image key in the filmstrip" },
         x: { type: "NUMBER" },
         y: { type: "NUMBER" },
         width: { type: "NUMBER" },
@@ -284,7 +285,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "update_layer",
-    description: "Sửa thuộc tính của một layer (vị trí, cỡ, chữ, màu, opacity, typography, lock alpha, color tag…).",
+    description: "Update properties of a layer (position, size, text, colors, opacity, typography, lock alpha, color tag, etc.).",
     parameters: {
       type: "OBJECT",
       properties: { layerId: { type: "STRING" }, ...LAYER_PATCH_FIELDS },
@@ -294,7 +295,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "select_region",
     description:
-      "Tạo vùng chọn trên canvas (rect/ellipse/polygon) với op new/add/subtract/intersect và feather.",
+      "Create a canvas selection (rect/ellipse/polygon) with op new/add/subtract/intersect and optional feather.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -311,13 +312,13 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
           },
         },
         op: { type: "STRING", enum: ["new", "add", "subtract", "intersect"] },
-        feather: { type: "NUMBER", description: "Làm mềm mép (px)" },
+        feather: { type: "NUMBER", description: "Edge feather radius (px)" },
       },
     },
   },
   {
     name: "fill_selection",
-    description: "Tô màu đặc hoặc gradient vào vùng chọn hiện tại thành layer ảnh mới.",
+    description: "Fill the current selection with a solid color or gradient as a new image layer.",
     parameters: {
       type: "OBJECT",
       properties: { mode: { type: "STRING", enum: ["solid", "gradient"] } },
@@ -326,16 +327,16 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "delete_selection",
     description:
-      "Xoá vùng chọn hiện tại: Background dùng mask phá huỷ; layer object tạo layer mask không phá huỷ.",
+      "Delete the current selection: applies a destructive cutout on Background, or a non-destructive layer mask on overlay layers.",
     parameters: { type: "OBJECT", properties: {} },
   },
   {
     name: "create_layer_mask",
-    description: "Tạo layer mask không phá huỷ theo vùng chữ nhật/ellipse (mặc định toàn layer).",
+    description: "Create a non-destructive rectangular or elliptical layer mask (defaults to full layer).",
     parameters: {
       type: "OBJECT",
       properties: {
-        layerId: { type: "STRING", description: "Mặc định layer đang chọn" },
+        layerId: { type: "STRING", description: "Defaults to the selected layer" },
         shape: { type: "STRING", enum: ["rect", "ellipse"] },
         x: { type: "NUMBER" },
         y: { type: "NUMBER" },
@@ -347,11 +348,11 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "toggle_clip",
-    description: "Bật/tắt clipping mask cho layer (clip vào layer ngay bên dưới hoặc baseLayerId).",
+    description: "Enable or disable a clipping mask for a layer (clips to the layer below or baseLayerId).",
     parameters: {
       type: "OBJECT",
       properties: {
-        layerId: { type: "STRING", description: "Mặc định layer đang chọn" },
+        layerId: { type: "STRING", description: "Defaults to the selected layer" },
         baseLayerId: { type: "STRING" },
         enabled: { type: "BOOLEAN" },
       },
@@ -360,7 +361,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "add_adjustment_layer",
     description:
-      "Thêm adjustment layer không phá huỷ: curves, levels hoặc hsl (hue/saturation/lightness).",
+      "Add a non-destructive adjustment layer: curves, levels, or hsl (hue/saturation/lightness).",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -382,11 +383,11 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "set_text_style",
     description:
-      "Sửa typography nâng cao cho layer chữ (mặc định layer đang chọn): font, weight, giãn cách, line-height, khung wrap, auto-fit, căn lề.",
+      "Adjust advanced typography on a text layer (defaults to selected layer): font, weight, letter spacing, line height, wrap width, auto-fit, alignment.",
     parameters: {
       type: "OBJECT",
       properties: {
-        layerId: { type: "STRING", description: "Mặc định layer đang chọn" },
+        layerId: { type: "STRING", description: "Defaults to the selected layer" },
         fontId: { type: "STRING" },
         fontWeight: { type: "NUMBER" },
         fontSize: { type: "NUMBER" },
@@ -409,11 +410,11 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "set_layer_style",
     description:
-      "Bật/tắt hoặc tinh chỉnh layer style (mặc định layer đang chọn): stroke, drop shadow, glow, gradient overlay.",
+      "Toggle or tune layer styles (defaults to selected layer): stroke, drop shadow, glow, gradient overlay.",
     parameters: {
       type: "OBJECT",
       properties: {
-        layerId: { type: "STRING", description: "Mặc định layer đang chọn" },
+        layerId: { type: "STRING", description: "Defaults to the selected layer" },
         strokeEnabled: { type: "BOOLEAN" },
         strokeColor: { type: "STRING" },
         strokeWidth: { type: "NUMBER" },
@@ -438,7 +439,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "merge_down",
-    description: "Gộp layer (mặc định layer đang chọn) xuống layer bên dưới thành ảnh raster mới.",
+    description: "Merge a layer (defaults to selected layer) down into the layer below as a raster image.",
     parameters: {
       type: "OBJECT",
       properties: { layerId: { type: "STRING" } },
@@ -446,7 +447,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "add_guide",
-    description: "Thêm guide dọc (axis x) hoặc ngang (axis y) theo toạ độ pixel document.",
+    description: "Add a vertical (axis x) or horizontal (axis y) guide at a document pixel coordinate.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -458,12 +459,12 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "clear_guides",
-    description: "Xoá toàn bộ guide của document hiện tại.",
+    description: "Remove all guides from the current document.",
     parameters: { type: "OBJECT", properties: {} },
   },
   {
     name: "delete_layers",
-    description: "Xoá một hoặc nhiều layer (không xoá Background).",
+    description: "Delete one or more layers (cannot delete Background).",
     parameters: {
       type: "OBJECT",
       properties: { layerIds: { type: "ARRAY", items: { type: "STRING" } } },
@@ -472,7 +473,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "duplicate_layers",
-    description: "Nhân bản một hoặc nhiều layer, lệch 24px.",
+    description: "Duplicate one or more layers, offset by 24px.",
     parameters: {
       type: "OBJECT",
       properties: { layerIds: { type: "ARRAY", items: { type: "STRING" } } },
@@ -481,7 +482,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "reorder_layer",
-    description: "Đổi thứ tự layer: up/down/top/bottom.",
+    description: "Change layer z-order: up, down, top, or bottom.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -493,7 +494,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "group_layers",
-    description: "Gom nhiều layer vào một nhóm mới.",
+    description: "Group multiple layers into a new group.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -505,7 +506,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "rotate_document",
-    description: "Xoay 90° hoặc lật toàn document (giữ layer).",
+    description: "Rotate 90° or flip the entire document while preserving layers.",
     parameters: {
       type: "OBJECT",
       properties: { direction: { type: "STRING", enum: ["left", "right", "flipH", "flipV"] } },
@@ -514,7 +515,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "crop",
-    description: "Cắt document theo toạ độ pixel. Lưu ý: làm phẳng layer.",
+    description: "Crop the document to pixel coordinates. Note: flattens layers.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -528,7 +529,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "pad",
-    description: "Thêm lề màu quanh document. Lưu ý: làm phẳng layer.",
+    description: "Add colored padding around the document. Note: flattens layers.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -540,7 +541,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "adjust",
-    description: "Tăng/giảm sáng, tương phản, bão hoà. Lưu ý: làm phẳng layer.",
+    description: "Adjust brightness, contrast, and saturation. Note: flattens layers.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -552,7 +553,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "target_kb",
-    description: "Nén document về dung lượng mục tiêu (KB). Lưu ý: làm phẳng layer.",
+    description: "Compress document to a target file size (KB). Note: flattens layers.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -565,7 +566,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "run_tool",
     description:
-      "Chạy tool server Cloudflare (tốn quota): compress, convert, resize, trim, remove-bg, upscale, id-photo, product-photo, watermark. paramsJson là JSON object.",
+      "Run a Cloudflare server tool (uses quota): compress, convert, resize, trim, remove-bg, upscale, id-photo, product-photo, watermark. paramsJson is a JSON object string.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -583,7 +584,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
             "watermark",
           ],
         },
-        paramsJson: { type: "STRING", description: "JSON object tham số của tool" },
+        paramsJson: { type: "STRING", description: "JSON object of tool parameters" },
       },
       required: ["toolId"],
     },
@@ -591,17 +592,17 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "add_qr_layer",
     description:
-      "Tạo mã QR (URL, văn bản, SĐT…) và chèn thành layer lên ảnh — 0đ, chạy client.",
+      "Generate a QR code (URL, text, phone, etc.) and insert it as a layer — free, client-side.",
     parameters: {
       type: "OBJECT",
       properties: {
-        text: { type: "STRING", description: "Nội dung mã QR (URL hoặc văn bản)" },
-        x: { type: "NUMBER", description: "Toạ độ X (pixel)" },
-        y: { type: "NUMBER", description: "Toạ độ Y (pixel)" },
-        size: { type: "NUMBER", description: "Cạnh mã QR (pixel, mặc định ~25% cạnh nhỏ ảnh)" },
-        fg: { type: "STRING", description: "Màu chấm QR (CSS hex, mặc định #111827)" },
-        bg: { type: "STRING", description: "Màu nền QR (CSS hex, mặc định #ffffff)" },
-        transparentBg: { type: "BOOLEAN", description: "Nền trong suốt nếu true" },
+        text: { type: "STRING", description: "QR code content (URL or text)" },
+        x: { type: "NUMBER", description: "X coordinate (px)" },
+        y: { type: "NUMBER", description: "Y coordinate (px)" },
+        size: { type: "NUMBER", description: "QR code size in pixels (default ~25% of shorter side)" },
+        fg: { type: "STRING", description: "QR foreground color (CSS hex, default #111827)" },
+        bg: { type: "STRING", description: "QR background color (CSS hex, default #ffffff)" },
+        transparentBg: { type: "BOOLEAN", description: "Use transparent background when true" },
         ecc: { type: "STRING", enum: ["L", "M", "Q", "H"] },
         rounded: { type: "BOOLEAN" },
       },
@@ -611,24 +612,24 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "extract_palette",
     description:
-      "Trích bảng màu chủ đạo của ảnh (HEX + %) để phối màu chữ/shape hài hoà.",
+      "Extract dominant colors from the image (HEX + percentage) for harmonious styling.",
     parameters: {
       type: "OBJECT",
       properties: {
-        count: { type: "NUMBER", description: "Số màu cần trích (2–10, mặc định 6)" },
+        count: { type: "NUMBER", description: "Number of colors to extract (2–10, default 6)" },
       },
     },
   },
   {
     name: "straighten",
     description:
-      "Nắn thẳng ảnh theo góc xoay mịn (-45° đến +45°), có autoCrop bỏ viền trống. Lưu ý: làm phẳng layer.",
+      "Straighten the image by a fine angle (-45° to +45°), with optional autoCrop to remove empty corners. Note: flattens layers.",
     parameters: {
       type: "OBJECT",
       properties: {
-        angle: { type: "NUMBER", description: "Góc xoay theo độ (-45…45)" },
-        autoCrop: { type: "BOOLEAN", description: "Tự cắt bỏ viền trống 4 góc (mặc định true)" },
-        background: { type: "STRING", description: "Màu nền khi tắt autoCrop" },
+        angle: { type: "NUMBER", description: "Rotation angle in degrees (-45…45)" },
+        autoCrop: { type: "BOOLEAN", description: "Auto-crop empty edges (default true)" },
+        background: { type: "STRING", description: "Background fill color when autoCrop is false" },
       },
       required: ["angle"],
     },
@@ -636,14 +637,14 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "perspective",
     description:
-      "Chỉnh phối cảnh 4 góc (duỗi tài liệu/khung nghiêng thành hình chữ nhật). Lưu ý: làm phẳng layer.",
+      "Correct 4-corner perspective (rectify a tilted document/frame into a rectangle). Note: flattens layers.",
     parameters: {
       type: "OBJECT",
       properties: {
         corners: {
           type: "ARRAY",
           description:
-            "4 điểm chuẩn hoá 0..1 theo thứ tự kim đồng hồ: [trên-trái, trên-phải, dưới-phải, dưới-trái], mỗi điểm {x, y}",
+            "4 normalized points (0..1) in clockwise order: [top-left, top-right, bottom-right, bottom-left], each {x, y}",
           items: {
             type: "OBJECT",
             properties: {
@@ -660,12 +661,12 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "generative_fill",
     description:
-      "Điền nội dung AI (Gemini BYOK) vào vùng chọn hiện tại (cần gọi select_region trước). Giữ nguyên 100% ngoài vùng chọn và tạo thành layer mới.",
+      "AI-fill the current selection using Gemini BYOK (call select_region first). Preserves 100% outside the selection as a new layer.",
     parameters: {
       type: "OBJECT",
       properties: {
-        prompt: { type: "STRING", description: "Mô tả nội dung cần điền trong vùng chọn" },
-        feather: { type: "NUMBER", description: "Làm mềm viền ghép (0..24 px, mặc định 4)" },
+        prompt: { type: "STRING", description: "Description of content to generate inside the selection" },
+        feather: { type: "NUMBER", description: "Edge blending feather (0..24 px, default 4)" },
       },
       required: ["prompt"],
     },
@@ -673,24 +674,24 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "replace_background",
     description:
-      "Thay nền cho ảnh đã tách nền (có maskUrl): solid / gradient / bokeh / studio (0đ) hoặc ai (Gemini BYOK).",
+      "Replace the background of a cutout image (requires maskUrl): solid, gradient, bokeh, studio (free) or ai (Gemini BYOK).",
     parameters: {
       type: "OBJECT",
       properties: {
         mode: {
           type: "STRING",
           enum: ["solid", "gradient", "bokeh", "studio", "ai"],
-          description: "Kiểu nền mới",
+          description: "New background mode",
         },
-        color: { type: "STRING", description: "Màu nền CSS (cho solid/gradient)" },
-        color2: { type: "STRING", description: "Màu thứ 2 (cho gradient)" },
-        blur: { type: "NUMBER", description: "Độ mờ hậu cảnh px (cho bokeh, mặc định 14)" },
+        color: { type: "STRING", description: "Primary CSS color (for solid/gradient)" },
+        color2: { type: "STRING", description: "Secondary CSS color (for gradient)" },
+        blur: { type: "NUMBER", description: "Background blur in px (for bokeh, default 14)" },
         studioId: {
           type: "STRING",
           enum: ["studio-light", "studio-dark", "warm-sunset", "pastel-sky", "wood-desk", "spotlight"],
         },
-        prompt: { type: "STRING", description: "Mô tả bối cảnh (khi mode='ai')" },
-        shadowOpacity: { type: "NUMBER", description: "Độ mờ bóng chủ thể 0..0.8" },
+        prompt: { type: "STRING", description: "Scene description (when mode='ai')" },
+        shadowOpacity: { type: "NUMBER", description: "Subject drop shadow opacity 0..0.8" },
       },
       required: ["mode"],
     },
@@ -698,20 +699,20 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "spot_heal",
     description:
-      "Vá khuyết điểm / mụn / vết bẩn 0đ tại danh sách toạ độ pixel (x, y) và bán kính radius. Tạo layer Retouch non-destructive.",
+      "Free client-side spot healing at pixel coordinates (x, y) with given radius. Creates a non-destructive Retouch layer.",
     parameters: {
       type: "OBJECT",
       properties: {
         points: {
           type: "ARRAY",
-          description: "Danh sách điểm {x, y} theo pixel document",
+          description: "List of {x, y} points in document pixels",
           items: {
             type: "OBJECT",
             properties: { x: { type: "NUMBER" }, y: { type: "NUMBER" } },
             required: ["x", "y"],
           },
         },
-        radius: { type: "NUMBER", description: "Bán kính cọ vá (4..120 px, mặc định 18)" },
+        radius: { type: "NUMBER", description: "Brush radius (4..120 px, default 18)" },
       },
       required: ["points"],
     },
@@ -719,32 +720,32 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "retouch_portrait",
     description:
-      "Retouch chân dung 0đ tại trình duyệt (mịn da giữ nét, sáng mặt, sáng mắt, trắng răng, xoá mắt đỏ, mờ nền).",
+      "Free browser-side portrait retouching (skin smoothing, face brightening, eye brightening, teeth whitening, red-eye removal, background blur).",
     parameters: {
       type: "OBJECT",
       properties: {
-        skinSmooth: { type: "NUMBER", description: "Mịn da 0..100" },
-        faceBright: { type: "NUMBER", description: "Sáng khuôn mặt -30..50" },
-        eyeBright: { type: "NUMBER", description: "Sáng mắt 0..100" },
-        teethWhiten: { type: "NUMBER", description: "Trắng răng 0..100" },
-        redEye: { type: "BOOLEAN", description: "Tự động xoá mắt đỏ" },
-        bgBlur: { type: "NUMBER", description: "Mờ hậu cảnh 0..24 px" },
+        skinSmooth: { type: "NUMBER", description: "Skin smoothing 0..100" },
+        faceBright: { type: "NUMBER", description: "Face brightness -30..50" },
+        eyeBright: { type: "NUMBER", description: "Eye brightening 0..100" },
+        teethWhiten: { type: "NUMBER", description: "Teeth whitening 0..100" },
+        redEye: { type: "BOOLEAN", description: "Auto red-eye removal" },
+        bgBlur: { type: "NUMBER", description: "Background blur 0..24 px" },
       },
     },
   },
   {
     name: "list_recipes",
-    description: "Liệt kê các Batch Recipe có sẵn và cá nhân (kèm số bước & chi phí lượt).",
+    description: "List built-in and custom Batch Recipes with step counts and server call costs.",
     parameters: { type: "OBJECT", properties: {} },
   },
   {
     name: "run_recipe",
     description:
-      "Chạy một Batch Recipe theo recipeId lên ảnh đang chọn (chỉ tự chạy khi không tốn quá hạn mức server).",
+      "Run a Batch Recipe by recipeId on the active image (subject to per-command server call limits).",
     parameters: {
       type: "OBJECT",
       properties: {
-        recipeId: { type: "STRING", description: "ID của recipe từ list_recipes" },
+        recipeId: { type: "STRING", description: "Recipe ID from list_recipes" },
       },
       required: ["recipeId"],
     },
@@ -752,29 +753,29 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   {
     name: "generate_edit",
     description:
-      "Sửa pixel bằng Gemini image model (tốn phí). Chỉ dùng khi cần đổi nội dung ảnh; không dùng cho crop/chữ/màu thông thường.",
+      "Edit image pixels with Gemini image model (paid). Only use when image content must be altered; do not use for routine crop/text/color edits.",
     parameters: {
       type: "OBJECT",
       properties: {
-        prompt: { type: "STRING", description: "Mô tả thay đổi, giữ nguyên phần không liên quan" },
+        prompt: { type: "STRING", description: "Describe the desired changes while preserving unrelated areas" },
       },
       required: ["prompt"],
     },
   },
   {
     name: "list_templates",
-    description: "Liệt kê mẫu thiết kế có sẵn (built-in + Của tôi), lọc theo query/danh mục.",
+    description: "List available design templates (built-in + custom), optionally filtered by query or category.",
     parameters: {
       type: "OBJECT",
       properties: {
-        query: { type: "STRING", description: "Từ khoá tìm kiếm (không dấu cũng được)" },
-        category: { type: "STRING", description: "Danh mục mẫu" },
+        query: { type: "STRING", description: "Search keywords (diacritic-insensitive)" },
+        category: { type: "STRING", description: "Template category" },
       },
     },
   },
   {
     name: "create_from_template",
-    description: "Tạo thiết kế mới từ mẫu (templateId lấy từ list_templates), có thể chỉ định kích thước.",
+    description: "Create a new design from a template (templateId from list_templates), with optional target dimensions.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -787,7 +788,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "create_blank_design",
-    description: "Tạo thiết kế trống mới với kích thước/ nền cho trước (client-side, không cần ảnh).",
+    description: "Create a new blank design with given dimensions and background (client-side, no source image required).",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -801,11 +802,11 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "add_page",
-    description: "Thêm trang trống hoặc nhân bản một trang có sẵn (duplicateOfIndex).",
+    description: "Add a blank page or duplicate an existing page (duplicateOfIndex).",
     parameters: {
       type: "OBJECT",
       properties: {
-        duplicateOfIndex: { type: "NUMBER", description: "Chỉ số trang (0-based) cần nhân bản" },
+        duplicateOfIndex: { type: "NUMBER", description: "0-based page index to duplicate" },
         name: { type: "STRING" },
         atIndex: { type: "NUMBER" },
       },
@@ -813,7 +814,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "delete_page",
-    description: "Xoá một trang trong thiết kế (không cho xoá trang cuối).",
+    description: "Delete a page in the design (cannot delete the last remaining page).",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -824,7 +825,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "set_active_page",
-    description: "Chuyển sang trang khác (pageId hoặc index 0-based).",
+    description: "Switch to another page by pageId or 0-based index.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -835,20 +836,20 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "update_page",
-    description: "Đổi tên và/hoặc đổi thứ tự trang (index mới 0-based).",
+    description: "Rename and/or reorder a page (0-based newIndex).",
     parameters: {
       type: "OBJECT",
       properties: {
         pageId: { type: "STRING" },
-        index: { type: "NUMBER", description: "Chỉ số trang hiện tại nếu không có pageId" },
-        name: { type: "STRING", description: "Tên mới" },
-        newIndex: { type: "NUMBER", description: "Vị trí mới 0-based" },
+        index: { type: "NUMBER", description: "Current 0-based page index if pageId is omitted" },
+        name: { type: "STRING", description: "New page name" },
+        newIndex: { type: "NUMBER", description: "New 0-based position" },
       },
     },
   },
   {
     name: "magic_resize",
-    description: "Magic Resize trang hiện tại hoặc tất cả trang với neo thông minh (smart/uniform/stretch).",
+    description: "Magic Resize the active page or all pages using smart/uniform/stretch anchoring.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -864,7 +865,7 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "apply_brand",
-    description: "Quản lý/áp Brand Kit: add_color, add_font, add_logo, apply_color, apply_font, insert_logo.",
+    description: "Manage or apply Brand Kit: add_color, add_font, add_logo, apply_color, apply_font, insert_logo.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -873,23 +874,23 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
           enum: ["add_color", "add_font", "add_logo", "apply_color", "apply_font", "insert_logo"],
         },
         name: { type: "STRING" },
-        color: { type: "STRING", description: "Mã hex hoặc tên màu" },
+        color: { type: "STRING", description: "Hex code or color name" },
         fontId: { type: "STRING" },
         role: { type: "STRING", enum: ["heading", "body"] },
         layerId: { type: "STRING" },
         logoId: { type: "STRING" },
-        dataUrl: { type: "STRING", description: "Ảnh logo dạng data URL" },
+        dataUrl: { type: "STRING", description: "Logo image as a data URL" },
       },
       required: ["action"],
     },
   },
   {
     name: "set_text_path",
-    description: "Gắn/gỡ chữ cong trên đường (circle/arc/curve/none) cho text layer.",
+    description: "Attach or remove curved text path (circle/arc/curve/none) on a text layer.",
     parameters: {
       type: "OBJECT",
       properties: {
-        layerId: { type: "STRING", description: "Mặc định layer đang chọn" },
+        layerId: { type: "STRING", description: "Defaults to the selected layer" },
         kind: { type: "STRING", enum: ["none", "circle", "arc", "curve"] },
         radius: { type: "NUMBER" },
         startAngle: { type: "NUMBER" },
@@ -903,23 +904,23 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   },
   {
     name: "import_svg",
-    description: "Nhập SVG (đã sanitize) thành layer ảnh; hỗ trợ chuỗi svg hoặc svgBase64.",
+    description: "Import a sanitized SVG as an image layer; accepts raw svg string or svgBase64.",
     parameters: {
       type: "OBJECT",
       properties: {
-        svg: { type: "STRING", description: "Nội dung SVG (≤ 200KB trong tool call)" },
-        svgBase64: { type: "STRING", description: "Nội dung SVG base64 (≤ 2MB)" },
+        svg: { type: "STRING", description: "SVG markup (<= 200KB in tool call)" },
+        svgBase64: { type: "STRING", description: "Base64-encoded SVG (<= 2MB)" },
         name: { type: "STRING" },
       },
     },
   },
   {
     name: "merge_csv",
-    description: "Trộn CSV vào trang đang chọn (placeholder {{Tên cột}}) tạo thiết kế nhiều trang mới.",
+    description: "Merge CSV rows into the active template page ({{Column}} placeholders) to create a multi-page design.",
     parameters: {
       type: "OBJECT",
       properties: {
-        csv: { type: "STRING", description: "Nội dung CSV (tối đa 200KB, 100 dòng qua Agent)" },
+        csv: { type: "STRING", description: "CSV content (up to 200KB, 100 rows via Agent)" },
         name: { type: "STRING" },
       },
       required: ["csv"],
@@ -1088,11 +1089,11 @@ async function patchLayerFields(
 ): Promise<ToolOutcome> {
   const overlays = overlaysOf(doc);
   const index = overlays.findIndex((layer) => layer.id === layerId);
-  if (index < 0) return { ok: false, error: "Không tìm thấy layer." };
+  if (index < 0) return { ok: false, error: wt("agent.tools.layerNotFound") };
   const current = overlays[index]!;
   const patch = buildLayerPatch(args, current);
   if (Object.keys(patch).length === 0) {
-    return { ok: false, error: "Không có thuộc tính nào để sửa." };
+    return { ok: false, error: wt("agent.tools.noPatchFields") };
   }
   const next = overlays.map((layer, layerIndex) =>
     layerIndex === index ? ({ ...layer, ...patch } as OverlayLayer) : layer,
@@ -1109,7 +1110,7 @@ function composeCommand(
 ): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     if (typeof window === "undefined") {
-      reject(new Error("Không có môi trường trình duyệt."));
+      reject(new Error(wt("agent.tools.noBrowserEnv")));
       return;
     }
     const id = crypto.randomUUID();
@@ -1124,7 +1125,7 @@ function composeCommand(
       if (!detail || detail.id !== id) return;
       cleanup();
       if (detail.ok === false) {
-        reject(new Error(String(detail.error ?? "Thao tác vùng chọn thất bại.")));
+        reject(new Error(String(detail.error ?? wt("agent.tools.selectionActionFailed"))));
       } else {
         resolve(detail);
       }
@@ -1132,7 +1133,7 @@ function composeCommand(
     window.addEventListener("it:agent-response", onResponse);
     timer = window.setTimeout(() => {
       cleanup();
-      reject(new Error("Editor chưa sẵn sàng cho thao tác vùng chọn."));
+      reject(new Error(wt("agent.tools.editorNotReady")));
     }, timeoutMs);
     window.dispatchEvent(
       new CustomEvent("it:agent-command", { detail: { id, action, payload } }),
@@ -1233,15 +1234,15 @@ export async function executeTool(
       const color = rawBg.startsWith("#") ? rawBg : "#ffffff";
       const displayName = asString(args.name, "").trim();
       const seed = await createBlankPageSeed({
-        name: "Trang 1",
+        name: wt("agent.tools.defaultPage1"),
         width,
         height,
         kind,
         color,
       });
       const key = ctx.files.addDesignDocument({
-        name: displayName || `thiet-ke-${width}x${height}`,
-        title: displayName || "Thiết kế mới",
+        name: displayName || wt("agent.tools.defaultDesignSlug", { width, height }),
+        title: displayName || wt("agent.tools.defaultDesignTitle"),
         pages: [seed],
       });
       await ctx.refresh();
@@ -1261,7 +1262,7 @@ export async function executeTool(
       const templateId = asString(args.templateId);
       const userTemplates = await listUserTemplates();
       const template = listAllTemplates(userTemplates).find((item) => item.id === templateId);
-      if (!template) return { ok: false, error: "Không tìm thấy mẫu." };
+      if (!template) return { ok: false, error: wt("agent.tools.templateNotFound") };
       const pages = await materializeTemplatePages(template);
       const key = ctx.files.addDesignDocument({
         name: template.name,
@@ -1301,7 +1302,7 @@ export async function executeTool(
       };
     }
 
-    if (!doc) throw new AgentError("NO_DOC", "Chưa có ảnh đang mở.");
+    if (!doc) throw new AgentError("NO_DOC", wt("agent.tools.noOpenImage"));
 
     switch (name) {
       case "get_document_state": {
@@ -1312,7 +1313,7 @@ export async function executeTool(
       case "select_layer": {
         const id = asString(args.layerId);
         if (!doc.layers.some((layer) => layer.id === id)) {
-          return { ok: false, error: "Không tìm thấy layer." };
+          return { ok: false, error: wt("agent.tools.layerNotFound") };
         }
         ctx.files.setActiveLayerId(doc.key, id);
         await ctx.refresh();
@@ -1322,7 +1323,7 @@ export async function executeTool(
       case "add_text_layer": {
         const size = await docSize(doc);
         const text = asString(args.text).trim();
-        if (!text) return { ok: false, error: "Thiếu nội dung chữ." };
+        if (!text) return { ok: false, error: wt("agent.tools.missingText") };
         const fontSize = asNumber(args.fontSize, Math.max(18, Math.round(size.width * 0.06)), 6, 400);
         const layer = {
           id: crypto.randomUUID(),
@@ -1365,7 +1366,7 @@ export async function executeTool(
             "star",
           ].includes(shape)
         ) {
-          return { ok: false, error: "Shape không hợp lệ." };
+          return { ok: false, error: wt("agent.tools.invalidShape") };
         }
         const closed = isClosedShape(shape);
         const width = asNumber(args.width, Math.round(size.width * 0.28), 1, size.width * 2);
@@ -1427,7 +1428,7 @@ export async function executeTool(
       case "add_image_from_filmstrip": {
         const key = asString(args.key);
         const source = ctx.film.find((item) => item.key === key);
-        if (!source) return { ok: false, error: "Không tìm thấy ảnh trong filmstrip." };
+        if (!source) return { ok: false, error: wt("agent.tools.filmstripNotFound") };
         const size = await docSize(doc);
         const url = await fileToDataUrl(source.file);
         const image = await loadImage(url);
@@ -1492,7 +1493,7 @@ export async function executeTool(
         const layerId = asString(args.layerId, doc.activeLayerId ?? "");
         const overlays = overlaysOf(doc);
         const current = overlays.find((layer) => layer.id === layerId);
-        if (!current) return { ok: false, error: "Không tìm thấy layer." };
+        if (!current) return { ok: false, error: wt("agent.tools.layerNotFound") };
         const size = await docSize(doc);
         const x = Math.round(asNumber(args.x, 0, 0, size.width));
         const y = Math.round(asNumber(args.y, 0, 0, size.height));
@@ -1541,7 +1542,7 @@ export async function executeTool(
         const layerId = asString(args.layerId, doc.activeLayerId ?? "");
         const overlays = overlaysOf(doc);
         const index = overlays.findIndex((layer) => layer.id === layerId);
-        if (index < 0) return { ok: false, error: "Không tìm thấy layer." };
+        if (index < 0) return { ok: false, error: wt("agent.tools.layerNotFound") };
         const current = overlays[index]!;
         const enabled =
           args.enabled === undefined ? !current.clippedTo : asBool(args.enabled, true);
@@ -1552,10 +1553,10 @@ export async function executeTool(
             ? overlays.find((layer) => layer.id === requestedBase)
             : overlays[index - 1];
           if (!base || base.id === current.id) {
-            return { ok: false, error: "Không có layer bên dưới để tạo clipping mask." };
+            return { ok: false, error: wt("agent.tools.noLayerBelowClip") };
           }
           if (base.type === "adjust") {
-            return { ok: false, error: "Không thể clip vào adjustment layer." };
+            return { ok: false, error: wt("agent.tools.cannotClipAdjustment") };
           }
           baseId = base.id;
         }
@@ -1569,7 +1570,7 @@ export async function executeTool(
       case "add_adjustment_layer": {
         const kind = asString(args.adjustment, "hsl") as AdjustmentKind;
         if (!["curves", "levels", "hsl"].includes(kind)) {
-          return { ok: false, error: "Adjustment chỉ hỗ trợ curves/levels/hsl." };
+          return { ok: false, error: wt("agent.tools.invalidAdjustment") };
         }
         const defaults = defaultAdjustmentParams(kind);
         let params: AdjustmentParams;
@@ -1604,7 +1605,7 @@ export async function executeTool(
                 ] as [number, number];
               });
             } catch {
-              return { ok: false, error: "pointsJson phải là mảng [[x,y],...] từ 2 điểm." };
+              return { ok: false, error: wt("agent.tools.invalidCurvesPoints") };
             }
           }
           params = { points };
@@ -1629,8 +1630,8 @@ export async function executeTool(
       case "set_text_style": {
         const layerId = asString(args.layerId, doc.activeLayerId ?? "");
         const layer = overlaysOf(doc).find((item) => item.id === layerId);
-        if (!layer) return { ok: false, error: "Không tìm thấy layer." };
-        if (layer.type !== "text") return { ok: false, error: "Layer không phải chữ." };
+        if (!layer) return { ok: false, error: wt("agent.tools.layerNotFound") };
+        if (layer.type !== "text") return { ok: false, error: wt("agent.tools.notTextLayer") };
         return await patchLayerFields(ctx, doc, layerId, args);
       }
 
@@ -1638,10 +1639,10 @@ export async function executeTool(
         const layerId = asString(args.layerId, doc.activeLayerId ?? "");
         const overlays = overlaysOf(doc);
         const index = overlays.findIndex((layer) => layer.id === layerId);
-        if (index < 0) return { ok: false, error: "Không tìm thấy layer." };
+        if (index < 0) return { ok: false, error: wt("agent.tools.layerNotFound") };
         const current = overlays[index]!;
         if (current.type === "adjust") {
-          return { ok: false, error: "Adjustment layer không hỗ trợ layer style." };
+          return { ok: false, error: wt("agent.tools.adjustmentNoStyle") };
         }
         const style: LayerStyle = { ...((current.style as LayerStyle | undefined) ?? {}) };
         const has = (key: string) => Object.prototype.hasOwnProperty.call(args, key);
@@ -1735,11 +1736,11 @@ export async function executeTool(
         const layerId = asString(args.layerId, doc.activeLayerId ?? "");
         const overlays = overlaysOf(doc);
         const index = overlays.findIndex((layer) => layer.id === layerId);
-        if (index <= 0) return { ok: false, error: "Không có layer bên dưới để gộp." };
+        if (index <= 0) return { ok: false, error: wt("agent.tools.noLayerBelowMerge") };
         const layer = overlays[index]!;
         const below = overlays[index - 1]!;
         if (layer.type === "adjust" || below.type === "adjust") {
-          return { ok: false, error: "Không gộp adjustment layer." };
+          return { ok: false, error: wt("agent.tools.cannotMergeAdjustment") };
         }
         const size = await docSize(doc);
         const canvas = makeCanvas(size.width, size.height);
@@ -1777,7 +1778,7 @@ export async function executeTool(
         const limit = axis === "x" ? size.width : size.height;
         const pos = asNumber(args.pos, 0, -1, limit + 1);
         if (pos < 0 || pos > limit) {
-          return { ok: false, error: "Toạ độ guide nằm ngoài document." };
+          return { ok: false, error: wt("agent.tools.guideOutOfBounds") };
         }
         const view = readDocView(doc.key);
         const guide: GuideLine = {
@@ -1800,7 +1801,7 @@ export async function executeTool(
 
       case "delete_layers": {
         const ids = asIds(args.layerIds);
-        if (ids.length === 0) return { ok: false, error: "Thiếu layerIds." };
+        if (ids.length === 0) return { ok: false, error: wt("agent.tools.missingLayerIds") };
         const next = overlaysOf(doc).filter((layer) => !ids.includes(layer.id));
         const active = ids.includes(doc.activeLayerId ?? "") ? null : doc.activeLayerId;
         await setOverlays(ctx, doc, next, active);
@@ -1809,7 +1810,7 @@ export async function executeTool(
 
       case "duplicate_layers": {
         const ids = asIds(args.layerIds);
-        if (ids.length === 0) return { ok: false, error: "Thiếu layerIds." };
+        if (ids.length === 0) return { ok: false, error: wt("agent.tools.missingLayerIds") };
         const overlays = overlaysOf(doc);
         const copies = overlays
           .filter((layer) => ids.includes(layer.id))
@@ -1820,7 +1821,7 @@ export async function executeTool(
             y: Number(layer.y ?? 0) + 24,
             groupId: layer.groupId ?? null,
           })) as OverlayLayer[];
-        if (copies.length === 0) return { ok: false, error: "Không tìm thấy layer để nhân bản." };
+        if (copies.length === 0) return { ok: false, error: wt("agent.tools.noLayersToDuplicate") };
         await setOverlays(ctx, doc, [...overlays, ...copies], copies[copies.length - 1]!.id);
         return { ok: true, data: { created: copies.length } };
       }
@@ -1830,9 +1831,9 @@ export async function executeTool(
         const direction = asString(args.direction, "up");
         const overlays = overlaysOf(doc);
         const index = overlays.findIndex((layer) => layer.id === layerId);
-        if (index < 0) return { ok: false, error: "Không tìm thấy layer." };
+        if (index < 0) return { ok: false, error: wt("agent.tools.layerNotFound") };
         const [layer] = overlays.splice(index, 1);
-        if (!layer) return { ok: false, error: "Không tìm thấy layer." };
+        if (!layer) return { ok: false, error: wt("agent.tools.layerNotFound") };
         if (direction === "top") overlays.push(layer);
         else if (direction === "bottom") overlays.unshift(layer);
         else if (direction === "down") overlays.splice(Math.min(overlays.length, index + 1), 0, layer);
@@ -1843,10 +1844,10 @@ export async function executeTool(
 
       case "group_layers": {
         const ids = asIds(args.layerIds);
-        if (ids.length === 0) return { ok: false, error: "Thiếu layerIds." };
+        if (ids.length === 0) return { ok: false, error: wt("agent.tools.missingLayerIds") };
         const group = {
           id: crypto.randomUUID(),
-          name: asString(args.name, "Nhóm AI") || "Nhóm AI",
+          name: asString(args.name) || wt("agent.tools.defaultGroupName"),
           collapsed: false,
           hidden: false,
           locked: false,
@@ -1863,7 +1864,7 @@ export async function executeTool(
         const raw = asString(args.direction, "right");
         const kind: RotateKind = raw === "left" ? "rotL" : raw === "flipH" ? "flipH" : raw === "flipV" ? "flipV" : "rotR";
         const { file, transform } = await rotateDocument(doc, kind);
-        ctx.files.replacePending(doc.key, file, false, "AI: Xoay/Lật", transform);
+        ctx.files.replacePending(doc.key, file, false, wt("agent.tools.historyRotate"), transform);
         await ctx.refresh();
         return { ok: true, data: { direction: raw } };
       }
@@ -1883,7 +1884,7 @@ export async function executeTool(
           type: "image/png",
           lastModified: Date.now(),
         });
-        await replaceWithFlat(ctx, doc, file, "AI: Cắt");
+        await replaceWithFlat(ctx, doc, file, wt("agent.tools.historyCrop"));
         return { ok: true, data: { width, height } };
       }
 
@@ -1903,7 +1904,7 @@ export async function executeTool(
           type: "image/png",
           lastModified: Date.now(),
         });
-        await replaceWithFlat(ctx, doc, file, "AI: Thêm lề");
+        await replaceWithFlat(ctx, doc, file, wt("agent.tools.historyPad"));
         return { ok: true, data: { padding, width: canvas.width, height: canvas.height } };
       }
 
@@ -1923,7 +1924,7 @@ export async function executeTool(
           type: "image/png",
           lastModified: Date.now(),
         });
-        await replaceWithFlat(ctx, doc, file, "AI: Chỉnh màu");
+        await replaceWithFlat(ctx, doc, file, wt("agent.tools.historyAdjust"));
         return { ok: true, data: { brightness, contrast, saturation } };
       }
 
@@ -1949,22 +1950,22 @@ export async function executeTool(
           height = Math.round(height * 0.85);
         }
         bitmap.close();
-        if (!blob) throw new AgentError("TARGET_KB", "Không nén được ảnh.");
+        if (!blob) throw new AgentError("TARGET_KB", wt("agent.tools.compressFailed"));
         const file = new File([blob], `${doc.file.name.replace(/\.[^.]+$/, "")}-${targetKb}kb.${format === "webp" ? "webp" : "jpg"}`, {
           type: blob.type || `image/${format}`,
           lastModified: Date.now(),
         });
-        await replaceWithFlat(ctx, doc, file, `AI: Nén ${targetKb}KB`);
+        await replaceWithFlat(ctx, doc, file, wt("agent.tools.historyTargetKb", { kb: targetKb }));
         return { ok: true, data: { targetKb, bytes: file.size, width, height } };
       }
 
       case "run_tool": {
         if (ctx.serverCount.value >= AGENT_MAX_SERVER_TOOLS) {
-          return { ok: false, error: `Tối đa ${AGENT_MAX_SERVER_TOOLS} tool server mỗi lệnh.` };
+          return { ok: false, error: wt("agent.tools.maxServerTools", { max: AGENT_MAX_SERVER_TOOLS }) };
         }
         const toolId = asString(args.toolId);
         const allowed = ["compress", "convert", "resize", "trim", "remove-bg", "upscale", "id-photo", "product-photo", "watermark"];
-        if (!allowed.includes(toolId)) return { ok: false, error: "Tool không được phép." };
+        if (!allowed.includes(toolId)) return { ok: false, error: wt("agent.tools.toolNotAllowed") };
         let params: Record<string, unknown> = {};
         const raw = asString(args.paramsJson, "").trim();
         if (raw) {
@@ -1974,7 +1975,7 @@ export async function executeTool(
               params = parsed as Record<string, unknown>;
             }
           } catch {
-            return { ok: false, error: "paramsJson không phải JSON hợp lệ." };
+            return { ok: false, error: wt("agent.tools.invalidParamsJson") };
           }
         } else if (args.params && typeof args.params === "object" && !Array.isArray(args.params)) {
           params = args.params as Record<string, unknown>;
@@ -2005,7 +2006,7 @@ export async function executeTool(
 
       case "add_qr_layer": {
         const text = asString(args.text).trim();
-        if (!text) return { ok: false, error: "Thiếu nội dung mã QR." };
+        if (!text) return { ok: false, error: wt("agent.tools.missingQrText") };
         const size = await docSize(doc);
         const side = Math.round(
           asNumber(
@@ -2033,7 +2034,7 @@ export async function executeTool(
         const layer = {
           id: crypto.randomUUID(),
           type: "image",
-          name: `QR: ${cleanText.slice(0, 24) || "mã QR"}`,
+          name: `QR: ${cleanText.slice(0, 24) || wt("agent.tools.qrFallbackName")}`,
           url: dataUrl,
           x: Math.round(asNumber(args.x, (size.width - side) / 2)),
           y: Math.round(asNumber(args.y, (size.height - side) / 2)),
@@ -2083,7 +2084,12 @@ export async function executeTool(
           type: "image/png",
           lastModified: Date.now(),
         });
-        ctx.files.replacePending(doc.key, file, true, `Nắn thẳng ${angle.toFixed(1)}°`);
+        ctx.files.replacePending(
+          doc.key,
+          file,
+          true,
+          wt("agent.tools.historyStraighten", { angle: angle.toFixed(1) }),
+        );
         await ctx.refresh();
         return {
           ok: true,
@@ -2094,7 +2100,7 @@ export async function executeTool(
       case "perspective": {
         const raw = args.corners;
         if (!Array.isArray(raw) || raw.length !== 4) {
-          return { ok: false, error: "Cần đúng 4 điểm góc chuẩn hoá (0..1)." };
+          return { ok: false, error: wt("agent.tools.needFourCorners") };
         }
         const parsed = raw.map((pt) => {
           const r = (pt && typeof pt === "object" ? pt : {}) as Record<string, unknown>;
@@ -2104,7 +2110,7 @@ export async function executeTool(
           };
         }) as QuadCorners;
         if (!isValidQuad(parsed)) {
-          return { ok: false, error: "4 góc không tạo thành tứ giác lồi hợp lệ." };
+          return { ok: false, error: wt("agent.tools.invalidQuad") };
         }
         const flat = await flattenDocument(doc);
         const bitmap = await loadBitmap(flat);
@@ -2115,7 +2121,7 @@ export async function executeTool(
           type: "image/png",
           lastModified: Date.now(),
         });
-        ctx.files.replacePending(doc.key, file, true, "Chỉnh phối cảnh");
+        ctx.files.replacePending(doc.key, file, true, wt("agent.tools.historyPerspective"));
         await ctx.refresh();
         return {
           ok: true,
@@ -2125,10 +2131,10 @@ export async function executeTool(
 
       case "generative_fill": {
         if (ctx.imageCount.value >= AGENT_MAX_IMAGES) {
-          return { ok: false, error: `Tối đa ${AGENT_MAX_IMAGES} lần sinh ảnh mỗi lệnh.` };
+          return { ok: false, error: wt("agent.tools.maxImageEdits", { max: AGENT_MAX_IMAGES }) };
         }
         const prompt = asString(args.prompt).trim();
-        if (!prompt) return { ok: false, error: "Thiếu prompt cho generative_fill." };
+        if (!prompt) return { ok: false, error: wt("agent.tools.missingGenFillPrompt") };
         const feather = asNumber(args.feather, 4, 0, 24);
         ctx.imageCount.value += 1;
         const result = await composeCommand(
@@ -2150,10 +2156,10 @@ export async function executeTool(
         ]);
         if (modeRaw === "ai") {
           if (ctx.imageCount.value >= AGENT_MAX_IMAGES) {
-            return { ok: false, error: `Tối đa ${AGENT_MAX_IMAGES} lần sinh ảnh mỗi lệnh.` };
+            return { ok: false, error: wt("agent.tools.maxImageEdits", { max: AGENT_MAX_IMAGES }) };
           }
           const prompt = asString(args.prompt).trim();
-          if (!prompt) return { ok: false, error: "Thiếu mô tả bối cảnh (prompt)." };
+          if (!prompt) return { ok: false, error: wt("agent.tools.missingBgPrompt") };
           ctx.imageCount.value += 1;
           const res = await generateAiBackground(
             ctx.config,
@@ -2163,14 +2169,14 @@ export async function executeTool(
             ctx.signal,
           );
           const file = await dataUrlToFile(res.dataUrl, "replace-bg-ai.png");
-          ctx.files.replacePending(doc.key, file, false, "Thay nền AI");
+          ctx.files.replacePending(doc.key, file, false, wt("agent.tools.historyReplaceBgAi"));
           await ctx.refresh();
           return { ok: true, data: { mode: "ai", model: res.model, cost: res.cost } };
         }
         if (!maskImg) {
           return {
             ok: false,
-            error: "Ảnh chưa có mask tách nền. Hãy gọi run_tool(toolId='remove-bg') trước.",
+            error: wt("agent.tools.missingBgMask"),
           };
         }
         const canvas = renderReplacedBackground(srcImg, maskImg, {
@@ -2192,7 +2198,7 @@ export async function executeTool(
           type: "image/png",
           lastModified: Date.now(),
         });
-        ctx.files.replacePending(doc.key, file, false, "Thay nền");
+        ctx.files.replacePending(doc.key, file, false, wt("agent.tools.historyReplaceBg"));
         await ctx.refresh();
         return { ok: true, data: { mode: modeRaw, width: canvas.width, height: canvas.height } };
       }
@@ -2200,7 +2206,7 @@ export async function executeTool(
       case "spot_heal": {
         const rawPts = args.points;
         if (!Array.isArray(rawPts) || rawPts.length === 0) {
-          return { ok: false, error: "Cần ít nhất 1 điểm {x, y} để vá." };
+          return { ok: false, error: wt("agent.tools.missingSpotHealPoints") };
         }
         const radius = asNumber(args.radius, 18, 4, 120);
         const flat = await flattenDocument(doc);
@@ -2266,7 +2272,7 @@ export async function executeTool(
           type: "image/png",
           lastModified: Date.now(),
         });
-        ctx.files.replacePending(doc.key, file, false, "Retouch chân dung");
+        ctx.files.replacePending(doc.key, file, false, wt("agent.tools.historyRetouchPortrait"));
         await ctx.refresh();
         return {
           ok: true,
@@ -2299,12 +2305,12 @@ export async function executeTool(
         const recipeId = asString(args.recipeId).trim();
         const recipes = await listAllRecipes();
         const recipe = recipes.find((r) => r.id === recipeId);
-        if (!recipe) return { ok: false, error: `Không tìm thấy recipe: ${recipeId}` };
+        if (!recipe) return { ok: false, error: wt("agent.tools.recipeNotFound", { id: recipeId }) };
         const srv = serverStepsCount(recipe);
         if (ctx.serverCount.value + srv > AGENT_MAX_SERVER_TOOLS) {
           return {
             ok: false,
-            error: `Recipe tốn ${srv} lượt server, vượt giới hạn mỗi lệnh agent.`,
+            error: wt("agent.tools.recipeExceedsLimit", { count: srv }),
           };
         }
         ctx.serverCount.value += srv;
@@ -2328,10 +2334,10 @@ export async function executeTool(
 
       case "generate_edit": {
         if (ctx.imageCount.value >= AGENT_MAX_IMAGES) {
-          return { ok: false, error: `Tối đa ${AGENT_MAX_IMAGES} lần sinh/sửa ảnh mỗi lệnh.` };
+          return { ok: false, error: wt("agent.tools.maxImageEdits", { max: AGENT_MAX_IMAGES }) };
         }
         const prompt = asString(args.prompt).trim();
-        if (!prompt) return { ok: false, error: "Thiếu prompt sửa ảnh." };
+        if (!prompt) return { ok: false, error: wt("agent.tools.missingEditPrompt") };
         const target = targetKind(doc);
         const size = await docSize(doc);
         let width = size.width;
@@ -2348,7 +2354,12 @@ export async function executeTool(
         const model = chooseImageModel(ctx.config, prompt);
         const modelSize = model.includes("3.1") ? ctx.config.imageSize : "1K";
         ctx.imageCount.value += 1;
-        ctx.onInfo?.(`Đang sửa ảnh bằng ${model} (${imageCost(model, modelSize)})…`);
+        ctx.onInfo?.(
+          wt("agent.tools.generatingEditInfo", {
+            model,
+            cost: imageCost(model, modelSize),
+          }),
+        );
         const result = await generateImage(ctx.config, {
           prompt,
           imageDataUrl,
@@ -2401,7 +2412,7 @@ export async function executeTool(
             : -1;
         const duplicateOf = dupIndex >= 0 ? doc.pages[dupIndex]?.id : undefined;
         if (args.duplicateOfIndex !== undefined && !duplicateOf) {
-          return { ok: false, error: "Không tìm thấy trang cần nhân bản." };
+          return { ok: false, error: wt("agent.tools.duplicatePageNotFound") };
         }
         const at =
           args.atIndex !== undefined
@@ -2412,7 +2423,7 @@ export async function executeTool(
           name: asString(args.name) || undefined,
           at,
         });
-        if (!pageId) return { ok: false, error: "Không thêm được trang (đã đạt giới hạn 100)." };
+        if (!pageId) return { ok: false, error: wt("agent.tools.addPageLimit") };
         await ctx.refresh();
         return {
           ok: true,
@@ -2421,14 +2432,14 @@ export async function executeTool(
       }
 
       case "delete_page": {
-        if (doc.pages.length <= 1) return { ok: false, error: "Không thể xoá trang cuối cùng." };
+        if (doc.pages.length <= 1) return { ok: false, error: wt("agent.tools.cannotDeleteLastPage") };
         const pageId =
           asString(args.pageId) ||
           (args.index !== undefined
             ? doc.pages[Math.round(asNumber(args.index, -1))]?.id
             : doc.activePageId);
         if (!pageId || !doc.pages.some((page) => page.id === pageId)) {
-          return { ok: false, error: "Không tìm thấy trang." };
+          return { ok: false, error: wt("agent.tools.pageNotFound") };
         }
         ctx.files.deletePage(doc.key, pageId);
         await ctx.refresh();
@@ -2440,7 +2451,7 @@ export async function executeTool(
           asString(args.pageId) ||
           (args.index !== undefined ? doc.pages[Math.round(asNumber(args.index, -1))]?.id : "");
         if (!pageId || !doc.pages.some((page) => page.id === pageId)) {
-          return { ok: false, error: "Không tìm thấy trang." };
+          return { ok: false, error: wt("agent.tools.pageNotFound") };
         }
         ctx.files.setActivePage(doc.key, pageId);
         await ctx.refresh();
@@ -2454,7 +2465,7 @@ export async function executeTool(
             ? doc.pages[Math.round(asNumber(args.index, -1))]?.id
             : doc.activePageId);
         if (!pageId || !doc.pages.some((page) => page.id === pageId)) {
-          return { ok: false, error: "Không tìm thấy trang." };
+          return { ok: false, error: wt("agent.tools.pageNotFound") };
         }
         const name = asString(args.name).trim();
         let renamed = false;
@@ -2468,7 +2479,7 @@ export async function executeTool(
           ctx.files.reorderPage(doc.key, pageId, target);
           moved = true;
         }
-        if (!renamed && !moved) return { ok: false, error: "Cần name hoặc newIndex." };
+        if (!renamed && !moved) return { ok: false, error: wt("agent.tools.updatePageNeedField") };
         await ctx.refresh();
         return { ok: true, data: { pageId, name: name || undefined, moved } };
       }
@@ -2536,7 +2547,7 @@ export async function executeTool(
         if (action === "add_logo") {
           const dataUrl = asString(args.dataUrl, "");
           if (!dataUrl.startsWith("data:image/")) {
-            return { ok: false, error: "dataUrl logo không hợp lệ." };
+            return { ok: false, error: wt("agent.tools.invalidLogoDataUrl") };
           }
           const file = await dataUrlToFile(dataUrl, `${asString(args.name, "logo") || "logo"}.png`);
           const next = await addBrandLogo(kit, file, asString(args.name) || undefined);
@@ -2545,11 +2556,11 @@ export async function executeTool(
         }
         if (action === "apply_color") {
           const hex = normalizeHex(asString(args.color, ""));
-          if (!hex) return { ok: false, error: "Mã màu không hợp lệ." };
+          if (!hex) return { ok: false, error: wt("agent.tools.invalidColorHex") };
           const layerId = asString(args.layerId) || doc.activeLayerId || "";
           const overlays = overlaysOf(doc);
           const index = overlays.findIndex((layer) => layer.id === layerId);
-          if (index < 0) return { ok: false, error: "Không tìm thấy layer." };
+          if (index < 0) return { ok: false, error: wt("agent.tools.layerNotFound") };
           const layer = { ...(overlays[index] as unknown as Record<string, unknown>) };
           if (layer.type === "text" || layer.type === "sticker") layer.color = hex;
           else if (layer.type === "shape") {
@@ -2560,7 +2571,7 @@ export async function executeTool(
             layer.qrConfig = qrConfig;
             layer.url = renderQrToDataUrl(qrConfig);
           } else {
-            return { ok: false, error: "Layer này không hỗ trợ áp màu." };
+            return { ok: false, error: wt("agent.tools.layerColorUnsupported") };
           }
           const next = overlays.map((item, i) =>
             i === index ? (layer as unknown as OverlayLayer) : item,
@@ -2570,13 +2581,13 @@ export async function executeTool(
         }
         if (action === "apply_font") {
           const fontId = asString(args.fontId, "");
-          if (!fontId) return { ok: false, error: "Thiếu fontId." };
+          if (!fontId) return { ok: false, error: wt("agent.tools.missingFontId") };
           const layerId = asString(args.layerId) || doc.activeLayerId || "";
           const overlays = overlaysOf(doc);
           const index = overlays.findIndex((layer) => layer.id === layerId);
-          if (index < 0) return { ok: false, error: "Không tìm thấy layer." };
+          if (index < 0) return { ok: false, error: wt("agent.tools.layerNotFound") };
           const layer = overlays[index] as unknown as Record<string, unknown>;
-          if (layer.type !== "text") return { ok: false, error: "Chỉ áp font cho layer chữ." };
+          if (layer.type !== "text") return { ok: false, error: wt("agent.tools.fontOnlyTextLayer") };
           const def = listFonts().find((font) => font.id === fontId);
           const next = overlays.map((item, i) =>
             i === index
@@ -2592,9 +2603,9 @@ export async function executeTool(
               (asString(args.logoId) && item.id === asString(args.logoId)) ||
               (asString(args.name) && item.name === asString(args.name)),
           ) ?? kit.logos[0];
-          if (!logo) return { ok: false, error: "Brand Kit chưa có logo." };
+          if (!logo) return { ok: false, error: wt("agent.tools.noBrandLogo") };
           const url = await brandLogoUrl(logo);
-          if (!url) return { ok: false, error: "Không đọc được logo." };
+          if (!url) return { ok: false, error: wt("agent.tools.cannotReadLogo") };
           const image = await loadImage(url);
           const size = await docSize(doc);
           const width = Math.max(24, Math.round(size.width * 0.25));
@@ -2620,16 +2631,16 @@ export async function executeTool(
           await setOverlays(ctx, doc, [...overlaysOf(doc), layer], layerId);
           return { ok: true, data: { layerId, logoId: logo.id, width, height } };
         }
-        return { ok: false, error: "action không hợp lệ." };
+        return { ok: false, error: wt("agent.tools.invalidBrandAction") };
       }
 
       case "set_text_path": {
         const layerId = asString(args.layerId) || doc.activeLayerId || "";
         const overlays = overlaysOf(doc);
         const index = overlays.findIndex((layer) => layer.id === layerId);
-        if (index < 0) return { ok: false, error: "Không tìm thấy layer." };
+        if (index < 0) return { ok: false, error: wt("agent.tools.layerNotFound") };
         const current = overlays[index] as unknown as Record<string, unknown>;
-        if (current.type !== "text") return { ok: false, error: "Chỉ áp dụng cho layer chữ." };
+        if (current.type !== "text") return { ok: false, error: wt("agent.tools.onlyTextLayer") };
         const kindRaw = asString(args.kind, "none");
         let textPath: Record<string, unknown> | undefined;
         if (kindRaw !== "none") {
@@ -2656,14 +2667,14 @@ export async function executeTool(
           try {
             const binary = atob(svgBase64);
             const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
-            if (bytes.length > 2 * 1024 * 1024) return { ok: false, error: "SVG vượt quá 2MB." };
+            if (bytes.length > 2 * 1024 * 1024) return { ok: false, error: wt("agent.tools.svgTooLarge") };
             svg = new TextDecoder().decode(bytes);
           } catch {
-            return { ok: false, error: "svgBase64 không hợp lệ." };
+            return { ok: false, error: wt("agent.tools.invalidSvgBase64") };
           }
         }
-        if (!svg.trim()) return { ok: false, error: "Thiếu nội dung SVG." };
-        if (svg.length > 2 * 1024 * 1024) return { ok: false, error: "SVG vượt quá 2MB." };
+        if (!svg.trim()) return { ok: false, error: wt("agent.tools.missingSvg") };
+        if (svg.length > 2 * 1024 * 1024) return { ok: false, error: wt("agent.tools.svgTooLarge") };
         const size = await docSize(doc);
         const imported = await svgToImageLayer({
           svg,
@@ -2688,11 +2699,11 @@ export async function executeTool(
 
       case "merge_csv": {
         const csv = typeof args.csv === "string" ? args.csv : "";
-        if (!csv.trim()) return { ok: false, error: "Thiếu nội dung CSV." };
-        if (csv.length > 200 * 1024) return { ok: false, error: "CSV vượt quá 200KB." };
+        if (!csv.trim()) return { ok: false, error: wt("agent.tools.missingCsv") };
+        if (csv.length > 200 * 1024) return { ok: false, error: wt("agent.tools.csvTooLarge") };
         const parsed = parseCsv(csv, { maxRows: 100, maxCols: 100 });
         const page = doc.pages.find((item) => item.id === doc.activePageId) ?? doc.pages[0];
-        if (!page) return { ok: false, error: "Không tìm thấy trang." };
+        if (!page) return { ok: false, error: wt("agent.tools.pageNotFound") };
         const bgLayer = page.layers.find(isBackground);
         const bgFile = bgLayer?.file ?? page.background.file ?? doc.file;
         const natural = page.width && page.height ? { width: page.width, height: page.height } : await docSize(doc);
@@ -2700,7 +2711,7 @@ export async function executeTool(
           (layer) => !isBackground(layer),
         ) as Layer[];
         if (collectPlaceholders(templateLayers).length === 0) {
-          return { ok: false, error: "Trang mẫu chưa có placeholder {{Tên cột}} trong text." };
+          return { ok: false, error: wt("agent.tools.missingCsvPlaceholders") };
         }
         const result = await mergeCsvPages(
           {
@@ -2737,12 +2748,12 @@ export async function executeTool(
       }
 
       default:
-        return { ok: false, error: `Tool không tồn tại: ${name}` };
+        return { ok: false, error: wt("agent.tools.unknownTool", { name }) };
     }
   } catch (error) {
     if (error instanceof AgentError) {
       return { ok: false, error: error.hint ? `${error.message} ${error.hint}` : error.message };
     }
-    return { ok: false, error: error instanceof Error ? error.message : "Tool thất bại." };
+    return { ok: false, error: error instanceof Error ? error.message : wt("agent.errors.toolFailed") };
   }
 }

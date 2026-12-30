@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAgent } from './agent-context';
+import { useI18n } from '../i18n/I18nProvider';
 import { useAppState } from '../state';
 import { useEditor } from '../editor-context';
 import { useFiles } from '../files';
@@ -29,21 +30,25 @@ interface ChatItem {
   step?: AgentStep;
 }
 
-const SUGGESTIONS = [
-  'Xoá nền, thêm nền trắng',
-  'Thêm chữ Sale 50% đỏ góc trên',
-  'Cắt vuông giữa ảnh',
-  'Làm sáng và tăng nét',
-];
+const SUGGESTION_KEYS = [
+  'agent.panel.suggestions.removeBgWhite',
+  'agent.panel.suggestions.saleText',
+  'agent.panel.suggestions.squareCrop',
+  'agent.panel.suggestions.brightenSharpen',
+] as const;
 
-function qualityLabel(config: GeminiConfig | null): string {
-  if (!config) return 'chưa cấu hình';
+function qualityLabel(
+  config: GeminiConfig | null,
+  unconfiguredLabel: string,
+): string {
+  if (!config) return unconfiguredLabel;
   if (config.quality === 'fast') return '2.5 · 1K';
   if (config.quality === 'high') return `3.1 · ${config.imageSize}`;
   return '2.5 / 3.1';
 }
 
 export default function AgentPanel() {
+  const { t } = useI18n();
   const { open, setOpen } = useAgent();
   const { state, applyUsage } = useAppState();
   const { toolId } = useEditor();
@@ -142,20 +147,20 @@ export default function AgentPanel() {
       setConfig(null);
       setUnlocked(false);
       setSettingsOpen(true);
-      const message = 'Phiên đã khoá. Nhập passphrase để mở khoá lại.';
+      const message = t('agent.panel.sessionLocked');
       setError(message);
       notify(message, 'error');
       return;
     }
     if (!activeRef.current) {
-      const message = 'Mở một ảnh trước khi dùng trợ lý.';
+      const message = t('agent.panel.openImageFirst');
       setError(message);
       notify(message, 'error');
       return;
     }
     if (!config || !unlocked) {
       setSettingsOpen(true);
-      const message = 'Nhập Gemini API key và mở khoá trước.';
+      const message = t('agent.panel.configureKeyFirst');
       setError(message);
       notify(message, 'error');
       return;
@@ -171,7 +176,7 @@ export default function AgentPanel() {
     setInput('');
     push({ role: 'user', text: goal });
     setRunning(true);
-    setStatusProgress('AI đang xử lý…');
+    setStatusProgress(t('agent.panel.processing'));
     touch();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -210,7 +215,7 @@ export default function AgentPanel() {
             if (event.step.status === 'running') {
               setStatusProgress(`${event.step.label}…`);
             } else if (event.step.status === 'error') {
-              notify(event.step.result ?? 'Tool lỗi.', 'error');
+              notify(event.step.result ?? t('agent.errors.toolFailed'), 'error');
             }
             if (
               event.step.status === 'error' &&
@@ -228,17 +233,17 @@ export default function AgentPanel() {
               setImageBlocked(true);
           } else if (event.type === 'done') {
             clearProgress();
-            notify('AI đã xong.', 'success');
+            notify(t('agent.panel.doneNotify'), 'success');
             push({
               role: 'info',
-              text: 'Đã xong. Kiểm tra canvas và bấm Hoàn tác nếu cần.',
+              text: t('agent.panel.doneInfo'),
             });
           }
         },
       });
     } catch (err) {
       if ((err as Error)?.name !== 'AbortError') {
-        const text = err instanceof Error ? err.message : 'Agent thất bại.';
+        const text = err instanceof Error ? err.message : t('agent.errors.agentFailed');
         setError(text);
         notify(text, 'error');
       }
@@ -251,30 +256,34 @@ export default function AgentPanel() {
 
   function stop() {
     abortRef.current?.abort();
-    notify('Đã dừng agent.', 'info');
+    notify(t('agent.panel.stopped'), 'info');
   }
 
   function undo() {
     if (!active || running) return;
     undoPending(active.key);
-    push({ role: 'info', text: 'Đã hoàn tác lệnh gần nhất.' });
-    notify('Đã hoàn tác lệnh gần nhất.', 'info');
+    push({ role: 'info', text: t('agent.panel.undone') });
+    notify(t('agent.panel.undone'), 'info');
   }
 
   if (!open) return null;
 
   const ready = Boolean(config && unlocked);
   const cost =
-    config?.quality === 'high' ? '~$0.067–0.151/ảnh' : '~$0.039–0.067/ảnh';
+    config?.quality === 'high'
+      ? t('agent.panel.costHigh')
+      : t('agent.panel.costStandard');
 
   return (
-    <section className="agent-panel" role="dialog" aria-label="Trợ lý AI">
+    <section className="agent-panel" role="dialog" aria-label={t('agent.panel.title')}>
       <header className="agent-head">
         <div className="agent-title">
           <Sparkles size={17} />
           <div>
-            <strong>Trợ lý AI</strong>
-            <span className="agent-model">{qualityLabel(config)}</span>
+            <strong>{t('agent.panel.title')}</strong>
+            <span className="agent-model">
+              {qualityLabel(config, t('agent.panel.unconfigured'))}
+            </span>
           </div>
         </div>
         <div className="agent-head-actions">
@@ -283,8 +292,8 @@ export default function AgentPanel() {
             type="button"
             className="agent-icon-btn"
             onClick={() => setSettingsOpen((value) => !value)}
-            title="Cấu hình Gemini"
-            aria-label="Cấu hình Gemini"
+            title={t('agent.settings.title')}
+            aria-label={t('agent.settings.title')}
           >
             <Settings size={15} />
           </button>
@@ -292,8 +301,8 @@ export default function AgentPanel() {
             type="button"
             className="agent-icon-btn"
             onClick={() => setOpen(false)}
-            title="Đóng"
-            aria-label="Đóng trợ lý"
+            title={t('agent.panel.close')}
+            aria-label={t('agent.panel.closeAria')}
             disabled={running}
           >
             <X size={15} />
@@ -348,22 +357,22 @@ export default function AgentPanel() {
             {messages.length === 0 && (
               <div className="agent-empty">
                 <Sparkles size={22} />
-                <strong>Bạn muốn chỉnh gì?</strong>
-                <p>
-                  Nhập một câu tiếng Việt. Agent sẽ thao tác trên ảnh đang mở,
-                  có thể dùng crop, chữ, layer, màu và Gemini khi cần sửa pixel.
-                </p>
+                <strong>{t('agent.panel.emptyTitle')}</strong>
+                <p>{t('agent.panel.emptyDesc')}</p>
                 <div className="agent-chips">
-                  {SUGGESTIONS.map((suggestion) => (
-                    <button
-                      key={suggestion}
-                      type="button"
-                      className="agent-chip"
-                      onClick={() => void send(suggestion)}
-                    >
-                      {suggestion}
-                    </button>
-                  ))}
+                  {SUGGESTION_KEYS.map((key) => {
+                    const suggestion = t(key);
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        className="agent-chip"
+                        onClick={() => void send(suggestion)}
+                      >
+                        {suggestion}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -394,7 +403,7 @@ export default function AgentPanel() {
 
             {running && (
               <div className="agent-msg info agent-typing">
-                <span className="spin" aria-hidden="true" /> Đang xử lý…
+                <span className="spin" aria-hidden="true" /> {t('agent.panel.thinking')}
               </div>
             )}
           </>
@@ -408,16 +417,14 @@ export default function AgentPanel() {
               className="agent-notice error"
               style={{ margin: '0 12px 8px' }}
             >
-              Key Gemini này là free tier: bật billing trong Google Cloud
-              Console để dùng sửa ảnh. Các tool crop/chữ/màu/xoá nền vẫn chạy
-              bình thường.
+              {t('agent.panel.freeTierNotice')}
             </div>
           )}
           <div className="agent-compose">
             <textarea
               value={input}
               onChange={(event) => setInput(event.target.value)}
-              placeholder="Ví dụ: xoá nền, thêm nền trắng, chữ Sale 50% góc trên…"
+              placeholder={t('agent.panel.placeholder')}
               rows={2}
               disabled={running}
               onKeyDown={(event) => {
@@ -432,7 +439,7 @@ export default function AgentPanel() {
                 type="button"
                 className="agent-send stop"
                 onClick={stop}
-                title="Dừng"
+                title={t('agent.panel.stop')}
               >
                 <Square size={15} />
               </button>
@@ -442,7 +449,7 @@ export default function AgentPanel() {
                 className="agent-send"
                 onClick={() => void send()}
                 disabled={!input.trim()}
-                title="Gửi (Ctrl/Cmd+Enter)"
+                title={t('agent.panel.sendTitle')}
               >
                 <ArrowUp size={16} />
               </button>
@@ -450,15 +457,15 @@ export default function AgentPanel() {
           </div>
 
           <footer className="agent-footer">
-            <span title="Chi phí ước tính mỗi ảnh">{cost}</span>
+            <span title={t('agent.panel.costTitle')}>{cost}</span>
             <button
               type="button"
               className="agent-undo"
               onClick={undo}
               disabled={!active || running}
-              title="Hoàn tác lệnh gần nhất"
+              title={t('agent.panel.undoTitle')}
             >
-              <Undo2 size={13} /> Hoàn tác
+              <Undo2 size={13} /> {t('agent.panel.undo')}
             </button>
           </footer>
         </>
@@ -470,7 +477,7 @@ export default function AgentPanel() {
           <button
             type="button"
             onClick={() => setError(null)}
-            aria-label="Đóng lỗi"
+            aria-label={t('agent.panel.dismissError')}
           >
             <X size={12} />
           </button>

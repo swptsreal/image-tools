@@ -1,4 +1,5 @@
 import { ctx2d, makeCanvas, toBlob } from "./canvas";
+import { wt } from "../i18n/locale";
 import { loadImage } from "./image-cache";
 import { drawShape, type ShapeGradient, type ShapeKind } from "./shapes";
 import { drawStroke, type DrawStroke } from "./strokes";
@@ -69,8 +70,8 @@ function boxOf(
   if (overlay.type === "text") {
     const size = measureTextOverlay(overlay);
     return {
-      x: Number(overlay.x ?? 0),
-      y: Number(overlay.y ?? 0),
+      x: Number(overlay.x ?? 0) * scale,
+      y: Number(overlay.y ?? 0) * scale,
       w: size.width * scale,
       h: size.height * scale,
     };
@@ -128,8 +129,8 @@ function boxOf(
     return { x: 0, y: 0, w: 0, h: 0 };
   }
   return {
-    x: Number(overlay.x ?? 0),
-    y: Number(overlay.y ?? 0),
+    x: Number(overlay.x ?? 0) * scale,
+    y: Number(overlay.y ?? 0) * scale,
     w: Number(overlay.width ?? 0) * scale,
     h: Number(overlay.height ?? 0) * scale,
   };
@@ -241,8 +242,8 @@ async function drawOverlayContent(
         ctx.shadowBlur = Number(overlay.shadowBlur ?? 18) * scale;
         ctx.shadowOffsetY = Number(overlay.shadowOffsetY ?? 8) * scale;
       }
-      const x = Number(overlay.x ?? 0);
-      const y = Number(overlay.y ?? 0);
+      const x = Number(overlay.x ?? 0) * scale;
+      const y = Number(overlay.y ?? 0) * scale;
       const width = Number(overlay.width ?? 0) * scale;
       const height = Number(overlay.height ?? 0) * scale;
       ctx.drawImage(image, x, y, width, height);
@@ -361,10 +362,10 @@ async function drawOverlay(
   orient(ctx, overlay, scale);
   ctx.drawImage(
     finalCanvas,
-    box.x - pad,
-    box.y - pad,
-    (box.w + pad * 2) * scale,
-    (box.h + pad * 2) * scale,
+    (box.x - pad) * scale,
+    (box.y - pad) * scale,
+    finalCanvas.width * scale,
+    finalCanvas.height * scale,
   );
   ctx.restore();
 }
@@ -572,7 +573,7 @@ export async function flattenDocument(doc: {
 }): Promise<File> {
   await prepareLayerFonts(doc.layers);
   const background = doc.layers.find(isBackground);
-  if (!background) throw new Error("Không tìm thấy Background.");
+  if (!background) throw new Error(wt("builtin.renderLayers.backgroundNotFound"));
   const image = await loadImage(background.url);
   const canvas = makeCanvas(image.naturalWidth, image.naturalHeight);
   const ctx = ctx2d(canvas);
@@ -594,7 +595,7 @@ export async function flattenDocumentWithLayer(
 ): Promise<File> {
   await prepareLayerFonts(doc.layers);
   const background = doc.layers.find(isBackground);
-  if (!background) throw new Error("Không tìm thấy Background.");
+  if (!background) throw new Error(wt("builtin.renderLayers.backgroundNotFound"));
   const image = await loadImage(background.url);
   const canvas = makeCanvas(image.naturalWidth, image.naturalHeight);
   const ctx = ctx2d(canvas);
@@ -617,7 +618,7 @@ export async function renderPageCanvas(
 ): Promise<HTMLCanvasElement> {
   await prepareLayerFonts(page.layers);
   const background = page.layers.find(isBackground);
-  if (!background) throw new Error("Không tìm thấy Background.");
+  if (!background) throw new Error(wt("builtin.renderLayers.backgroundNotFound"));
   const image = await loadImage(background.url);
   const canvas = makeCanvas(
     Math.max(1, Math.round(image.naturalWidth * scale)),

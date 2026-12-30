@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { X } from "lucide-react";
+import { useI18n } from "../i18n/I18nProvider";
 
 interface Props {
   open: boolean;
@@ -17,11 +18,13 @@ export default function ConfirmDialog({
   title,
   message,
   confirmLabel,
-  cancelLabel = "Huỷ",
+  cancelLabel,
   danger = false,
   onConfirm,
   onCancel,
 }: Props) {
+  const { t } = useI18n();
+  const resolvedCancelLabel = cancelLabel ?? t("common.cancel");
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -53,7 +56,7 @@ export default function ConfirmDialog({
             type="button"
             className="zoom-btn"
             onClick={onCancel}
-            aria-label="Đóng"
+            aria-label={t("common.close")}
           >
             <X size={14} aria-hidden="true" />
           </button>
@@ -61,7 +64,7 @@ export default function ConfirmDialog({
         <div className="confirm-body">{message}</div>
         <div className="confirm-actions">
           <button type="button" className="btn btn-sm" onClick={onCancel}>
-            {cancelLabel}
+            {resolvedCancelLabel}
           </button>
           <button
             type="button"

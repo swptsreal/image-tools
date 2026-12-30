@@ -49,22 +49,22 @@ export default function Layout() {
     [
       {
         keys: "mod+z",
-        label: "Hoàn tác",
+        label: t("editor.shortcuts.global.undo"),
         handler: () => active && undoPending(active.key),
       },
       {
         keys: "mod+shift+z",
-        label: "Làm lại",
+        label: t("editor.shortcuts.global.redo"),
         handler: () => active && redoPending(active.key),
       },
       {
         keys: "mod+y",
-        label: "Làm lại",
+        label: t("editor.shortcuts.global.redo"),
         handler: () => active && redoPending(active.key),
       },
       {
         keys: "mod+s",
-        label: "Tải ảnh hiện tại",
+        label: t("editor.shortcuts.global.downloadCurrent"),
         handler: () => {
           const file = previewFile ?? active?.file;
           if (file) saveFile(file);
@@ -72,12 +72,12 @@ export default function Layout() {
       },
       {
         keys: "mod+shift+s",
-        label: "Tải tất cả (.zip)",
+        label: t("editor.shortcuts.global.downloadAll"),
         handler: () => void saveAll(pending.map((item) => item.file)),
       },
       {
         keys: "mod+k",
-        label: "Mở/đóng trợ lý AI",
+        label: t("editor.shortcuts.global.toggleAgent"),
         allowInInput: true,
         handler: () => {
           if (isEditorPath(location.pathname)) toggleAgent();
@@ -85,20 +85,20 @@ export default function Layout() {
       },
       {
         keys: "mod+shift+p",
-        label: "Mở bảng lệnh nhanh",
+        label: t("editor.shortcuts.global.togglePalette"),
         allowInInput: true,
         handler: () => setPaletteOpen((value) => !value),
       },
       {
         keys: "alt+arrowleft",
-        label: "Ảnh trước",
+        label: t("editor.shortcuts.global.prevImage"),
         handler: () => {
           if (activeIndex > 0) setActiveKey(pending[activeIndex - 1]!.key);
         },
       },
       {
         keys: "alt+arrowright",
-        label: "Ảnh sau",
+        label: t("editor.shortcuts.global.nextImage"),
         handler: () => {
           if (activeIndex >= 0 && activeIndex < pending.length - 1) {
             setActiveKey(pending[activeIndex + 1]!.key);
@@ -107,70 +107,70 @@ export default function Layout() {
       },
       {
         keys: "?",
-        label: "Mở/đóng phím tắt",
+        label: t("editor.shortcuts.global.toggleHelp"),
         handler: () => setHelpOpen((value) => !value),
       },
-      { keys: "v", label: "Chế độ chọn", handler: () => setMode("select") },
+      { keys: "v", label: t("editor.shortcuts.global.selectMode"), handler: () => setMode("select") },
       {
         keys: "b",
-        label: "Chế độ vẽ tay (Edit)",
+        label: t("editor.shortcuts.global.brushMode"),
         handler: () => {
           if (toolId === "edit") setMode("brush");
         },
       },
       {
         keys: "c",
-        label: "Clone Stamp",
+        label: t("editor.shortcuts.global.cloneStamp"),
         handler: () => openTool("clone"),
       },
       {
         keys: "j",
-        label: "Spot Healing (Vá mụn)",
+        label: t("editor.shortcuts.global.spotHealing"),
         handler: () => openTool("retouch"),
       },
       {
         keys: "s",
-        label: "Chế độ vẽ hình (Edit)",
+        label: t("editor.shortcuts.global.shapeMode"),
         handler: () => {
           if (toolId === "edit") setMode("shape");
         },
       },
       {
         keys: "i",
-        label: "Hút màu (Edit)",
+        label: t("editor.shortcuts.global.eyedropper"),
         handler: () => {
           if (toolId === "edit") setMode("eyedropper");
         },
       },
       {
         keys: "m",
-        label: "Vùng chọn chữ nhật (Edit)",
+        label: t("editor.shortcuts.global.marquee"),
         handler: () => {
           if (toolId === "edit") setMode("marquee");
         },
       },
       {
         keys: "shift+m",
-        label: "Vùng chọn ellipse (Edit)",
+        label: t("editor.shortcuts.global.ellipse"),
         handler: () => {
           if (toolId === "edit") setMode("ellipse");
         },
       },
       {
         keys: "l",
-        label: "Vùng chọn lasso (Edit)",
+        label: t("editor.shortcuts.global.lasso"),
         handler: () => {
           if (toolId === "edit") setMode("lasso");
         },
       },
       {
         keys: "w",
-        label: "Magic wand (Edit)",
+        label: t("editor.shortcuts.global.wand"),
         handler: () => {
           if (toolId === "edit") setMode("wand");
         },
       },
-      { keys: "h", label: "Chế độ di chuyển", handler: () => setMode("pan") },
+      { keys: "h", label: t("editor.shortcuts.global.panMode"), handler: () => setMode("pan") },
       ...QUICK_TOOL_IDS.map((id, index) => ({
         keys: `alt+${index + 1}`,
         label: `${t("shell.open")} ${tools.find((tool) => tool.id === id)?.title ?? id}`,
@@ -186,7 +186,7 @@ export default function Layout() {
       ? [
           {
             keys: "escape",
-            label: "Đóng phím tắt",
+            label: t("editor.shortcuts.global.closeHelp"),
             allowInInput: true,
             handler: () => setHelpOpen(false),
           },
@@ -346,7 +346,10 @@ export default function Layout() {
 
         {GROUP_ORDER.map((group) => {
           const groupTools = tools.filter(
-            (tool) => tool.group === group && !QUICK_TOOL_IDS.includes(tool.id),
+            (tool) =>
+              tool.group === group &&
+              !tool.hidden &&
+              !QUICK_TOOL_IDS.includes(tool.id),
           );
           if (groupTools.length === 0) return null;
           return (
@@ -442,7 +445,7 @@ export default function Layout() {
           <Outlet />
         </div>
 
-        <StatusFooter />
+        {!isEditor && <StatusFooter />}
       </div>
 
       <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />

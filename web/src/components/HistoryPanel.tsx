@@ -1,6 +1,7 @@
 import { useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { CornerUpLeft, Copy, Redo2, Scissors, Undo2, X } from "lucide-react";
 import { useFiles } from "../files";
+import { useI18n } from "../i18n/I18nProvider";
 import ContextMenu from "./ContextMenu";
 
 export default function HistoryPanel({
@@ -10,6 +11,7 @@ export default function HistoryPanel({
   open: boolean;
   onClose: () => void;
 }) {
+  const { t, formatDate } = useI18n();
   const { active, undoPending, redoPending, jumpTo, truncateHistory, duplicateAt } =
     useFiles();
   const [menu, setMenu] = useState<{ x: number; y: number; index: number } | null>(
@@ -34,7 +36,7 @@ export default function HistoryPanel({
       className="shortcut-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="Lịch sử"
+      aria-label={t("editor.historyPanel.title")}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -42,12 +44,14 @@ export default function HistoryPanel({
       <div className="shortcut-card">
         <div className="shortcut-head">
           <div>
-            <div className="shortcut-title">Lịch sử</div>
+            <div className="shortcut-title">{t("editor.historyPanel.title")}</div>
             <div className="hint">
-              {active.history.length} bước · Ctrl/Cmd+Z để hoàn tác
+              {active.history.length === 1
+                ? t("editor.historyPanel.stepsHintOne")
+                : t("editor.historyPanel.stepsHintMany", { count: active.history.length })}
             </div>
           </div>
-          <button type="button" className="zoom-btn" onClick={onClose} aria-label="Đóng">
+          <button type="button" className="zoom-btn" onClick={onClose} aria-label={t("common.close")}>
             <X size={15} />
           </button>
         </div>
@@ -60,7 +64,7 @@ export default function HistoryPanel({
               onClick={() => undoPending(active.key)}
               disabled={active.cursor <= 0}
             >
-              <Undo2 size={13} /> Hoàn tác
+              <Undo2 size={13} /> {t("editor.actions.undo")}
             </button>
             <button
               type="button"
@@ -68,7 +72,7 @@ export default function HistoryPanel({
               onClick={() => redoPending(active.key)}
               disabled={active.cursor >= active.history.length - 1}
             >
-              <Redo2 size={13} /> Làm lại
+              <Redo2 size={13} /> {t("editor.actions.redo")}
             </button>
           </div>
 
@@ -90,7 +94,7 @@ export default function HistoryPanel({
               <span className="history-dot" aria-hidden="true" />
               <span className="grow">{snapshot.label}</span>
               <span className="hint">
-                {new Date(snapshot.at).toLocaleTimeString("vi-VN", {
+                {formatDate(snapshot.at, {
                   hour: "2-digit",
                   minute: "2-digit",
                   second: "2-digit",
@@ -109,7 +113,7 @@ export default function HistoryPanel({
           items={[
             {
               id: "jump",
-              label: "Quay lại bước này",
+              label: t("editor.historyPanel.jumpToStep"),
               icon: CornerUpLeft,
               onSelect: () => {
                 jumpTo(active.key, menu.index);
@@ -118,7 +122,7 @@ export default function HistoryPanel({
             },
             {
               id: "duplicate",
-              label: "Nhân bản document tại bước này",
+              label: t("editor.historyPanel.duplicateAtStep"),
               icon: Copy,
               onSelect: () => {
                 duplicateAt(active.key, menu.index);
@@ -128,7 +132,7 @@ export default function HistoryPanel({
             { kind: "separator" },
             {
               id: "truncate",
-              label: "Xoá các bước sau",
+              label: t("editor.historyPanel.truncateAfter"),
               icon: Scissors,
               disabled: menu.index >= active.history.length - 1,
               onSelect: () => {

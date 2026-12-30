@@ -7,6 +7,7 @@ import {
   type QrConfig,
   type QrEcc,
 } from "../lib/qr";
+import { useI18n } from "../i18n/I18nProvider";
 
 interface Props {
   open: boolean;
@@ -30,6 +31,7 @@ export default function QrModal({
   onClose,
   onInsert,
 }: Props) {
+  const { t } = useI18n();
   const [config, setConfig] = useState<QrConfig>(initial ?? DEFAULT_QR_CONFIG);
 
   useEffect(() => {
@@ -86,7 +88,7 @@ export default function QrModal({
       className="shortcut-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label={editing ? "Sửa mã QR" : "Tạo mã QR"}
+      aria-label={editing ? t("editor.qrModal.editTitle") : t("editor.qrModal.createTitle")}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -95,13 +97,13 @@ export default function QrModal({
         <div className="shortcut-head">
           <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <QrCode size={15} aria-hidden="true" />
-            {editing ? "Sửa mã QR" : "Tạo mã QR"}
+            {editing ? t("editor.qrModal.editTitle") : t("editor.qrModal.createTitle")}
           </strong>
           <button
             type="button"
             className="zoom-btn"
             onClick={onClose}
-            aria-label="Đóng"
+            aria-label={t("common.close")}
           >
             <X size={14} />
           </button>
@@ -110,15 +112,15 @@ export default function QrModal({
         <div className="qr-grid">
           <div className="qr-preview-wrap">
             {previewUrl ? (
-              <img src={previewUrl} alt="Xem trước mã QR" className="qr-preview-img" />
+              <img src={previewUrl} alt={t("editor.qrModal.previewAlt")} className="qr-preview-img" />
             ) : (
-              <div className="qr-preview-empty">Nhập nội dung để tạo mã QR</div>
+              <div className="qr-preview-empty">{t("editor.qrModal.previewEmpty")}</div>
             )}
           </div>
 
           <div className="qr-form">
             <div className="field">
-              <label htmlFor="qr-text">Nội dung (URL, văn bản, SĐT…)</label>
+              <label htmlFor="qr-text">{t("editor.qrModal.contentLabel")}</label>
               <textarea
                 id="qr-text"
                 className="input"
@@ -134,7 +136,7 @@ export default function QrModal({
 
             <div className="qr-row">
               <div className="field">
-                <label htmlFor="qr-fg">Màu mã</label>
+                <label htmlFor="qr-fg">{t("editor.qrModal.fgLabel")}</label>
                 <input
                   id="qr-fg"
                   type="color"
@@ -146,7 +148,7 @@ export default function QrModal({
                 />
               </div>
               <div className="field">
-                <label htmlFor="qr-bg">Màu nền</label>
+                <label htmlFor="qr-bg">{t("editor.qrModal.bgLabel")}</label>
                 <input
                   id="qr-bg"
                   type="color"
@@ -159,7 +161,7 @@ export default function QrModal({
                 />
               </div>
               <div className="field" style={{ flex: 1 }}>
-                <label htmlFor="qr-ecc">Sửa lỗi</label>
+                <label htmlFor="qr-ecc">{t("editor.qrModal.eccLabel")}</label>
                 <select
                   id="qr-ecc"
                   className="select"
@@ -178,7 +180,7 @@ export default function QrModal({
             </div>
 
             <div className="field">
-              <label>Lề trống — {config.margin}</label>
+              <label>{t("editor.qrModal.marginLabel", { margin: config.margin })}</label>
               <input
                 type="range"
                 min={0}
@@ -203,7 +205,7 @@ export default function QrModal({
                     }))
                   }
                 />
-                <span>Nền trong suốt</span>
+                <span>{t("editor.qrModal.transparentBg")}</span>
               </label>
               <label className="qr-check">
                 <input
@@ -213,7 +215,7 @@ export default function QrModal({
                     setConfig((prev) => ({ ...prev, rounded: e.target.checked }))
                   }
                 />
-                <span>Bo nhẹ góc ô</span>
+                <span>{t("editor.qrModal.rounded")}</span>
               </label>
             </div>
           </div>
@@ -227,7 +229,7 @@ export default function QrModal({
             disabled={!previewUrl}
           >
             <Download size={13} aria-hidden="true" />
-            Tải PNG
+            {t("editor.qrModal.downloadPng")}
           </button>
           <button
             type="button"
@@ -236,7 +238,7 @@ export default function QrModal({
             disabled={!previewUrl}
           >
             <Download size={13} aria-hidden="true" />
-            Tải SVG
+            {t("editor.qrModal.downloadSvg")}
           </button>
           <button
             type="button"
@@ -249,7 +251,7 @@ export default function QrModal({
               onClose();
             }}
           >
-            {editing ? "Cập nhật lớp QR" : "Chèn vào ảnh"}
+            {editing ? t("editor.qrModal.updateLayer") : t("editor.qrModal.insertIntoImage")}
           </button>
         </div>
       </div>

@@ -6,6 +6,7 @@
  */
 
 import { ctx2d, makeCanvas } from "./canvas";
+import { wt } from "../i18n/locale";
 
 export interface Pt {
   x: number;
@@ -115,7 +116,7 @@ export async function detectPortraitFaces(
   ctx2d(can).drawImage(source, 0, 0, can.width, can.height);
 
   try {
-    onStatus?.("Đang tải MediaPipe Face Landmarker (~3.7 MB)…");
+    onStatus?.(wt("builtin.portrait.loadingLandmarker"));
     const mp = await import("@mediapipe/tasks-vision");
     if (!landmarkerCache) {
       landmarkerCache = (async () => {
@@ -135,7 +136,7 @@ export async function detectPortraitFaces(
     const landmarker = (await landmarkerCache) as {
       detect(img: HTMLCanvasElement): { faceLandmarks?: Array<Array<{ x: number; y: number }>> };
     };
-    onStatus?.("Đang phân tích 478 điểm mốc khuôn mặt…");
+    onStatus?.(wt("builtin.portrait.analyzingLandmarks"));
     const res = landmarker.detect(can);
     const list = res.faceLandmarks ?? [];
     const faces: DetectedFace[] = list.map((lm) => {
@@ -174,7 +175,7 @@ export async function detectPortraitFaces(
   } catch {
     // Fallback sang BlazeFace self-host (225 KB).
     try {
-      onStatus?.("Chuyển sang BlazeFace nhẹ (self-host)…");
+      onStatus?.(wt("builtin.portrait.fallbackBlazeFace"));
       const mp = await import("@mediapipe/tasks-vision");
       if (!blazefaceCache) {
         blazefaceCache = (async () => {

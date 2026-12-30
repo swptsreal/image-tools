@@ -566,13 +566,13 @@ export const TOOLS: ToolDef[] = [
   },
 ];
 
-export const PRESETS: { label: string; width: number; height: number }[] = [
-  { label: "Ảnh thẻ 3×4", width: 354, height: 472 },
-  { label: "Ảnh thẻ 4×6", width: 472, height: 709 },
-  { label: "Instagram 1:1", width: 1080, height: 1080 },
-  { label: "Instagram Story", width: 1080, height: 1920 },
-  { label: "Facebook Post", width: 1200, height: 630 },
-  { label: "YouTube Thumbnail", width: 1280, height: 720 },
+export const PRESETS: { id: string; label: string; width: number; height: number }[] = [
+  { id: "id3x4", label: "Ảnh thẻ 3×4", width: 354, height: 472 },
+  { id: "id4x6", label: "Ảnh thẻ 4×6", width: 472, height: 709 },
+  { id: "igSquare", label: "Instagram 1:1", width: 1080, height: 1080 },
+  { id: "igStory", label: "Instagram Story", width: 1080, height: 1920 },
+  { id: "fbPost", label: "Facebook Post", width: 1200, height: 630 },
+  { id: "ytThumb", label: "YouTube Thumbnail", width: 1280, height: 720 },
 ];
 
 export interface ToolTabGroup {

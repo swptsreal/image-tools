@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { wt } from "./i18n/locale";
 
 export type ToolMode =
   | "select"
@@ -33,6 +34,6 @@ export function ToolModeProvider({ children }: { children: ReactNode }) {
 
 export function useToolMode(): ToolModeContextValue {
   const ctx = useContext(Ctx);
-  if (!ctx) throw new Error("ToolModeProvider chưa được bọc ngoài ứng dụng");
+  if (!ctx) throw new Error(wt("builtin.context.toolModeProvider"));
   return ctx;
 }

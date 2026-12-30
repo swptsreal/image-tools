@@ -1,4 +1,5 @@
 import { isOutputFormat, type OutputFormat } from "./format";
+import { translate, type Locale } from "../shared/i18n";
 
 export class ToolError extends Error {
   constructor(
@@ -198,8 +199,11 @@ export function buildSpec(
   inputFormat: string,
   source: { width: number; height: number } | null,
   ctx: BuildContext,
+  locale: Locale = "en",
 ): BuildResult {
   const warnings: string[] = [];
+  const t = (key: string, values?: Record<string, string | number>) =>
+    translate(locale, key, values);
 
   switch (tool) {
     case "compress": {
@@ -214,7 +218,7 @@ export function buildSpec(
     case "convert": {
       const wanted = str(params, "format");
       if (!wanted || !isOutputFormat(wanted)) {
-        throw new ToolError("INVALID_PARAMS", "Thiếu định dạng đích hợp lệ (jpeg/png/webp/avif).");
+        throw new ToolError("INVALID_PARAMS", t("api.tools.missingFormat"));
       }
       return { spec: { format: wanted, keepMetadata: params.keepExif === true }, warnings };
     }
@@ -223,7 +227,7 @@ export function buildSpec(
       const width = int(params, "width");
       const height = int(params, "height");
       if (!width && !height) {
-        throw new ToolError("INVALID_PARAMS", "Cần ít nhất một trong hai: width hoặc height.");
+        throw new ToolError("INVALID_PARAMS", t("api.tools.resizeNeedDim"));
       }
       const fitRaw = str(params, "fit");
       const fit = FIT_MODES.find((mode) => mode === fitRaw) ?? "scale-down";
@@ -243,7 +247,7 @@ export function buildSpec(
       const width = int(params, "width");
       const height = int(params, "height");
       if (!width || !height) {
-        throw new ToolError("INVALID_PARAMS", "Crop cần cả width và height.");
+        throw new ToolError("INVALID_PARAMS", t("api.tools.cropNeedBoth"));
       }
       const gravityRaw = str(params, "gravity") ?? "auto";
       const gravity = GRAVITIES.includes(gravityRaw) ? gravityRaw : "auto";
@@ -273,11 +277,7 @@ export function buildSpec(
     case "upscale": {
       const requestedFactor = int(params, "factor") === 4 ? 4 : 2;
       if (!source) {
-        throw new ToolError(
-          "INVALID_PARAMS",
-          "Không đọc được kích thước ảnh gốc. Hãy dùng JPG, PNG hoặc WebP.",
-          422,
-        );
+        throw new ToolError("INVALID_PARAMS", t("api.tools.upscaleNoDims"), 422);
       }
 
       // Giới hạn thực tế của Cloudflare Images ESRGAN (9401 ở >2000px, 9529 timeout ở ảnh quá lớn).
@@ -288,7 +288,11 @@ export function buildSpec(
       if (source.width > MAX_SOURCE_DIM || source.height > MAX_SOURCE_DIM) {
         throw new ToolError(
           "IMAGE_TOO_LARGE",
-          `Ảnh gốc (${source.width}×${source.height}) vượt giới hạn tối đa ${MAX_SOURCE_DIM}×${MAX_SOURCE_DIM}px của AI Tăng độ nét. Hãy thu nhỏ ảnh về ≤ 1400px trong Transform → Resize rồi thử lại.`,
+          t("api.tools.upscaleMaxDim", {
+            width: source.width,
+            height: source.height,
+            max: MAX_SOURCE_DIM,
+          }),
           422,
         );
       }
@@ -300,19 +304,32 @@ export function buildSpec(
         if (pixels <= MAX_PIXELS_2X) {
           factor = 2;
           warnings.push(
-            `Ảnh gốc ${source.width}×${source.height} quá lớn cho mức 4× trên GPU Cloudflare, đã tự động phóng 2× AI (${source.width * 2}×${source.height * 2}) để tránh lỗi quá thời gian.`,
+            t("api.warnings.upscaleCapped2x", {
+              width: source.width,
+              height: source.height,
+              outWidth: source.width * 2,
+              outHeight: source.height * 2,
+            }),
           );
         } else {
           throw new ToolError(
             "IMAGE_TOO_LARGE",
-            `Ảnh gốc (${source.width}×${source.height}, ${(pixels / 1_000_000).toFixed(1)} MP) quá lớn cho AI Tăng độ nét (tối đa ~2.2 MP cho 2×, ~0.45 MP cho 4×). Hãy thu nhỏ ảnh trước trong Transform → Resize.`,
+            t("api.tools.upscaleMaxPixels", {
+              width: source.width,
+              height: source.height,
+              mp: (pixels / 1_000_000).toFixed(1),
+            }),
             422,
           );
         }
       } else if (factor === 2 && pixels > MAX_PIXELS_2X) {
         throw new ToolError(
           "IMAGE_TOO_LARGE",
-          `Ảnh gốc (${source.width}×${source.height}, ${(pixels / 1_000_000).toFixed(1)} MP) quá lớn cho AI Tăng độ nét 2× (tối đa ~2.2 MP, ví dụ 1920×1080 hoặc 1500×1500). Hãy thu nhỏ ảnh trước trong Transform → Resize.`,
+          t("api.tools.upscaleMaxPixels2x", {
+            width: source.width,
+            height: source.height,
+            mp: (pixels / 1_000_000).toFixed(1),
+          }),
           422,
         );
       }
@@ -337,7 +354,7 @@ export function buildSpec(
       const flipRaw = str(params, "flip");
       const flip = (["h", "v", "hv"] as const).find((value) => value === flipRaw);
       if (!rotate && !flip) {
-        throw new ToolError("INVALID_PARAMS", "Chọn ít nhất một phép xoay hoặc lật.");
+        throw new ToolError("INVALID_PARAMS", t("api.tools.rotateNeedOp"));
       }
       return {
         spec: { format: baseFormat(inputFormat), rotate, flip, keepMetadata: false },
@@ -379,14 +396,14 @@ export function buildSpec(
         spec.gamma === undefined &&
         spec.sharpen === undefined
       ) {
-        throw new ToolError("INVALID_PARAMS", "Chưa thay đổi thông số nào.");
+        throw new ToolError("INVALID_PARAMS", t("api.tools.adjustNoChange"));
       }
       return { spec, warnings };
     }
 
     case "watermark": {
       const text = (str(params, "text") ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
-      if (!text) throw new ToolError("INVALID_PARAMS", "Nhập nội dung watermark.");
+      if (!text) throw new ToolError("INVALID_PARAMS", t("api.tools.watermarkNeedText"));
 
       const positionRaw = str(params, "position") ?? "bottom-right";
       const position = TEXT_POSITIONS.find((value) => value === positionRaw) ?? "bottom-right";
@@ -440,7 +457,10 @@ export function buildSpec(
           keepMetadata: false,
         },
         warnings: [
-          `${dims.width}×${dims.height}px. Khi in, dùng chức năng "Khổ in PDF" để có đúng 300 DPI.`,
+          t("api.warnings.idPhotoPrintTip", {
+            width: dims.width,
+            height: dims.height,
+          }),
         ],
       };
     }
@@ -473,6 +493,7 @@ export function applyAvifLimit(
   spec: Spec,
   source: { width: number; height: number } | null,
   avifMaxDim: number,
+  locale: Locale = "en",
 ): string[] {
   if (spec.format !== "avif" || !source) return [];
 
@@ -486,6 +507,10 @@ export function applyAvifLimit(
   if (!spec.fit) spec.fit = "scale-down";
 
   return [
-    `AVIF bị giới hạn ${avifMaxDim}px mỗi chiều, ảnh được thu về ${spec.width}×${spec.height}.`,
+    translate(locale, "api.warnings.avifCapped", {
+      maxDim: avifMaxDim,
+      width: spec.width,
+      height: spec.height,
+    }),
   ];
 }

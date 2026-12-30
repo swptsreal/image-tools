@@ -1,5 +1,7 @@
 /** Nét vẽ tay dùng chung cho canvas editor và khi flatten/export. */
 
+import { wt } from "../i18n/locale";
+
 export type PenKind = "pen" | "brush" | "marker" | "pencil";
 
 export interface StrokePoint {
@@ -19,10 +21,18 @@ export interface DrawStroke {
 }
 
 export const PEN_LABELS: Record<PenKind, string> = {
-  pen: "Bút mực",
-  brush: "Cọ lông",
-  marker: "Bút dạ",
-  pencil: "Bút chì",
+  get pen() {
+    return wt("builtin.strokes.pen");
+  },
+  get brush() {
+    return wt("builtin.strokes.brush");
+  },
+  get marker() {
+    return wt("builtin.strokes.marker");
+  },
+  get pencil() {
+    return wt("builtin.strokes.pencil");
+  },
 };
 
 export const PEN_ORDER: PenKind[] = ["brush", "pen", "marker", "pencil"];

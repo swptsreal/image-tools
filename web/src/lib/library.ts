@@ -1,6 +1,7 @@
 /** Thư viện local (IndexedDB `image-tools-library` v1): mẫu, Brand Kit, tài nguyên. */
 
 import type { TemplateDef } from "./templates";
+import { wt } from "../i18n/locale";
 
 const LIB_DB = "image-tools-library";
 const LIB_VERSION = 1;
@@ -53,7 +54,9 @@ export interface ResourceRecord {
 
 export const DEFAULT_BRAND_KIT: BrandKit = {
   id: "default",
-  name: "Thương hiệu của tôi",
+  get name() {
+    return wt("builtin.brandKit.defaultName");
+  },
   isDefault: true,
   updatedAt: 0,
   colors: [],

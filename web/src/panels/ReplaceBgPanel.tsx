@@ -15,6 +15,7 @@ import {
 import { getConfig, isUnlocked } from "../agent/key-store";
 import { useAgent } from "../agent/agent-context";
 import { usePanelStatus } from "../status-context";
+import { useI18n } from "../i18n/I18nProvider";
 
 interface Props {
   onPreviewUrl: (url: string | null) => void;
@@ -22,20 +23,14 @@ interface Props {
   removingBg: boolean;
 }
 
-const MODES: { id: BgReplaceMode; label: string }[] = [
-  { id: "bokeh", label: "Mờ nền" },
-  { id: "studio", label: "Studio" },
-  { id: "solid", label: "Màu" },
-  { id: "gradient", label: "Gradient" },
-  { id: "image", label: "Ảnh nền" },
-  { id: "ai", label: "AI (BYOK)" },
-];
+const MODE_IDS: BgReplaceMode[] = ["bokeh", "studio", "solid", "gradient", "image", "ai"];
 
 export default function ReplaceBgPanel({
   onPreviewUrl,
   onRunRemoveBg,
   removingBg,
 }: Props) {
+  const { t } = useI18n();
   const { active, pending, replacePending } = useFiles();
   const { setOpen: setAgentOpen } = useAgent();
   const [opts, setOpts] = useState<BgReplaceOptions>(DEFAULT_BG_REPLACE);
@@ -57,9 +52,11 @@ export default function ReplaceBgPanel({
 
   usePanelStatus({
     busy: busy || removingBg,
-    busyMessage: removingBg ? "Đang tách nền…" : "Đang thay nền…",
+    busyMessage: removingBg
+      ? t("panels.replaceBg.busyRemoving")
+      : t("panels.replaceBg.busyReplacing"),
     error,
-    message: done ? "Đã thay nền và áp dụng vào ảnh hiện tại." : null,
+    message: done ? t("panels.replaceBg.doneStatus") : null,
   });
 
   useEffect(() => {
@@ -117,7 +114,7 @@ export default function ReplaceBgPanel({
           onPreviewUrl(url);
         } catch (err) {
           if (tokenRef.current === current) {
-            setError(err instanceof Error ? err.message : "Không tạo được preview nền.");
+            setError(err instanceof Error ? err.message : t("panels.replaceBg.previewError"));
           }
         }
       })();
@@ -130,7 +127,7 @@ export default function ReplaceBgPanel({
     if (!active || !aiPrompt.trim() || busy) return;
     const cfg = isUnlocked() ? getConfig() : null;
     if (!cfg) {
-      setError("Chưa mở khoá Gemini API key BYOK. Mở Trợ lý AI để thiết lập.");
+      setError(t("panels.replaceBg.aiKeyMissing"));
       return;
     }
     setBusy(true);
@@ -153,7 +150,7 @@ export default function ReplaceBgPanel({
       onPreviewUrl(res.dataUrl);
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") {
-        setError(err instanceof Error ? err.message : "Không tạo được nền AI.");
+        setError(err instanceof Error ? err.message : t("panels.replaceBg.aiGenerateError"));
       }
     } finally {
       setBusy(false);
@@ -195,12 +192,12 @@ export default function ReplaceBgPanel({
         });
       }
 
-      replacePending(active.key, outFile, false, "Thay nền");
+      replacePending(active.key, outFile, false, t("panels.replaceBg.historyLabel"));
       setDone(true);
       setAiUrl(null);
       onPreviewUrl(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không áp dụng được thay nền.");
+      setError(err instanceof Error ? err.message : t("panels.replaceBg.applyError"));
     } finally {
       setBusy(false);
     }
@@ -213,9 +210,7 @@ export default function ReplaceBgPanel({
     <div className="replace-bg-panel">
       {!hasMask && (
         <div className="notice warn" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <span>
-            Ảnh chưa có mask tách nền. Hãy tách nền trước để thay nền mới không bị viền cứng.
-          </span>
+          <span>{t("panels.replaceBg.noMaskWarn")}</span>
           <div style={{ display: "flex", width: "100%", justifyContent: "flex-end" }}>
             <button
               type="button"
@@ -223,26 +218,28 @@ export default function ReplaceBgPanel({
               onClick={onRunRemoveBg}
               disabled={removingBg || !active}
             >
-              {removingBg ? "Đang tách nền…" : "Tách nền trước"}
+              {removingBg
+                ? t("panels.replaceBg.busyRemoving")
+                : t("panels.replaceBg.removeBgFirstBtn")}
             </button>
           </div>
         </div>
       )}
 
       <div className="field">
-        <label>Kiểu nền mới</label>
+        <label>{t("panels.replaceBg.modeLabel")}</label>
         <div className="bg-mode-grid">
-          {MODES.map((m) => (
+          {MODE_IDS.map((id) => (
             <button
-              key={m.id}
+              key={id}
               type="button"
-              className={`btn btn-sm${opts.mode === m.id ? " btn-primary" : " btn-ghost"}`}
+              className={`btn btn-sm${opts.mode === id ? " btn-primary" : " btn-ghost"}`}
               onClick={() => {
-                setOpts((prev) => ({ ...prev, mode: m.id }));
+                setOpts((prev) => ({ ...prev, mode: id }));
                 setDone(false);
               }}
             >
-              {m.label}
+              {t(`panels.replaceBg.modes.${id}`)}
             </button>
           ))}
         </div>
@@ -250,7 +247,7 @@ export default function ReplaceBgPanel({
 
       {opts.mode === "solid" && (
         <div className="field">
-          <label htmlFor="rbg-color">Màu nền</label>
+          <label htmlFor="rbg-color">{t("panels.common.backgroundColor")}</label>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <input
               id="rbg-color"
@@ -265,7 +262,7 @@ export default function ReplaceBgPanel({
                 type="button"
                 className="palette-swatch"
                 style={{ background: hex }}
-                aria-label={`Chọn màu ${hex}`}
+                aria-label={t("panels.replaceBg.pickColorAria", { hex })}
                 onClick={() => setOpts((p) => ({ ...p, color: hex }))}
               />
             ))}
@@ -277,7 +274,7 @@ export default function ReplaceBgPanel({
         <>
           <div className="qr-row">
             <div className="field">
-              <label htmlFor="rbg-g1">Màu 1</label>
+              <label htmlFor="rbg-g1">{t("panels.replaceBg.color1")}</label>
               <input
                 id="rbg-g1"
                 type="color"
@@ -287,7 +284,7 @@ export default function ReplaceBgPanel({
               />
             </div>
             <div className="field">
-              <label htmlFor="rbg-g2">Màu 2</label>
+              <label htmlFor="rbg-g2">{t("panels.replaceBg.color2")}</label>
               <input
                 id="rbg-g2"
                 type="color"
@@ -297,7 +294,9 @@ export default function ReplaceBgPanel({
               />
             </div>
             <div className="field" style={{ flex: 1 }}>
-              <label htmlFor="rbg-angle">Góc — {opts.gradientAngle}°</label>
+              <label htmlFor="rbg-angle">
+                {t("panels.replaceBg.angleLabel", { angle: opts.gradientAngle })}
+              </label>
               <input
                 id="rbg-angle"
                 type="range"
@@ -316,7 +315,9 @@ export default function ReplaceBgPanel({
 
       {opts.mode === "bokeh" && (
         <div className="field">
-          <label htmlFor="rbg-blur">Độ mờ hậu cảnh (Bokeh) — {opts.blurPx}px</label>
+          <label htmlFor="rbg-blur">
+            {t("panels.replaceBg.bokehLabel", { px: opts.blurPx })}
+          </label>
           <input
             id="rbg-blur"
             type="range"
@@ -331,7 +332,7 @@ export default function ReplaceBgPanel({
 
       {opts.mode === "studio" && (
         <div className="field">
-          <label>Nền studio (0đ)</label>
+          <label>{t("panels.replaceBg.studioLabel")}</label>
           <div className="studio-grid">
             {STUDIO_PRESETS.map((preset) => (
               <button
@@ -350,7 +351,7 @@ export default function ReplaceBgPanel({
 
       {opts.mode === "image" && (
         <div className="field">
-          <label>Chọn ảnh nền</label>
+          <label>{t("panels.replaceBg.pickBgImageLabel")}</label>
           <input
             ref={uploadRef}
             type="file"
@@ -371,7 +372,7 @@ export default function ReplaceBgPanel({
             onClick={() => uploadRef.current?.click()}
           >
             <ImagePlus size={13} aria-hidden="true" />
-            Tải ảnh nền từ máy
+            {t("panels.replaceBg.uploadBgBtn")}
           </button>
           {otherImages.length > 0 && (
             <div className="bg-tray-list">
@@ -393,14 +394,14 @@ export default function ReplaceBgPanel({
 
       {opts.mode === "ai" && (
         <div className="field">
-          <label htmlFor="rbg-ai-prompt">Mô tả bối cảnh mới (Gemini BYOK)</label>
+          <label htmlFor="rbg-ai-prompt">{t("panels.replaceBg.aiPromptLabel")}</label>
           <textarea
             id="rbg-ai-prompt"
             className="input"
             rows={2}
             value={aiPrompt}
             onChange={(e) => setAiPrompt(e.target.value)}
-            placeholder="Ví dụ: đặt trên bàn gỗ quán cà phê nắng sáng, hậu cảnh bokeh nhẹ"
+            placeholder={t("panels.replaceBg.aiPromptPlaceholder")}
             disabled={busy}
           />
           {!aiReady ? (
@@ -409,7 +410,7 @@ export default function ReplaceBgPanel({
               className="btn btn-sm btn-ghost"
               onClick={() => setAgentOpen(true)}
             >
-              Mở cài đặt Gemini API key
+              {t("panels.replaceBg.openApiKeyBtn")}
             </button>
           ) : (
             <button
@@ -423,7 +424,9 @@ export default function ReplaceBgPanel({
               ) : (
                 <Sparkles size={13} aria-hidden="true" />
               )}
-              {aiUrl ? "Tạo nền AI khác" : "Tạo nền bằng AI"}
+              {aiUrl
+                ? t("panels.replaceBg.aiGenerateAgain")
+                : t("panels.replaceBg.aiGenerateBtn")}
             </button>
           )}
         </div>
@@ -432,7 +435,9 @@ export default function ReplaceBgPanel({
       {opts.mode !== "ai" && (
         <>
           <div className="field">
-            <label htmlFor="rbg-feather">Mềm viền chủ thể — {opts.featherPx}px</label>
+            <label htmlFor="rbg-feather">
+              {t("panels.replaceBg.featherLabel", { px: opts.featherPx })}
+            </label>
             <input
               id="rbg-feather"
               type="range"
@@ -447,7 +452,9 @@ export default function ReplaceBgPanel({
           </div>
 
           <div className="field">
-            <label htmlFor="rbg-choke">Khử viền thừa (Defringe) — {opts.chokePx}px</label>
+            <label htmlFor="rbg-choke">
+              {t("panels.replaceBg.defringeLabel", { px: opts.chokePx })}
+            </label>
             <input
               id="rbg-choke"
               type="range"
@@ -463,7 +470,9 @@ export default function ReplaceBgPanel({
 
           <div className="field">
             <label htmlFor="rbg-shadow">
-              Bóng đổ chủ thể — {Math.round(opts.shadowOpacity * 100)}%
+              {t("panels.replaceBg.shadowLabel", {
+                percent: Math.round(opts.shadowOpacity * 100),
+              })}
             </label>
             <input
               id="rbg-shadow"
@@ -496,7 +505,7 @@ export default function ReplaceBgPanel({
         }
         style={{ marginTop: 8 }}
       >
-        {busy ? "Đang áp dụng…" : "Áp dụng thay nền"}
+        {busy ? t("panels.common.applying") : t("panels.replaceBg.applyBtn")}
       </button>
     </div>
   );

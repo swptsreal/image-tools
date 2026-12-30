@@ -1,3 +1,5 @@
+import { wt } from "../i18n/locale";
+
 export type LicenseKind = "runtime" | "asset" | "build";
 
 export interface LicenseEntry {
@@ -50,28 +52,36 @@ export const LICENSES: LicenseEntry[] = [
     license: "MIT",
     url: "https://github.com/unjs/uqr",
     kind: "runtime",
-    note: "Sinh mã QR thuần client.",
+    get note() {
+      return wt("builtin.licenses.notes.uqr");
+    },
   },
   {
     name: "MediaPipe Tasks Vision",
     license: "Apache-2.0",
     url: "https://github.com/google-ai-edge/mediapipe",
     kind: "runtime",
-    note: "Dùng cho phát hiện khuôn mặt.",
+    get note() {
+      return wt("builtin.licenses.notes.mediapipe");
+    },
   },
   {
     name: "BlazeFace short-range",
     license: "Apache-2.0",
     url: "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
     kind: "asset",
-    note: "Model 225 KB, tự host.",
+    get note() {
+      return wt("builtin.licenses.notes.blazeface");
+    },
   },
   {
     name: "MediaPipe Face Landmarker",
     license: "Apache-2.0",
     url: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
     kind: "asset",
-    note: "478 điểm mốc khuôn mặt (~3.7 MB), tải lazy khi dùng Retouch chân dung.",
+    get note() {
+      return wt("builtin.licenses.notes.faceLandmarker");
+    },
   },
   {
     name: "Tesseract.js",
@@ -84,28 +94,36 @@ export const LICENSES: LicenseEntry[] = [
     license: "Apache-2.0",
     url: "https://github.com/tesseract-ocr/tessdata_best",
     kind: "asset",
-    note: "Dữ liệu tiếng Việt, tải từ CDN khi dùng OCR.",
+    get note() {
+      return wt("builtin.licenses.notes.tessdata");
+    },
   },
   {
     name: "MI-GAN",
     license: "MIT",
     url: "https://github.com/Picsart-AI-Research/MI-GAN",
     kind: "asset",
-    note: "Model xoá vật thể, tải từ Hugging Face.",
+    get note() {
+      return wt("builtin.licenses.notes.migan");
+    },
   },
   {
     name: "onnxruntime-web",
     license: "MIT",
     url: "https://github.com/microsoft/onnxruntime",
     kind: "runtime",
-    note: "Tải từ CDN khi dùng xoá vật thể.",
+    get note() {
+      return wt("builtin.licenses.notes.onnxruntime");
+    },
   },
   {
     name: "Be Vietnam Pro",
     license: "SIL OFL 1.1",
     url: "/fonts/OFL.txt",
     kind: "asset",
-    note: "Font cho watermark chữ.",
+    get note() {
+      return wt("builtin.licenses.notes.beVietnamPro");
+    },
   },
   {
     name: "Vite / TypeScript",
@@ -116,7 +134,13 @@ export const LICENSES: LicenseEntry[] = [
 ];
 
 export const KIND_LABELS: Record<LicenseKind, string> = {
-  runtime: "Thư viện chạy",
-  asset: "Tài nguyên / model",
-  build: "Công cụ build",
+  get runtime() {
+    return wt("builtin.licenses.kinds.runtime");
+  },
+  get asset() {
+    return wt("builtin.licenses.kinds.asset");
+  },
+  get build() {
+    return wt("builtin.licenses.kinds.build");
+  },
 };

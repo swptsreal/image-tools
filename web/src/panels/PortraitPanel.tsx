@@ -20,8 +20,10 @@ import {
   useActiveImage,
   useFilePicker,
 } from "./common";
+import { useI18n } from "../i18n/I18nProvider";
 
 export default function PortraitPanel() {
+  const { t } = useI18n();
   const image = useActiveImage({ layerTarget: true });
   const { setPreviewFile } = usePreview();
   const [opts, setOpts] = useState<PortraitOptions>(DEFAULT_PORTRAIT);
@@ -42,9 +44,9 @@ export default function PortraitPanel() {
 
   usePanelStatus({
     busy,
-    busyMessage: status ?? "Đang retouch chân dung…",
+    busyMessage: status ?? t("panels.portrait.busyDefault"),
     error,
-    message: applied ? "Đã áp dụng retouch chân dung." : null,
+    message: applied ? t("panels.portrait.appliedStatus") : null,
   });
 
   useEffect(() => {
@@ -81,7 +83,7 @@ export default function PortraitPanel() {
       setFaces(res.faces);
       setEngine(res.engine);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không nhận diện được khuôn mặt.");
+      setError(err instanceof Error ? err.message : t("panels.portrait.detectError"));
     } finally {
       setBusy(false);
       setStatus(null);
@@ -150,7 +152,7 @@ export default function PortraitPanel() {
           setPreviewBlob(display);
         } catch (err) {
           if (tokenRef.current === current) {
-            setError(err instanceof Error ? err.message : "Không tạo được preview chân dung.");
+            setError(err instanceof Error ? err.message : t("panels.portrait.previewError"));
           }
         }
       })();
@@ -179,7 +181,7 @@ export default function PortraitPanel() {
   async function apply() {
     if (!image.active || isDefault) return;
     setBusy(true);
-    setStatus("Đang áp dụng retouch full-res…");
+    setStatus(t("panels.portrait.busyFullRes"));
     setError(null);
     try {
       const source = await image.targetFile();
@@ -198,12 +200,12 @@ export default function PortraitPanel() {
         type: jpeg ? "image/jpeg" : "image/png",
         lastModified: Date.now(),
       });
-      image.commitTarget(file, undefined, "Retouch chân dung");
+      image.commitTarget(file, undefined, t("panels.portrait.historyLabel"));
       setApplied(true);
       setOpts(DEFAULT_PORTRAIT);
       setPreviewBlob(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không áp dụng được retouch.");
+      setError(err instanceof Error ? err.message : t("panels.portrait.applyError"));
     } finally {
       setBusy(false);
       setStatus(null);
@@ -255,11 +257,11 @@ export default function PortraitPanel() {
           onSelect={image.setActiveId}
           onRemove={image.removePending}
           onAdd={picker.open}
-          left={`${image.pending.length} ảnh`}
+          left={t("panels.common.imagesCount", { count: image.pending.length })}
           footer={
             applied ? (
               <div className="film-meta">
-                <span className="delta good">Đã retouch</span>
+                <span className="delta good">{t("panels.portrait.appliedBadge")}</span>
               </div>
             ) : null
           }
@@ -270,24 +272,28 @@ export default function PortraitPanel() {
           <ToolGroupTabs />
 
           <div className="inspector-body">
-            <p className="inspector-desc">
-              Mịn da giữ nét, sáng mắt, trắng răng, xoá mắt đỏ.
-            </p>
+            <p className="inspector-desc">{t("panels.portrait.desc")}</p>
             <div className="notice" data-portrait-engine={engine ?? "pending"} data-faces={faces.length}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
                 <span>
                   {faces.length > 0
-                    ? `Phát hiện ${faces.length} khuôn mặt (${engine === "landmarker" ? "478 điểm" : "BlazeFace"})`
+                    ? t("panels.portrait.detectedFaces", {
+                        count: faces.length,
+                        engine:
+                          engine === "landmarker"
+                            ? t("panels.portrait.engineLandmarker")
+                            : t("panels.portrait.engineBlazeface"),
+                      })
                     : engine
-                      ? "Chưa thấy khuôn mặt — áp theo vùng da YCbCr"
-                      : "Đang quét khuôn mặt…"}
+                      ? t("panels.portrait.noFacesFallback")
+                      : t("panels.portrait.scanningFaces")}
                 </span>
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
                   onClick={() => void runDetect()}
                   disabled={busy || !image.active}
-                  title="Quét lại khuôn mặt"
+                  title={t("panels.portrait.rescanTitle")}
                 >
                   <ScanFace size={13} aria-hidden="true" />
                 </button>
@@ -295,7 +301,9 @@ export default function PortraitPanel() {
             </div>
 
             <div className="field">
-              <label htmlFor="p-skin">Mịn da giữ nét — {opts.skinSmooth}%</label>
+              <label htmlFor="p-skin">
+                {t("panels.portrait.skinSmoothLabel", { value: opts.skinSmooth })}
+              </label>
               <input
                 id="p-skin"
                 type="range"
@@ -312,7 +320,9 @@ export default function PortraitPanel() {
 
             <div className="field">
               <label htmlFor="p-bright">
-                Sáng khuôn mặt — {opts.faceBright > 0 ? `+${opts.faceBright}` : opts.faceBright}%
+                {t("panels.portrait.faceBrightLabel", {
+                  value: opts.faceBright > 0 ? `+${opts.faceBright}` : opts.faceBright,
+                })}
               </label>
               <input
                 id="p-bright"
@@ -329,7 +339,9 @@ export default function PortraitPanel() {
             </div>
 
             <div className="field">
-              <label htmlFor="p-eye">Sáng mắt — {opts.eyeBright}%</label>
+              <label htmlFor="p-eye">
+                {t("panels.portrait.eyeBrightLabel", { value: opts.eyeBright })}
+              </label>
               <input
                 id="p-eye"
                 type="range"
@@ -345,7 +357,9 @@ export default function PortraitPanel() {
             </div>
 
             <div className="field">
-              <label htmlFor="p-teeth">Trắng răng — {opts.teethWhiten}%</label>
+              <label htmlFor="p-teeth">
+                {t("panels.portrait.teethWhitenLabel", { value: opts.teethWhiten })}
+              </label>
               <input
                 id="p-teeth"
                 type="range"
@@ -361,7 +375,9 @@ export default function PortraitPanel() {
             </div>
 
             <div className="field">
-              <label htmlFor="p-blur">Làm mờ hậu cảnh — {opts.bgBlur}px</label>
+              <label htmlFor="p-blur">
+                {t("panels.portrait.bgBlurLabel", { px: opts.bgBlur })}
+              </label>
               <input
                 id="p-blur"
                 type="range"
@@ -377,7 +393,7 @@ export default function PortraitPanel() {
             </div>
 
             <div className="field">
-              <label>Xoá mắt đỏ (Red-eye)</label>
+              <label>{t("panels.portrait.redEyeLabel")}</label>
               <label className="checkbox">
                 <input
                   type="checkbox"
@@ -387,7 +403,7 @@ export default function PortraitPanel() {
                     setApplied(false);
                   }}
                 />
-                <span>Tự động khử đỏ vùng đồng tử</span>
+                <span>{t("panels.portrait.redEyeAuto")}</span>
               </label>
               <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
                 <button
@@ -397,7 +413,9 @@ export default function PortraitPanel() {
                   disabled={!image.active}
                 >
                   <Eye size={13} aria-hidden="true" />
-                  {redEyePick ? "Đang chọn mắt đỏ…" : "Click điểm mắt đỏ"}
+                  {redEyePick
+                    ? t("panels.portrait.redEyePicking")
+                    : t("panels.portrait.redEyePickBtn")}
                 </button>
                 {opts.redEyePoints.length > 0 && (
                   <button
@@ -405,7 +423,7 @@ export default function PortraitPanel() {
                     className="btn btn-sm btn-ghost"
                     onClick={() => setOpts((p) => ({ ...p, redEyePoints: [] }))}
                   >
-                    Xoá ({opts.redEyePoints.length})
+                    {t("panels.portrait.clearPoints", { count: opts.redEyePoints.length })}
                   </button>
                 )}
               </div>
@@ -419,7 +437,7 @@ export default function PortraitPanel() {
               onClick={() => void apply()}
               disabled={busy || !image.active || isDefault}
             >
-              {busy ? "Đang xử lý…" : "Áp dụng retouch"}
+              {busy ? t("panels.common.processing") : t("panels.portrait.applyBtn")}
             </button>
             <button
               type="button"
@@ -431,7 +449,7 @@ export default function PortraitPanel() {
               }}
               disabled={busy}
             >
-              Đặt lại
+              {t("panels.common.reset")}
             </button>
             {picker.input}
           </div>

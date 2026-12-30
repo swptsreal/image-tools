@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Check, KeyRound, Loader2, Lock, Trash2, Unlock } from "lucide-react";
+import { useI18n } from "../i18n/I18nProvider";
 import {
   clearConfig,
   lockConfig,
@@ -26,10 +27,10 @@ interface Props {
   onClose?: () => void;
 }
 
-const QUALITY_LABELS: Record<AgentQuality, string> = {
-  fast: "Nhanh & rẻ — 2.5 (1K)",
-  balanced: "Cân bằng — 2.5, tự lên 3.1 khi có chữ",
-  high: "Chất lượng cao — 3.1 (1K/2K/4K)",
+const QUALITY_KEYS: Record<AgentQuality, string> = {
+  fast: "agent.settings.qualityFast",
+  balanced: "agent.settings.qualityBalanced",
+  high: "agent.settings.qualityHigh",
 };
 
 export default function AgentSettings({
@@ -41,6 +42,7 @@ export default function AgentSettings({
   onCleared,
   onClose,
 }: Props) {
+  const { t } = useI18n();
   const [apiKey, setApiKey] = useState(config?.apiKey ?? "");
   const [passphrase, setPassphrase] = useState("");
   const [plannerModel, setPlannerModel] = useState(
@@ -72,7 +74,7 @@ export default function AgentSettings({
       setPassphrase("");
       onSaved(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không mở khoá được.");
+      setError(err instanceof Error ? err.message : t("agent.settings.unlockFailed"));
     } finally {
       setBusy(false);
     }
@@ -92,9 +94,9 @@ export default function AgentSettings({
         setPassphrase("");
         onSaved(next);
       }
-      setProbe("Đã lưu key trên máy.");
+      setProbe(t("agent.settings.savedLocal"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không lưu được key.");
+      setError(err instanceof Error ? err.message : t("agent.settings.saveFailed"));
     } finally {
       setBusy(false);
     }
@@ -109,10 +111,13 @@ export default function AgentSettings({
       const models = await listModels(currentConfig());
       const hasImage = models.includes("gemini-2.5-flash-image");
       setProbe(
-        `${models.length} model khả dụng${hasImage ? " · có model ảnh" : " · KHÔNG thấy model ảnh"}.`,
+        t(
+          hasImage ? "agent.settings.probeWithImage" : "agent.settings.probeNoImage",
+          { count: models.length },
+        ),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không kiểm tra được kết nối.");
+      setError(err instanceof Error ? err.message : t("agent.settings.probeFailed"));
     } finally {
       setBusy(false);
     }
@@ -124,7 +129,7 @@ export default function AgentSettings({
     try {
       await clearConfig();
       onCleared();
-      setProbe("Đã xoá key khỏi máy.");
+      setProbe(t("agent.settings.cleared"));
     } finally {
       setBusy(false);
     }
@@ -138,10 +143,10 @@ export default function AgentSettings({
   return (
     <div className="agent-settings">
       <div className="agent-settings-head">
-        <strong>Cấu hình Gemini</strong>
+        <strong>{t("agent.settings.title")}</strong>
         {onClose && (
           <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>
-            Đóng
+            {t("agent.panel.close")}
           </button>
         )}
       </div>
@@ -149,10 +154,10 @@ export default function AgentSettings({
       {locked ? (
         <>
           <p className="agent-muted">
-            Key đã lưu mã hoá. Nhập passphrase để mở khoá trong phiên này.
+            {t("agent.settings.lockedDesc")}
           </p>
           <label className="agent-field">
-            <span>Passphrase</span>
+            <span>{t("agent.settings.passphrase")}</span>
             <input
               type="password"
               value={passphrase}
@@ -165,22 +170,22 @@ export default function AgentSettings({
           </label>
           <div className="agent-row">
             <button type="button" className="btn btn-primary" onClick={() => void unlock()} disabled={busy || !passphrase}>
-              {busy ? <Loader2 className="agent-spin" size={14} /> : <Unlock size={14} />} Mở khoá
+              {busy ? <Loader2 className="agent-spin" size={14} /> : <Unlock size={14} />} {t("agent.settings.unlock")}
             </button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => void remove()} disabled={busy}>
-              <Trash2 size={13} /> Quên passphrase
+              <Trash2 size={13} /> {t("agent.settings.forgotPassphrase")}
             </button>
           </div>
         </>
       ) : (
         <>
           <label className="agent-field">
-            <span>Gemini API key</span>
+            <span>{t("agent.settings.apiKey")}</span>
             <input
               type="password"
               value={apiKey}
               onChange={(event) => setApiKey(event.target.value)}
-              placeholder="AIza… hoặc AQ.…"
+              placeholder={t("agent.settings.apiKeyPlaceholder")}
               autoComplete="off"
               autoFocus={!stored}
             />
@@ -188,19 +193,19 @@ export default function AgentSettings({
 
           {!unlocked && (
             <label className="agent-field">
-              <span>Passphrase (mã hoá key trên máy)</span>
+              <span>{t("agent.settings.passphraseEncrypt")}</span>
               <input
                 type="password"
                 value={passphrase}
                 onChange={(event) => setPassphrase(event.target.value)}
-                placeholder="Ít nhất 6 ký tự"
+                placeholder={t("agent.settings.passphrasePlaceholder")}
                 autoComplete="new-password"
               />
             </label>
           )}
 
           <label className="agent-field">
-            <span>Planner model</span>
+            <span>{t("agent.settings.plannerModel")}</span>
             <input
               list="agent-planner-models"
               value={plannerModel}
@@ -214,11 +219,11 @@ export default function AgentSettings({
           </label>
 
           <label className="agent-field">
-            <span>Chất lượng ảnh</span>
+            <span>{t("agent.settings.imageQuality")}</span>
             <select value={quality} onChange={(event) => setQuality(event.target.value as AgentQuality)}>
-              {(Object.keys(QUALITY_LABELS) as AgentQuality[]).map((value) => (
+              {(Object.keys(QUALITY_KEYS) as AgentQuality[]).map((value) => (
                 <option key={value} value={value}>
-                  {QUALITY_LABELS[value]}
+                  {t(QUALITY_KEYS[value])}
                 </option>
               ))}
             </select>
@@ -226,11 +231,11 @@ export default function AgentSettings({
 
           {(quality === "high" || quality === "balanced") && (
             <label className="agent-field">
-              <span>Kích thước ảnh 3.1</span>
+              <span>{t("agent.settings.imageSize31")}</span>
               <select value={imageSize} onChange={(event) => setImageSize(event.target.value as GeminiImageSize)}>
-                <option value="1K">1K — rẻ</option>
-                <option value="2K">2K — in ấn</option>
-                <option value="4K">4K — chất lượng cao</option>
+                <option value="1K">{t("agent.settings.size1k")}</option>
+                <option value="2K">{t("agent.settings.size2k")}</option>
+                <option value="4K">{t("agent.settings.size4k")}</option>
               </select>
             </label>
           )}
@@ -238,14 +243,14 @@ export default function AgentSettings({
           <div className="agent-row">
             <button type="button" className="btn btn-primary" onClick={() => void save()} disabled={busy || (!unlocked && (!apiKey.trim() || passphrase.length < 6))}>
               {busy ? <Loader2 className="agent-spin" size={14} /> : <Check size={14} />}
-              {unlocked ? "Lưu thay đổi" : "Lưu & mở khoá"}
+              {unlocked ? t("agent.settings.saveChanges") : t("agent.settings.saveAndUnlock")}
             </button>
             <button type="button" className="btn btn-sm" onClick={() => void test()} disabled={busy || (!unlocked && !apiKey.trim())}>
-              <KeyRound size={13} /> Kiểm tra kết nối
+              <KeyRound size={13} /> {t("agent.settings.testConnection")}
             </button>
             {unlocked && (
               <button type="button" className="btn btn-sm btn-ghost" onClick={lock}>
-                <Lock size={13} /> Khoá
+                <Lock size={13} /> {t("agent.settings.lock")}
               </button>
             )}
           </div>
@@ -253,10 +258,10 @@ export default function AgentSettings({
           {unlocked && (
             <div className="agent-row">
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => void remove()} disabled={busy}>
-                <Trash2 size={13} /> Xoá key
+                <Trash2 size={13} /> {t("agent.settings.deleteKey")}
               </button>
               <span className="agent-muted">
-                Key lưu mã hoá trong IndexedDB; không gửi về server.
+                {t("agent.settings.localStorageNote")}
               </span>
             </div>
           )}
@@ -267,8 +272,7 @@ export default function AgentSettings({
       {error && <div className="agent-notice error">{error}</div>}
 
       <p className="agent-muted" style={{ marginTop: 10 }}>
-        Gemini trả phí: ảnh không dùng để huấn luyện, lưu ~55 ngày, có SynthID. Free tier
-        không có quyền tạo ảnh.
+        {t("agent.settings.billingNote")}
       </p>
     </div>
   );

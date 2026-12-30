@@ -1,6 +1,7 @@
 import type { Env, ImagesLike } from "./types";
 import { mimeOf } from "./format";
 import { ToolError, type Spec } from "./tools";
+import { translate, type Locale } from "../shared/i18n";
 
 export interface TransformOut {
   body: ArrayBuffer;
@@ -12,13 +13,11 @@ function isAiUpscale(spec: Spec): boolean {
   return typeof spec.fit === "object" && spec.fit?.upscale === "generate";
 }
 
-function classifyTransformError(message: string, spec: Spec): ToolError {
+function classifyTransformError(message: string, spec: Spec, locale: Locale): ToolError {
   if (message.includes("9529")) {
     return new ToolError(
       "SERVICE_BUSY",
-      isAiUpscale(spec)
-        ? "AI Tăng độ nét (Cloudflare) đang quá tải hoặc ảnh quá lớn để xử lý kịp (mã 9529). Lượt đã được hoàn lại — hãy thử giảm kích thước ảnh xuống ≤ 1200px (hoặc ≤ 640px với 4×) rồi thử lại."
-        : "Cloudflare Images xử lý quá thời gian hoặc đang quá tải (mã 9529). Lượt đã được hoàn lại — hãy thử lại sau vài giây.",
+      translate(locale, isAiUpscale(spec) ? "api.tools.upscale9529" : "api.tools.transform9529"),
       503,
     );
   }
@@ -26,12 +25,16 @@ function classifyTransformError(message: string, spec: Spec): ToolError {
     return new ToolError(
       "IMAGE_TOO_LARGE",
       isAiUpscale(spec)
-        ? "Ảnh vượt giới hạn kích thước đầu vào của AI Tăng độ nét (tối đa 2000×2000px). Hãy thu nhỏ ảnh trong Transform → Resize rồi thử lại."
-        : `Tham số biến đổi ảnh không hợp lệ: ${message}`,
+        ? translate(locale, "api.tools.upscale9401")
+        : translate(locale, "api.tools.transform9401", { message }),
       422,
     );
   }
-  return new ToolError("PROCESSING_FAILED", `Xử lý ảnh thất bại: ${message}`, 500);
+  return new ToolError(
+    "PROCESSING_FAILED",
+    translate(locale, "api.tools.transformFailed", { message }),
+    500,
+  );
 }
 
 const IMAGE_OPTS = [
@@ -106,6 +109,7 @@ export async function transformImage(
   input: ArrayBuffer,
   spec: Spec,
   passthrough = false,
+  locale: Locale = "en",
 ): Promise<TransformOut> {
   if (passthrough || !env.IMAGES) {
     return { body: input, contentType: mimeOf(spec.format) };
@@ -130,7 +134,10 @@ export async function transformImage(
       const detail = await res.text().catch(() => "");
       throw new ToolError(
         "PROCESSING_FAILED",
-        `Cloudflare Images trả về ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ""}.`,
+        translate(locale, "api.tools.imagesStatus", {
+          status: res.status,
+          detail: detail ? `: ${detail.slice(0, 200)}` : "",
+        }),
         502,
       );
     }
@@ -155,10 +162,10 @@ export async function transformImage(
       } catch (retryErr) {
         if (retryErr instanceof ToolError) throw retryErr;
         const retryMsg = retryErr instanceof Error ? retryErr.message : String(retryErr);
-        throw classifyTransformError(retryMsg, spec);
+        throw classifyTransformError(retryMsg, spec, locale);
       }
     }
 
-    throw classifyTransformError(message, spec);
+    throw classifyTransformError(message, spec, locale);
   }
 }

@@ -1,10 +1,12 @@
 /** Chuyển File/Blob ↔ data URL / File cho layer ảnh. */
 
+import { wt } from "../i18n/locale";
+
 export function fileToDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(reader.error ?? new Error("Không đọc được file."));
+    reader.onerror = () => reject(reader.error ?? new Error(wt("builtin.dataUrl.readFailed")));
     reader.readAsDataURL(file);
   });
 }

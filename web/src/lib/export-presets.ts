@@ -6,6 +6,7 @@ import type { DocPage } from "./pages";
 import { magicResizePage } from "./magic-resize";
 import { renderPageCanvas } from "./render-layers";
 import { isBackground } from "./layers";
+import { wt } from "../i18n/locale";
 
 export type ExportFormat = "png" | "jpeg" | "webp";
 
@@ -25,7 +26,9 @@ export interface ExportPreset {
 export const EXPORT_PRESETS: ExportPreset[] = [
   {
     id: "instagram-square",
-    label: "Instagram Vuông",
+    get label() {
+      return wt("builtin.exportPresets.instagramSquare");
+    },
     platform: "Instagram",
     width: 1080,
     height: 1080,
@@ -81,11 +84,15 @@ export const EXPORT_PRESETS: ExportPreset[] = [
     height: 1000,
     format: "jpeg",
     quality: 0.9,
-    note: "1:1 · nền trắng",
+    get note() {
+      return wt("builtin.exportPresets.shopeeNote");
+    },
   },
   {
     id: "avatar",
-    label: "Ảnh đại diện",
+    get label() {
+      return wt("builtin.exportPresets.avatar");
+    },
     platform: "Avatar",
     width: 512,
     height: 512,
@@ -94,8 +101,12 @@ export const EXPORT_PRESETS: ExportPreset[] = [
   },
   {
     id: "a4-print",
-    label: "In A4 300 DPI",
-    platform: "In ấn",
+    get label() {
+      return wt("builtin.exportPresets.a4Print");
+    },
+    get platform() {
+      return wt("builtin.exportPresets.printPlatform");
+    },
     width: 2480,
     height: 3508,
     format: "pdf",
@@ -232,7 +243,7 @@ export async function exportPagesZip(
       backgroundMode: options.backgroundMode,
       fillColor: options.fillColor,
       name: options.name ?? "design",
-      pageLabel: page.name || `trang-${i + 1}`,
+      pageLabel: page.name || wt("builtin.exportPresets.pageSlug", { n: i + 1 }),
     });
     let name = exported.file.name;
     let index = 2;
